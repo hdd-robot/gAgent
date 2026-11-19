@@ -7,7 +7,86 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed — modèle d'exécution (étape E1)
+
+- **Behaviours coopératifs.** Le mode réel garde un processus par agent
+  (`fork`) ; dans ce processus, un thread d'agent exécute les behaviours à
+  tour de rôle au lieu d'un thread par behaviour (plus de thread de
+  contrôle). `action()` ne doit plus bloquer : `block()`, `block(d)`,
+  `blockUntil(t)`, réveil par message, échéance ou `restart()`. Un agent à
+  4 behaviours passe de 6 threads à 3 (agent, lecteur ZeroMQ, signaux).
+- **Plus aucune perte de message entre behaviours d'un même agent.** Une
+  boîte aux lettres par file, lue par un seul thread (lecteur ZeroMQ unique
+  du processus, `ZmqReader`), aiguille chaque message vers le behaviour qui
+  le réclame : conversation-id, puis protocole, puis autre critère, sinon
+  file par défaut. Un agent peut héberger Request, Contract Net et
+  Subscribe-Notify sous le même nom (`test_multiprotocol`). La limitation
+  « agents multi-protocoles » du README est levée.
+- **Protocoles** Request, Contract Net et Subscribe-Notify réécrits en
+  automates : leurs délais sont des échéances en temps de l'exécuteur.
+  API publique inchangée ; `tick_ms` / `poll_ms` deviennent l'attente
+  maximale entre deux appels à `action()` (les sous-classes qui comptent ces
+  appels continuent de fonctionner). `SubscribeInitiator::cancel()` ajouté.
+- **Conversation-id** : `<préfixe>-<nom>-<pid>-<n>` en temps réel (un
+  compteur s'ajoute : deux conversations simultanées d'un agent ne
+  partagent plus le même identifiant), sans pid en simulation.
+- **`WakerBehaviour`** : `onWake()` après le délai en ms, sans attente
+  active (l'ancienne version consommait 1 ms de CPU par appel).
+  **`TickerBehaviour`** : échéancier absolu, sans dérive ; dépassements
+  tracés (`tick_overrun`).
+- **`Agent::doDelete()`** depuis un behaviour : l'action en cours se
+  termine, puis `takeDown()` est appelé avant la sortie (auparavant, sortie
+  immédiate sans `takeDown()`).
+
+### Added — modèle d'exécution (étape E1)
+
+- `Executor`, `RealExecutor` (un agent par processus, pool pour
+  `runAsync`), `SimExecutor` minimal (temps virtuel, un thread ; complété
+  en E3).
+- `Behaviour::listen / claim / unclaim / receive / receiveUnclaimed /
+  send / now / runAsync` ; `AsyncResult`, `AsyncOptions` (durée simulée).
+- `ThreadedBehaviour` et `Agent::addThreadedBehaviour()` : compatibilité
+  pour le code bloquant. `PythonBehaviour` tourne dans son propre thread.
+  `acl_receive()` et `transport().receive()` restent utilisables dans un
+  agent : ils lisent la file par défaut de sa boîte, sans toucher au socket.
+- `ITransport::bindPush()` (optionnel) ; un transport maison sans livraison
+  poussée reste utilisable (la boîte appelle `receive()` depuis son thread).
+- Horloge : `time::setDefaultClock()`, `IClock::isDeterministic()`.
+- Événements de log : `acl_unclaimed`, `async_start`, `async_end`,
+  `tick_overrun`, `sim_livelock`.
+- Tests : `test_multiprotocol`, `test_mailbox_stress`, `test_executor` ;
+  suite propre sous ThreadSanitizer (`tests/tsan.supp`).
+
 ### Fixed
+
+- **Dernier message perdu quand un agent se termine** (cause de l'échec
+  intermittent de `test_contract_net`, « 2 REFUSE reçus », 2 fois sur 50).
+  `doDelete()` appelait `transport().flush()` puis `_exit(0)` ; or `acl_flush()`
+  se contentait de `zmq_close()`, qui rend la main sans attendre : le linger
+  ZMQ n'est respecté que par `zmq_ctx_term()`. `_exit` tuait donc les threads
+  d'E/S avant l'envoi du REFUSE ou de l'INFORM final. `acl_flush()` ferme
+  maintenant tous les sockets puis termine le contexte, ce qui attend la
+  livraison (au plus le linger de 2 s). Contrepartie : un agent qui se termine
+  avec un message adressé à un destinataire absent attend jusqu'à 2 s.
+  Après correction : 200 exécutions consécutives de `test_contract_net` sans
+  échec.
+
+- **Fichier IPC du processus parent supprimé par un agent fils.** Après un
+  `fork()`, le fils héritait de la table des sockets PULL du parent ; fermer
+  ces entrées supprimait le fichier `/tmp/acl_<nom>` sur lequel le parent
+  écoutait encore. Les entrées héritées sont désormais oubliées, sans
+  fermeture ni suppression.
+
+- **`acl_receive()` sur un même nom depuis plusieurs threads** : les appels à
+  `zmq_poll` / `zmq_msg_recv` sur le même socket PULL étaient concurrents
+  (comportement indéfini, un socket ZMQ n'étant pas thread-safe). Ils sont
+  maintenant sérialisés par socket, et `acl_unlink()` attend la fin d'une
+  lecture en cours avant de fermer le socket. Dans un agent, un seul thread
+  lit désormais le socket (voir « Changed »).
+
+- **Moniteur UDP** : `sendMsgMonitor()` envoyait toujours 1 024 octets à
+  partir d'un message plus court (lecture hors du tampon). Il envoie
+  désormais le texte et son zéro final.
 
 - **`OneShotBehaviour` — `action()` n'était jamais exécutée.** L'ordonnanceur
   (`Agent::exthread`) testait `done()` *avant* d'appeler `action()` ; comme
@@ -34,6 +113,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `unsigned int` nul repartait à `UINT_MAX`).
 
 ### Added
+
+- **`test_exit_flush`** — 20 tours : un agent envoie 20 messages puis se
+  termine aussitôt par `doDelete()` ; aucun des 400 messages ne doit manquer
+  (avant correction : jusqu'à 18 perdus par exécution).
+
+- **Socle temps et hasard (refonte du modèle d'exécution, étape E0)** — aucun
+  changement de comportement :
+  - `gagent::time` (`include/gagent/time/Clock.hpp`) : `IClock`, `RealClock`,
+    `VirtualClock`, `currentClock()` par thread et `ClockScope` ; temps entier
+    en microsecondes (`Duration`, `TimePoint`).
+  - `gagent::random` (`include/gagent/random/Random.hpp`) : générateur
+    xoshiro256** et SplitMix64, flux dérivés par étiquette
+    (`Rng::derive(graine, "alice->bob")`), `below()` sans biais, `bernoulli()`.
+  - `gagent::laws` (`include/gagent/random/Laws.hpp`) : lois de durée
+    `constant`, `uniform`, `exponential`, `lognormal`, `empirical`, arrondies
+    à la microseconde.
+  - `Logger` : horodatage par `currentClock()` ; sous une `VirtualClock`, champ
+    `"vt_us"` après `"ts"` ; `setJsonSink()` pour écrire les lignes JSON dans
+    un flux. Format inchangé en temps réel.
+  - Option CMake `GAGENT_SANITIZE` (`thread`, `address`, `undefined`).
+  - `test_clock_random` — 54 assertions : vecteurs de référence SplitMix64,
+    xoshiro256** et FNV-1a, statistiques des lois sur 10^6 tirages, format
+    ISO 8601 comparé à `gmtime()`, trace JSON identique octet pour octet à
+    graine égale.
 
 - **`test_behaviours`** — 13 assertions couvrant l'exécution unique de
   `OneShotBehaviour` via l'ordonnanceur, `removeBehaviour()`, le cycle

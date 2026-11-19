@@ -53,6 +53,14 @@
  *  // Dans setup()
  *  addBehaviour(new MyRequester(this, "alice", "bob"));
  *  addBehaviour(new MyResponder(this, "bob"));
+ *
+ * ── Exécution ──────────────────────────────────────────────────────────────
+ *
+ *  Behaviours coopératifs : ils n'attendent jamais dans action(). Les
+ *  réponses sont aiguillées par conversation-id vers l'initiateur, les
+ *  REQUEST vers le participant ; un agent peut héberger ce protocole à côté
+ *  de Contract Net et Subscribe-Notify sous le même nom sans perdre de
+ *  message (voir Mailbox.hpp).
  */
 
 #ifndef GAGENT_REQUEST_HPP_
@@ -61,6 +69,9 @@
 #include <gagent/core/Behaviour.hpp>
 #include <gagent/messaging/ACLMessage.hpp>
 #include <gagent/messaging/AgentIdentifier.hpp>
+#include <gagent/messaging/Mailbox.hpp>
+#include <gagent/protocols/ConversationId.hpp>
+#include <chrono>
 #include <string>
 
 namespace gagent {
@@ -75,7 +86,8 @@ namespace protocols {
  *
  * Envoie une REQUEST à un agent cible et attend sa réponse.
  * Termine après réception d'une réponse (INFORM, REFUSE, FAILURE,
- * NOT_UNDERSTOOD) ou après timeout.
+ * NOT_UNDERSTOOD) ou après timeout (compté depuis l'envoi, relancé par un
+ * AGREE).
  */
 class RequestInitiator : public Behaviour {
 public:
@@ -100,18 +112,15 @@ public:
         , ontology_(ontology)
         , timeout_ms_(timeout_ms)
     {
-        conv_id_ = "req-" + my_name_ + "-" + std::to_string(::getpid());
+        conv_id_ = makeConversationId(this_agent, "req", my_name_);
+        listen(my_name_);
     }
 
-    void onStart() override {
-        // Pré-bind le socket PULL avant d'envoyer la requête,
-        // pour ne pas perdre la réponse si le serveur répond très vite
-        this_agent->transport().bind(my_name_);
-    }
+    void onStart() override { ensureClaimed(); }
 
     void action() override {
-        switch (state_) {
-        case SEND_REQUEST: {
+        ensureClaimed();
+        if (state_ == SEND_REQUEST) {
             ACLMessage req(ACLMessage::Performative::REQUEST);
             req.setSender(AgentIdentifier{my_name_});
             req.addReceiver(AgentIdentifier{target_});
@@ -121,54 +130,39 @@ public:
             req.setProtocol("fipa-request");
 
             this_agent->transport().send(target_, req);
+            deadline_ = now() + std::chrono::milliseconds(timeout_ms_);
             state_ = WAIT_RESPONSE;
-            break;
         }
 
-        case WAIT_RESPONSE: {
-            auto opt = this_agent->transport().receive(my_name_, timeout_ms_);
-            if (!opt) {
-                handleTimeout();
-                done_ = true;
-                break;
-            }
+        // WAIT_RESPONSE : seuls les messages de notre conversation nous sont
+        // aiguillés ; les autres restent dans la boîte pour leur behaviour.
+        while (auto opt = receive()) {
             const ACLMessage& msg = *opt;
-            // Message d'une autre conversation : il est écarté ici, et comme
-            // il est déjà sorti de la file, il est perdu pour les autres
-            // behaviours de l'agent. Sans effet si l'agent ne mène qu'une
-            // conversation à la fois sous ce nom ; pour un agent
-            // multi-protocoles, voir la limitation documentée dans
-            // doc/tutorials/envoi_reception.rst (contournement : un nom de
-            // file par protocole).
-            if (msg.getConversationId() != conv_id_) break; // pas pour nous
-
             switch (msg.getPerformative()) {
             case ACLMessage::Performative::AGREE:
                 handleAgree(msg);
-                // reste en WAIT_RESPONSE pour attendre INFORM/FAILURE
+                // attendre INFORM/FAILURE : le délai repart de l'AGREE
+                deadline_ = now() + std::chrono::milliseconds(timeout_ms_);
                 break;
             case ACLMessage::Performative::INFORM:
-                handleInform(msg);
-                done_ = true;
-                break;
+                handleInform(msg);         finish(); return;
             case ACLMessage::Performative::REFUSE:
-                handleRefuse(msg);
-                done_ = true;
-                break;
+                handleRefuse(msg);         finish(); return;
             case ACLMessage::Performative::FAILURE:
-                handleFailure(msg);
-                done_ = true;
-                break;
+                handleFailure(msg);        finish(); return;
             case ACLMessage::Performative::NOT_UNDERSTOOD:
-                handleNotUnderstood(msg);
-                done_ = true;
-                break;
+                handleNotUnderstood(msg);  finish(); return;
             default:
                 break;
             }
-            break;
         }
+
+        if (now() >= deadline_) {
+            handleTimeout();
+            finish();
+            return;
         }
+        blockUntil(deadline_);
     }
 
     bool done() override { return done_; }
@@ -194,6 +188,24 @@ public:
     virtual void handleTimeout() {}
 
 protected:
+    /**
+     * Réclame la conversation (idempotent) — avant l'envoi : une réponse très
+     * rapide nous revient même si elle arrive avant notre premier receive().
+     * Aussi appelé par action(), au cas où une sous-classe surcharge
+     * onStart() sans appeler la version de base.
+     */
+    void ensureClaimed() {
+        if (claimed_) return;
+        claimed_ = true;
+        claim(messaging::MessageTemplate::conversation(conv_id_));
+    }
+
+    /** Termine le behaviour et libère la conversation. */
+    void finish() {
+        done_ = true;
+        releaseInbox();
+    }
+
     std::string my_name_;
     std::string target_;
     std::string content_;
@@ -203,8 +215,10 @@ protected:
 
 private:
     enum State { SEND_REQUEST, WAIT_RESPONSE };
-    State state_ = SEND_REQUEST;
-    bool  done_  = false;
+    State           state_ = SEND_REQUEST;
+    bool            done_  = false;
+    bool            claimed_ = false;
+    time::TimePoint deadline_{};
 };
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -214,7 +228,7 @@ private:
 /**
  * @brief Côté participant du protocole FIPA Request.
  *
- * Écoute les REQUEST entrantes, appelle handleRequest() pour construire
+ * Reçoit les REQUEST entrantes, appelle handleRequest() pour construire
  * la réponse, et la renvoie à l'initiateur.
  *
  * Tourne indéfiniment (done() retourne toujours false).
@@ -224,7 +238,9 @@ public:
     /**
      * @param ag          Agent propriétaire
      * @param my_name     Nom de cet agent (queue d'écoute)
-     * @param tick_ms     Timeout de polling (défaut : 500 ms)
+     * @param tick_ms     Attente maximale sans message (défaut : 500 ms) :
+     *                    action() est rappelée au moins à ce rythme, ce dont
+     *                    dépendent les sous-classes qui surchargent action().
      */
     RequestParticipant(Agent* ag,
                        const std::string& my_name,
@@ -232,20 +248,21 @@ public:
         : Behaviour(ag)
         , my_name_(my_name)
         , tick_ms_(tick_ms)
-    {}
-
-    void onStart() override {
-        this_agent->transport().bind(my_name_);
+    {
+        listen(my_name_);
     }
 
-    void action() override {
-        auto opt = this_agent->transport().receive(my_name_, tick_ms_);
-        if (!opt) return;
-        const ACLMessage& msg = *opt;
+    void onStart() override { ensureClaimed(); }
 
-        // Idem : un message qui n'est pas une REQUEST est consommé puis
-        // abandonné — un CFP destiné à un ContractNetParticipant du même
-        // agent serait perdu ici. Voir doc/tutorials/envoi_reception.rst.
+    void action() override {
+        ensureClaimed();
+        auto opt = receive();
+        if (!opt) {
+            if (tick_ms_ > 0) block(std::chrono::milliseconds(tick_ms_));
+            else              block();
+            return;
+        }
+        const ACLMessage& msg = *opt;
         if (msg.getPerformative() != ACLMessage::Performative::REQUEST) return;
 
         const std::string dest = msg.getSender().name;
@@ -284,25 +301,14 @@ public:
      * Retourner true pour envoyer AGREE immédiatement (traitement long) :
      * l'initiateur sera notifié que la requête est acceptée et attend INFORM.
      * Retourner false (défaut) pour répondre directement sans AGREE.
-     *
-     * Exemple :
-     *   bool prepareAgree(const ACLMessage&) override { return true; }
      */
     virtual bool prepareAgree(const ACLMessage& /*req*/) { return false; }
 
     /**
-     * Traite la requête et retourne la réponse finale.
-     *
-     * Retourner INFORM (succès), REFUSE (refus immédiat) ou FAILURE (échec
-     * après AGREE). Si prepareAgree() retourne true, ce callback peut bloquer
-     * le temps du traitement — c'est attendu et conforme FIPA.
-     *
-     * Exemple :
-     *   ACLMessage handleRequest(const ACLMessage& req) override {
-     *       auto reply = req.createReply(ACLMessage::Performative::INFORM);
-     *       reply.setContent("done");
-     *       return reply;
-     *   }
+     * Traite la requête et retourne la réponse finale (INFORM, REFUSE ou
+     * FAILURE). S'exécute sur le thread de l'agent : un traitement long doit
+     * passer par runAsync() dans un behaviour dédié, ou dans un
+     * ThreadedBehaviour.
      */
     virtual ACLMessage handleRequest(const ACLMessage& req) {
         ACLMessage reply = req.createReply(ACLMessage::Performative::INFORM);
@@ -311,8 +317,22 @@ public:
     }
 
 protected:
+    /**
+     * REQUEST du protocole fipa-request ; à défaut d'un autre preneur, toute
+     * REQUEST (envois sans champ :protocol). Idempotent.
+     */
+    void ensureClaimed() {
+        if (claimed_) return;
+        claimed_ = true;
+        claim(messaging::MessageTemplate::forProtocol(
+            "fipa-request", {ACLMessage::Performative::REQUEST}));
+        claim(messaging::MessageTemplate::forPerformatives(
+            {ACLMessage::Performative::REQUEST}));
+    }
+
     std::string my_name_;
     int         tick_ms_;
+    bool        claimed_ = false;
 };
 
 } // namespace protocols

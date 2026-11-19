@@ -7,6 +7,8 @@
 #include <gagent/utils/ErrorHandler.hpp>
 #include <gagent/messaging/AclMQ.hpp>
 #include <gagent/messaging/ZmqTransport.hpp>
+#include <gagent/core/Executor.hpp>
+#include <pthread.h>
 #include <sys/wait.h>  // For waitpid()
 #include <unistd.h>    // For usleep()
 #include <sys/socket.h>
@@ -23,10 +25,13 @@ namespace gagent {
 
 Agent::Agent(){
 	this_agent = this;
+	chldpid = 0;
+	ppid    = 0;
+	agentStatus = AGENT_CREATED;
 }
 
 Agent::~Agent() {
-
+	stopMailboxes();
 }
 
 void Agent::init() {
@@ -59,23 +64,118 @@ void Agent::init() {
 
 }
 
-messaging::ITransport& Agent::transport() { return *transport_; }
+// ── Transport vu par les behaviours ──────────────────────────────────────────
+//
+// transport() rend une vue qui envoie par le transport réel mais qui, pour la
+// réception, passe par les boîtes aux lettres de l'agent : l'ancien code qui
+// appelle transport().bind/receive/unlink continue de fonctionner sans jamais
+// lire le transport lui-même (un seul lecteur par file).
+
+namespace {
+
+class AgentTransportView : public messaging::ITransport {
+public:
+	AgentTransportView(Agent& ag, std::shared_ptr<messaging::ITransport> base)
+		: ag_(ag), base_(std::move(base)) {}
+
+	std::string bind(const std::string& name) override {
+		ag_.mailbox(name);
+		return name;
+	}
+	bool send(const std::string& to, const ACLMessage& msg) override {
+		return base_->send(to, msg);
+	}
+	std::optional<ACLMessage> receive(const std::string& name, int timeout_ms) override {
+		// Ancien code : lit la file par défaut (messages réclamés par aucun
+		// behaviour) de la boîte, en attente bloquante.
+		return ag_.mailbox(name)->take(messaging::Mailbox::UNCLAIMED, timeout_ms);
+	}
+	void unlink(const std::string& name) override { ag_.unlinkMailbox(name); }
+	void flush() override { base_->flush(); }
+
+	bool bindPush(const std::string& name, messaging::Delivery d) override {
+		return base_->bindPush(name, std::move(d));
+	}
+	void unbindPush(const std::string& name) override { base_->unbindPush(name); }
+
+private:
+	Agent& ag_;
+	std::shared_ptr<messaging::ITransport> base_;
+};
+
+} // namespace
+
+messaging::ITransport& Agent::transport() {
+	std::lock_guard<std::mutex> lk(mailboxes_mtx_);
+	if (!transport_)
+		transport_ = std::make_shared<messaging::ZmqTransport>();
+	if (!transport_view_)
+		transport_view_ = std::make_shared<AgentTransportView>(*this, transport_);
+	return *transport_view_;
+}
 
 void Agent::setTransport(std::shared_ptr<messaging::ITransport> t) {
-    transport_ = std::move(t);
+	std::lock_guard<std::mutex> lk(mailboxes_mtx_);
+	transport_ = std::move(t);
+	transport_view_.reset();
 }
+
+std::shared_ptr<messaging::Mailbox> Agent::mailbox(const std::string& name) {
+	std::shared_ptr<messaging::Mailbox> mb;
+	bool created = false;
+	{
+		std::lock_guard<std::mutex> lk(mailboxes_mtx_);
+		if (!transport_)
+			transport_ = std::make_shared<messaging::ZmqTransport>();
+		auto& slot = mailboxes_[name];
+		if (!slot) { slot = std::make_shared<messaging::Mailbox>(transport_, name); created = true; }
+		mb = slot;
+	}
+	if (created) mb->start();
+	return mb;
+}
+
+void Agent::unlinkMailbox(const std::string& name) {
+	std::shared_ptr<messaging::Mailbox> mb;
+	std::shared_ptr<messaging::ITransport> base;
+	{
+		std::lock_guard<std::mutex> lk(mailboxes_mtx_);
+		auto it = mailboxes_.find(name);
+		if (it != mailboxes_.end()) { mb = it->second; mailboxes_.erase(it); }
+		base = transport_;
+	}
+	if (mb) mb->stop();            // plus de livraison (lecteur débranché)
+	if (base) base->unlink(name);  // puis fermeture du socket et AMS
+}
+
+void Agent::stopMailboxes() {
+	std::vector<std::shared_ptr<messaging::Mailbox>> all;
+	{
+		std::lock_guard<std::mutex> lk(mailboxes_mtx_);
+		for (auto& [n, mb] : mailboxes_) all.push_back(mb);
+	}
+	for (auto& mb : all) mb->stop();
+}
+
+// ── Processus d'agent ────────────────────────────────────────────────────────
 
 void Agent::_init(int dbg) {
 
-	if (!transport_)
-		transport_ = std::make_shared<messaging::ZmqTransport>();
-
-	action_to_do = Agent::AGENT_UNKNOWN;
+	in_process_ = true;
+	{
+		std::lock_guard<std::mutex> lk(mailboxes_mtx_);
+		if (!transport_)
+			transport_ = std::make_shared<messaging::ZmqTransport>();
+	}
 
 	this->agentStatus = AGENT_INITED;
-	std::thread(&Agent::listener_extern_signals_Thread, this).detach();
-	std::thread(&Agent::control_Thread, this).detach();
-
+	{
+		std::thread sig(&Agent::listener_extern_signals_Thread, this);
+#ifdef __linux__
+		pthread_setname_np(sig.native_handle(), "gagent-signals");
+#endif
+		sig.detach();
+	}
 
 	if (dbg > 0) {
 		this->udpMonitor = std::make_unique<udp_client_server::udp_client>("127.0.0.1", 40013);
@@ -108,36 +208,126 @@ void Agent::_init(int dbg) {
 		}
 	}
 
-	this->setup();
-
-	for (unsigned int i = 0; i < behaviourList.size(); i++) {
-		threads.push_back(std::thread(&Agent::exthread, this, behaviourList[i]));
+	// Dans ce processus, l'API libre acl_* passe par les boîtes de l'agent :
+	// le lecteur ZMQ unique est le seul à lire les sockets.
+	{
+		auto r = std::make_shared<messaging::AclRedirect>();
+		r->bind = [this](const std::string& n) {
+			mailbox(n);
+			std::string ep;
+			if (messaging::ZmqReader::instance().owns(n))
+				messaging::PullCache::instance().get(n, &ep);
+			return ep;
+		};
+		r->receive = [this](const std::string& n, int timeout_ms) {
+			return mailbox(n)->take(messaging::Mailbox::UNCLAIMED, timeout_ms);
+		};
+		r->unlink = [this](const std::string& n) { unlinkMailbox(n); };
+		messaging::setAclRedirect(std::move(r));
 	}
 
-	for (auto& th : threads) {
-		th.join();
-	}
+	// Thread d'agent = ce thread : behaviours coopératifs, un à la fois.
+	this->setup();          // les behaviours ajoutés ici démarrent au premier pas
+	RealExecutor ex;
+	ex.add(*this);
+	ex.run();
 
+	this->stopMailboxes();
 	this->takeDown();
-	this->doDelete();
+	this->finalizeAndExit();
 }
 
-void Agent::exthread(Behaviour* beh) {
+// ── Exécution coopérative ────────────────────────────────────────────────────
 
-	// action() puis done() : un behaviour est exécuté au moins une fois.
-	// Tester done() en premier rendrait OneShotBehaviour (done() == true)
-	// définitivement inerte. C'est aussi l'ordre utilisé par
-	// SequentialBehaviour et FSMBehaviour pour leurs sous-behaviours.
-	beh->onStart();
-	do {
-		{
-			std::unique_lock<std::mutex> lck(mtxInterThred);
-			cvInterThred.wait(lck, [this]{ return runingThred; });
+void Agent::post(std::function<void()> fn) {
+	if (!executor_) { fn(); return; }
+	{
+		std::lock_guard<std::mutex> lk(posted_mtx_);
+		posted_.push_back(std::move(fn));
+	}
+	executor_->wake(*this);
+}
+
+bool Agent::runOnce() {
+	std::vector<std::function<void()>> cmds;
+	{
+		std::lock_guard<std::mutex> lk(posted_mtx_);
+		cmds.swap(posted_);
+	}
+	for (auto& c : cmds) c();
+	const bool did_cmds = !cmds.empty();
+
+	if (delete_requested_ || paused_) return did_cmds;
+
+	const auto now = time::currentClock().now();
+	const std::size_t n = behaviourList.size();
+	for (std::size_t k = 0; k < n; ++k) {
+		const std::size_t idx = (rr_ + k) % n;
+		Behaviour* b = behaviourList[idx];
+		auto& S = b->sched_;
+
+		if (S.state == Behaviour::RunState::Done) continue;
+		if (S.state == Behaviour::RunState::New) {
+			S.state = Behaviour::RunState::Ready;
+			b->onStart();
 		}
-		beh->action();
-	} while (!beh->done());
-	beh->onEnd();
+		if (S.state == Behaviour::RunState::Blocked) {
+			const bool woke = S.wake.exchange(false);
+			const bool due  = S.block_until && now >= *S.block_until;
+			if (!woke && !due) continue;
+			S.state = Behaviour::RunState::Ready;
+		}
 
+		// Prêt : une action(). Un réveil reçu pendant action() est conservé
+		// (wake), ce qui empêche de bloquer sur un message déjà arrivé.
+		S.wake.store(false);
+		S.block_requested = false;
+		S.block_until.reset();
+
+		b->action();
+		rr_ = idx + 1;
+
+		if (b->done()) {
+			b->onEnd();
+			S.state = Behaviour::RunState::Done;
+			b->releaseInbox();
+		} else if (S.block_requested) {
+			if (S.wake.load() || b->pendingMessages() > 0)
+				S.state = Behaviour::RunState::Ready;
+			else
+				S.state = Behaviour::RunState::Blocked;
+		}
+		return true;
+	}
+	return did_cmds;
+}
+
+std::optional<time::TimePoint> Agent::nextDeadline() const {
+	std::optional<time::TimePoint> best;
+	for (Behaviour* b : behaviourList) {
+		const auto& S = b->sched_;
+		if (S.state != Behaviour::RunState::Blocked || !S.block_until) continue;
+		if (!best || *S.block_until < *best) best = S.block_until;
+	}
+	return best;
+}
+
+bool Agent::finished() const {
+	if (delete_requested_) return true;
+	{
+		std::lock_guard<std::mutex> lk(posted_mtx_);
+		if (!posted_.empty()) return false;   // ex. addBehaviour() en attente
+	}
+	for (Behaviour* b : behaviourList)
+		if (b->sched_.state != Behaviour::RunState::Done) return false;
+	return true;
+}
+
+std::size_t Agent::activeBehaviourCount() const {
+	std::size_t n = 0;
+	for (Behaviour* b : behaviourList)
+		if (b->sched_.state != Behaviour::RunState::Done) ++n;
+	return n;
 }
 
 void Agent::listener_extern_signals_Thread() {
@@ -173,36 +363,7 @@ void Agent::listener_extern_signals_Thread() {
 
 }
 
-void Agent::control_Thread() {
-
-	while (1) {
-		std::unique_lock < std::mutex > lck(mtx);
-
-		if (action_to_do <= 3){
-			cv.wait(lck);
-		}
-		std::cout << " control_Thread bien reçu :" + boost::lexical_cast<std::string>(action_to_do) << std::endl;
-
-		switch (action_to_do) {
-		case Agent::AGENT_ACTIVE:
-			std::cout << "AGENT_ACTIVE" << std::endl;
-			LOG_JSON("agent_lifecycle", {"agent", agentId.getAgentName()}, {"state", "active"});
-			{
-				std::unique_lock < std::mutex > lck2(mtxInterThred);
-				runingThred = true;
-				cvInterThred.notify_all();
-			}
-			break;
-		case Agent::AGENT_SUSPENDED:
-			std::cout << "AGENT_SUSPENDED" << std::endl;
-			LOG_JSON("agent_lifecycle", {"agent", agentId.getAgentName()}, {"state", "suspended"});
-			{
-				std::unique_lock < std::mutex > lck2(mtxInterThred);
-				runingThred = false;
-				cvInterThred.notify_all();
-			}
-			break;
-		case Agent::AGENT_TRANSIT:
+void Agent::migrateNow() {
 			std::cout << "AGENT_TRANSIT" << std::endl;
 			LOG_JSON("agent_lifecycle", {"agent", agentId.getAgentName()}, {"state", "transit"});
 			{
@@ -219,11 +380,8 @@ void Agent::control_Thread() {
 				if (type_name.empty()) {
 					std::cerr << "[Agent] doMove: agentTypeName() non défini"
 					             " — migration annulée\n";
-					// Réactivation
-					std::unique_lock<std::mutex> lk2(mtxInterThred);
-					runingThred = true;
-					cvInterThred.notify_all();
-					break;
+					paused_ = false;   // réactivation
+					return;
 				}
 
 				// Résoudre le port de migration
@@ -264,10 +422,8 @@ void Agent::control_Thread() {
 					std::cerr << "[Agent] doMove: échec connexion à "
 					          << migration_target_.ip << ":" << mport
 					          << " — migration annulée\n";
-					std::unique_lock<std::mutex> lk2(mtxInterThred);
-					runingThred = true;
-					cvInterThred.notify_all();
-					break;
+					paused_ = false;   // réactivation
+					return;
 				}
 
 				// Migration réussie : nettoyage et sortie
@@ -284,39 +440,40 @@ void Agent::control_Thread() {
 				transport_->flush();
 				_exit(0);
 			}
-			break;
-		case Agent::AGENT_WAITING:
-			std::cout << "AGENT_WAITING" << std::endl;
-			LOG_JSON("agent_lifecycle", {"agent", agentId.getAgentName()}, {"state", "waiting"});
-			{
-				std::unique_lock < std::mutex > lck2(mtxInterThred);
-				runingThred = false;
-				cvInterThred.notify_all();
-			}
-			break;
-		case Agent::AGENT_DELETED:
-			std::cout << "AGENT_DELETED" << std::endl;
-
-			break;
-		case Agent::AGENT_WAKING:
-			std::cout << "AGENT_WAKING" << std::endl;
-			LOG_JSON("agent_lifecycle", {"agent", agentId.getAgentName()}, {"state", "waking"});
-			{
-				std::unique_lock < std::mutex > lck2(mtxInterThred);
-				runingThred = true;
-				cvInterThred.notify_all();
-			}
-			break;
-		default:
-			break;
-		}
-		action_to_do = 0;
-
-	}
 }
 
+// Fin de l'agent : désenregistrement, livraison des messages en attente,
+// sortie du processus d'agent.
+void Agent::finalizeAndExit() {
+	std::string pid = boost::lexical_cast<std::string>(chldpid);
+	this->sendMsgMonitor("Stop agent PID : " + pid);
 
+	// Désenregistrement FIPA : AMS + DF
+	{
+		std::string name = agentId.getAgentName();
+		if (name.empty()) name = agentId.getAgentID();
+		LOG_JSON("agent_stop",
+		    {"agent", name},
+		    {"pid",   std::to_string(chldpid)}
+		);
+		gagent::platform::AMSClient ams;
+		ams.deregisterAgent(name);
+		gagent::platform::DFClient df;
+		df.deregisterAgent(name);
+	}
 
+	// Nettoie la queue de contrôle interne
+	std::string mq_name = this->get_msg_queue_name();
+	mqd_t mq = mq_open(mq_name.c_str(), O_RDONLY | O_NONBLOCK);
+	if (mq != (mqd_t)-1) {
+		mq_close(mq);
+		mq_unlink(mq_name.c_str());
+	}
+
+	// Livre les messages en attente (zmq_ctx_term) avant _exit.
+	if (transport_) transport_->flush();
+	_exit(0);
+}
 std::string Agent::get_msg_queue_name() {
 	std::string aid = this->agentId.getAgentID();
 	if (aid.length() > 8) {
@@ -327,12 +484,25 @@ std::string Agent::get_msg_queue_name() {
 
 
 void Agent::addBehaviour(Behaviour* b) {
+	if (!b) return;
+	if (!b->this_agent) b->this_agent = this;
+	if (b->wantsOwnThread()) b = new ThreadedBehaviour(b);
+	if (executor_) {
+		// Pendant l'exécution : ajout sur le thread de l'agent.
+		post([this, b] { behaviourList.push_back(b); });
+		return;
+	}
 	this->behaviourList.push_back(b);
 }
 
+void Agent::addThreadedBehaviour(Behaviour* b) {
+	if (!b) return;
+	if (!b->this_agent) b->this_agent = this;
+	addBehaviour(new ThreadedBehaviour(b));
+}
+
 // Retire un behaviour de la liste d'exécution.
-// À appeler avant init() : une fois les threads démarrés, le behaviour
-// retiré continue de tourner jusqu'à ce que son done() retourne true.
+// À appeler avant init() (ou depuis le thread de l'agent).
 void Agent::removeBehaviour(Behaviour* b) {
 	auto it = std::find(behaviourList.begin(), behaviourList.end(), b);
 	if (it != behaviourList.end())
@@ -346,7 +516,8 @@ void Agent::takeDown() {
 int Agent::sendMsgMonitor(std::string msg) {
 	if (!this->udpMonitor) return 0;
 	msg = agentId.getAgentID() + " -> " + msg;
-	this->udpMonitor->send(msg.c_str(), BUFLEN);
+	// Le texte et son zéro final, sans lire au-delà de la chaîne.
+	this->udpMonitor->send(msg.c_str(), std::min<std::size_t>(msg.size() + 1, BUFLEN));
 	return 0;
 }
 
@@ -387,101 +558,64 @@ void Agent::setAgentName(const std::string& name) {
 	agentId.setName(name);
 }
 
+
 int Agent::doAction(const int act) {
 
-	bool isLocal;
-	std::string pid;
-	pid_t callerPid = getpid();
+	// Local : processus de l'agent, ou agent piloté par un exécuteur dans ce
+	// processus (simulation, tests). Sinon : signal au processus de l'agent.
+	const bool isLocal = executor_ != nullptr || (in_process_ && chldpid == getpid());
 
 	union sigval sval;
 	sval.sival_int = 0;
 
-	if (this_agent->chldpid == callerPid) {
-		isLocal = true;
-		//std::cout << "islocal true" << std::endl;
-
-	} else {
-		isLocal = false;
-		//std::cout << "islocal false  ***" << std::endl;
-		//int mypid = getpid();
-		//std::cout << "mypid : " << mypid << std::endl;
-		//std::cout << "send signal to  : " << this_agent->chldpid << std::endl;
-	}
-
 	switch (act) {
 	case Agent::AGENT_ACTIVE:
 		if (isLocal) {
-			std::unique_lock < std::mutex > lck(mtx);
-			action_to_do = Agent::AGENT_ACTIVE;
-			cv.notify_all();
+			post([this] {
+				std::cout << "AGENT_ACTIVE" << std::endl;
+				LOG_JSON("agent_lifecycle", {"agent", agentId.getAgentName()}, {"state", "active"});
+				paused_ = false;
+			});
 		} else {
 			sigqueue(chldpid, SIG_AGENT_ACTIVE, sval);
 		}
 		break;
 	case Agent::AGENT_SUSPENDED:
 		if (isLocal) {
-			std::unique_lock < std::mutex > lck(mtx);
-			action_to_do = Agent::AGENT_SUSPENDED;
-			cv.notify_all();
+			post([this] {
+				std::cout << "AGENT_SUSPENDED" << std::endl;
+				LOG_JSON("agent_lifecycle", {"agent", agentId.getAgentName()}, {"state", "suspended"});
+				paused_ = true;
+			});
 		} else {
 			sigqueue(chldpid, SIG_AGENT_SUSPEND, sval);
 		}
 		break;
 	case Agent::AGENT_TRANSIT:
 		if (isLocal) {
-			std::unique_lock < std::mutex > lck(mtx);
-			action_to_do = Agent::AGENT_TRANSIT;
-			cv.notify_all();
+			post([this] { migrateNow(); });
 		} else {
 			sigqueue(chldpid, SIG_AGENT_TRANSIT, sval);
 		}
 		break;
 	case Agent::AGENT_WAITING:
 		if (isLocal) {
-			std::unique_lock < std::mutex > lck(mtx);
-			action_to_do = Agent::AGENT_WAITING;
-			cv.notify_all();
+			post([this] {
+				std::cout << "AGENT_WAITING" << std::endl;
+				LOG_JSON("agent_lifecycle", {"agent", agentId.getAgentName()}, {"state", "waiting"});
+				paused_ = true;
+			});
 		} else {
-
 			sigqueue(chldpid, SIG_AGENT_WAIT, sval);
 		}
 		break;
 	case Agent::AGENT_DELETED:
 		if (isLocal) {
-			// Le child a fini ses behaviours — nettoyage et sortie propre.
-			// NE PAS s'envoyer SIGTERM à soi-même : ça déclencherait
-			// cache_signal_handler qui enverrait SIGTERM à tout le groupe
-			// (boucle infinie de signaux).
-			pid = boost::lexical_cast<std::string>(chldpid);
-			this->sendMsgMonitor("Stop agent PID : " + pid);
-
-			// Désenregistrement FIPA : AMS + DF
-			{
-				std::string name = agentId.getAgentName();
-				if (name.empty()) name = agentId.getAgentID();
-				LOG_JSON("agent_stop",
-				    {"agent", name},
-				    {"pid",   std::to_string(chldpid)}
-				);
-				gagent::platform::AMSClient ams;
-				ams.deregisterAgent(name);
-				gagent::platform::DFClient df;
-				df.deregisterAgent(name);
-			}
-
-			// Nettoie la queue de contrôle interne
-			std::string mq_name = this->get_msg_queue_name();
-			mqd_t mq = mq_open(mq_name.c_str(), O_RDONLY | O_NONBLOCK);
-			if (mq != (mqd_t)-1) {
-				mq_close(mq);
-				mq_unlink(mq_name.c_str());
-			}
-
-			// Flush les sockets PUSH avant _exit pour que le linger ZMQ
-			// puisse livrer les derniers messages (sinon _exit ferme les fd
-			// sans attendre le linger).
-			transport_->flush();
-			_exit(0);  // sortie propre du processus child
+			// La boucle de l'agent s'arrête après l'action en cours ; le
+			// processus enchaîne takeDown() puis finalizeAndExit().
+			delete_requested_ = true;
+			if (executor_) executor_->wake(*this);
+			else if (in_process_) finalizeAndExit();
 		} else {
 			// Demande externe : envoie le signal au child
 			sigqueue(chldpid, SIG_AGENT_DELETE, sval);
@@ -489,18 +623,19 @@ int Agent::doAction(const int act) {
 		break;
 	case Agent::AGENT_WAKING:
 		if (isLocal) {
-			std::unique_lock < std::mutex > lck(mtx);
-			action_to_do = Agent::AGENT_WAKING;
-			cv.notify_all();
+			post([this] {
+				std::cout << "AGENT_WAKING" << std::endl;
+				LOG_JSON("agent_lifecycle", {"agent", agentId.getAgentName()}, {"state", "waking"});
+				paused_ = false;
+			});
 		} else {
 			sigqueue(chldpid, SIG_AGENT_WAKE, sval);
 		}
-
 		break;
 	default:
 		break;
 	}
-	return action_to_do;
+	return 0;
 }
 
 void Agent::signal_handler(const boost::system::error_code& error, int signal_number) {
@@ -586,3 +721,23 @@ std::string Agent::getAttribut(std::string attr) {
 }
 
 }
+// ── Identifiants de conversation ─────────────────────────────────────────────
+
+#include <gagent/protocols/ConversationId.hpp>
+
+namespace gagent {
+namespace protocols {
+
+std::string makeConversationId(Agent* ag, const std::string& prefix,
+                               const std::string& name)
+{
+    static std::atomic<std::uint64_t> process_seq{0};
+    const std::uint64_t n = ag ? ag->nextConversationSeq() : ++process_seq;
+    std::string id = prefix + "-" + name;
+    if (!time::currentClock().isDeterministic())
+        id += "-" + std::to_string(::getpid());
+    return id + "-" + std::to_string(n);
+}
+
+} // namespace protocols
+} // namespace gagent

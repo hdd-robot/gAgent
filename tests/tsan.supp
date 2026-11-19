@@ -1,0 +1,9 @@
+# Suppressions ThreadSanitizer pour la suite de tests gAgent.
+#
+# libzmq n'est pas compilée avec TSan : ses files sans verrou entre les
+# threads applicatifs et son thread d'E/S (ypipe, msg_t) apparaissent comme
+# des courses. Ces rapports portent sur l'intérieur de libzmq, ou sur la
+# lecture d'un message que son thread d'E/S vient d'écrire. Ils disparaissent
+# avec une libzmq instrumentée. Tout rapport qui ne passe pas par libzmq
+# reste signalé.
+race:libzmq.so

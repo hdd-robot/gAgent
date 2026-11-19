@@ -34,8 +34,12 @@
 
 
 #include <memory>
+#include <atomic>
+#include <optional>
 #include <gagent/utils/udp_client_server.hpp>
+#include <gagent/time/Clock.hpp>
 #include <gagent/messaging/ITransport.hpp>
+#include <gagent/messaging/Mailbox.hpp>
 #include "Behaviour.hpp"
 #include "AgentID.hpp"
 
@@ -50,6 +54,8 @@
 
 namespace gagent {
 
+class Executor;
+
 class Agent {
 public:
 
@@ -59,10 +65,6 @@ public:
 
 	bool is_notification();
 
-	void* scheduler(void *);
-	void exthread(Behaviour*);
-
-	void control_Thread();
 	void listener_extern_signals_Thread();
 
 	void init();
@@ -97,7 +99,11 @@ public:
 	// Permet de fixer le nom avant init() (utile lors de la migration).
 	void setAgentName(const std::string& name);
 
+	// Ajoute un behaviour (avant ou pendant l'exécution). Un behaviour dont
+	// wantsOwnThread() est vrai est enveloppé dans un ThreadedBehaviour.
 	void addBehaviour(Behaviour*);
+	// Exécute b dans son propre thread (code bloquant existant).
+	void addThreadedBehaviour(Behaviour* b);
 	void removeBehaviour(Behaviour*);
 
 	AgentID getAgentId() const;
@@ -106,6 +112,46 @@ public:
 	// Remplacer via setTransport() avant setup() pour changer de transport.
 	messaging::ITransport& transport();
 	void setTransport(std::shared_ptr<messaging::ITransport> t);
+
+	// Boîte aux lettres de la file <name> (créée au premier appel).
+	// Seule la boîte reçoit les messages de ce nom (livraison poussée par
+	// le transport) et les aiguille vers le behaviour qui les réclame
+	// (conversation-id, puis protocole, puis file par défaut). Appeler
+	// setTransport() avant le premier appel.
+	std::shared_ptr<messaging::Mailbox> mailbox(const std::string& name);
+
+	// Ferme la file <name> : boîte débranchée, socket fermé, AMS informé.
+	void unlinkMailbox(const std::string& name);
+
+	// Débranche toutes les boîtes (fin de l'agent, avant takeDown()).
+	void stopMailboxes();
+
+	// ── Exécution (contrat avec Executor ; interne) ───────────────────────
+
+	// Exécute <fn> sur le thread de l'agent, entre deux action() ;
+	// thread-safe. Sans exécuteur, <fn> s'exécute immédiatement.
+	void post(std::function<void()> fn);
+
+	// Exécuteur courant (nullptr hors exécution).
+	Executor* executor() const { return executor_; }
+	void attachExecutor(Executor* ex) { executor_ = ex; }
+
+	// Un pas : commandes en attente, puis une action() d'un behaviour prêt.
+	// Vrai si quelque chose a été exécuté.
+	bool runOnce();
+	// Prochaine échéance d'un behaviour bloqué (block(d) / blockUntil).
+	std::optional<time::TimePoint> nextDeadline() const;
+	// Vrai si l'agent n'a plus rien à exécuter (ou suppression demandée).
+	bool finished() const;
+	// Vrai si une suppression a été demandée (doDelete).
+	bool deleteRequested() const { return delete_requested_; }
+	// Comptes pour les tests et la supervision.
+	std::size_t activeBehaviourCount() const;
+
+	// Compteur des conversations ouvertes par cet agent (1, 2, …) : sert aux
+	// conversation-id des protocoles. Propre à l'agent, donc reproductible
+	// même si plusieurs simulations se succèdent dans un processus.
+	std::uint64_t nextConversationSeq() { return ++conversation_seq_; }
 
 	int agentStatus;
 	static const int AGENT_UNKNOWN 	= 0;	// Agent not created yet
@@ -139,7 +185,24 @@ public:
 
 private:
 
+	// Fin de l'agent : désenregistrement AMS/DF, livraison des messages en
+	// attente, puis _exit(0) (processus d'agent) — ancien doDelete local.
+	[[noreturn]] void finalizeAndExit();
+	void migrateNow();
+
 	std::shared_ptr<messaging::ITransport> transport_;
+	std::shared_ptr<messaging::ITransport> transport_view_;
+	std::mutex mailboxes_mtx_;
+	std::map<std::string, std::shared_ptr<messaging::Mailbox>> mailboxes_;
+
+	Executor* executor_ = nullptr;
+	mutable std::mutex posted_mtx_;
+	std::vector<std::function<void()>> posted_;
+	std::size_t rr_ = 0;
+	bool paused_ = false;
+	std::atomic<bool> delete_requested_{false};
+	std::atomic<std::uint64_t> conversation_seq_{0};
+	bool in_process_ = false;   // processus d'agent (après fork)
 	MigrationTarget migration_target_;
 
 	std::map<std::string,std::string> attributs;
@@ -149,17 +212,7 @@ private:
 	int action_to_do;
 	boost::asio::io_service io_serv;
 
-	std::mutex mtx;
-	std::mutex mtxInterThred;
-
-	std::condition_variable cv;
-	std::condition_variable cvInterThred;
-
-	bool runingThred = true;
-
 	std::vector<Behaviour*> behaviourList;
-	std::vector<std::thread> threads;
-	std::thread::id control_thread_id;
 	AgentID agentId;
 	std::string agentName;
 	std::string agentDateCreate;

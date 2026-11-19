@@ -28,11 +28,15 @@ set(SRCS
     core/AgentID.cpp
     core/AgentService.cpp
     core/Behaviour.cpp
+    core/Executor.cpp
     core/DFAgentDescription.cpp
     core/DFService.cpp
     messaging/ACLMessage.cpp
     messaging/AclMQ.cpp
+    messaging/Mailbox.cpp
     messaging/FipaAclDriver.cpp
+    random/Laws.cpp
+    time/Clock.cpp
     env/Environnement.cpp
     env/VisualAgent.cpp
     utils/ErrorHandler.cpp

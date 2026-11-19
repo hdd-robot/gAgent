@@ -111,58 +111,54 @@ millisecondes.
 - **Un message** si quelque chose est arrivé avant le timeout
 - **Vide** (``nullopt``) si le délai est écoulé sans message
 
-Limitation — une seule file par nom d'agent
---------------------------------------------
+Plusieurs behaviours sur une même file
+---------------------------------------
 
-.. warning::
+Un agent peut héberger plusieurs protocoles sous le **même nom** (par
+exemple ``RequestParticipant`` + ``ContractNetParticipant`` +
+``SubscribeParticipant`` sur ``bob``) sans perdre de message.
 
-   ``acl_bind("bob")`` ouvre **une seule** file de réception pour le nom
-   ``bob``. Tous les behaviours de l'agent qui appellent
-   ``acl_receive("bob", …)`` puisent dans cette même file, et **le premier
-   thread réveillé emporte le message**, qu'il le concerne ou non. S'il ne le
-   concerne pas, il l'écarte — et le message est perdu, car rien ne le remet
-   dans la file.
+La file ``bob`` a une **boîte aux lettres** (``Agent::mailbox("bob")``), lue
+par un seul thread : le lecteur ZeroMQ du processus de l'agent. Chaque
+message est aiguillé vers le behaviour qui le réclame :
 
-Tant qu'un agent ne mène qu'une conversation à la fois, le comportement est
-correct. Le problème apparaît avec un agent **multi-protocoles**. Exemple :
-``bob`` est à la fois ``RequestParticipant`` (il attend des REQUEST) et
-``ContractNetParticipant`` (il attend des CFP), les deux liés au nom ``bob``,
-chacun dans son thread. Un CFP arrive :
+1. par **conversation-id** (l'initiateur d'un protocole réclame sa
+   conversation avant d'envoyer sa première requête) ;
+2. sinon par **protocole** (``fipa-request``, ``fipa-contract-net``,
+   ``fipa-subscribe``) ;
+3. sinon par un autre critère (performative, expéditeur) ;
+4. sinon il attend dans la **file par défaut**.
 
-1. Les deux threads attendent sur la même file.
-2. Le thread Request se réveille le premier et récupère le CFP.
-3. La performative n'est pas REQUEST, il abandonne le message
-   (``Request.hpp``, ``RequestParticipant::action()``).
-4. Le behaviour Contract Net ne verra jamais ce CFP.
+Rien n'est jeté : un message arrivé avant qu'un behaviour ne le réclame lui
+revient dès qu'il pose sa règle, et les messages restants d'un behaviour
+terminé sont réaiguillés. Les messages qui restent en file par défaut sont
+tracés (``acl_unclaimed`` dans le log JSON).
 
-Les protocoles filtrent de la même façon sur l'identifiant de conversation :
-un message dont le ``conversation-id`` ne correspond pas est écarté, avec le
-commentaire « pas pour nous » (``Request.hpp:136``, ``ContractNet.hpp:168``,
-``SubscribeNotify.hpp:160``…). Le filtrage est correct du point de vue du
-protocole, mais le message est déjà sorti de la file.
-
-**Contournement** — donner un nom distinct à chaque protocole hébergé par
-l'agent :
+Dans un behaviour, on réclame puis on lit sans attendre :
 
 .. code-block:: cpp
 
-   void setup() override {
-       addBehaviour(new MonServeurRequest(this, "bob-req"));   // file « bob-req »
-       addBehaviour(new MonParticipantCNP(this, "bob-cnp"));   // file « bob-cnp »
-   }
+   class MonServeur : public Behaviour {
+   public:
+       explicit MonServeur(Agent* ag) : Behaviour(ag) { listen("bob"); }
 
-Chaque behaviour possède alors sa propre file et plus rien n'est perdu. En
-contrepartie, l'agent expose plusieurs noms, ce qui s'écarte du principe FIPA
-« un agent = un nom » : les interlocuteurs doivent savoir à quel alias écrire.
+       void onStart() override {
+           claim(MessageTemplate::forProtocol("mon-protocole"));
+       }
+       void action() override {
+           if (auto m = receive()) { traiter(*m); return; }
+           block();   // rien pour moi : attendre le prochain message
+       }
+       bool done() override { return false; }
+   };
 
 .. note::
 
-   La correction de fond consiste à introduire une boîte aux lettres au niveau
-   de l'agent : un lecteur unique draine la file, et les behaviours réclament
-   les messages **correspondant à un critère** (conversation-id, performative,
-   protocole, expéditeur) — l'équivalent du ``MessageTemplate`` de JADE. Ce qui
-   ne correspond pas reste en boîte pour un autre behaviour. Ce chantier n'est
-   pas engagé : il modifie l'API publique de réception.
+   ``acl_receive("bob", …)`` reste utilisable dans un agent : il lit la file
+   par défaut de la boîte (messages réclamés par aucun behaviour), en
+   attente bloquante. Un tel behaviour bloque le thread de l'agent pendant
+   son attente ; s'il cohabite avec d'autres behaviours, l'envelopper dans un
+   ``ThreadedBehaviour`` (voir :doc:`behaviours`).
 
 Lire le contenu d'un message reçu
 -----------------------------------

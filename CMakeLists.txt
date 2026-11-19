@@ -27,6 +27,17 @@ option(BUILD_EXAMPLES "Build examples"               ON)
 option(BUILD_PLATFORM "Build platform daemon"        ON)
 option(BUILD_VIEW     "Build web visualization"      ON)
 
+# Sanitizers : -DGAGENT_SANITIZE=thread | address | undefined | address,undefined
+set(GAGENT_SANITIZE "" CACHE STRING "Sanitizers à activer (thread, address, undefined)")
+if(GAGENT_SANITIZE)
+    if(GAGENT_SANITIZE MATCHES "thread" AND GAGENT_SANITIZE MATCHES "address")
+        message(FATAL_ERROR "GAGENT_SANITIZE : thread et address sont incompatibles")
+    endif()
+    message(STATUS "Sanitizers actifs : ${GAGENT_SANITIZE}")
+    add_compile_options(-fsanitize=${GAGENT_SANITIZE} -fno-omit-frame-pointer -g)
+    add_link_options(-fsanitize=${GAGENT_SANITIZE})
+endif()
+
 enable_testing()
 
 add_subdirectory(src)

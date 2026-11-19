@@ -35,8 +35,16 @@ sudo dnf install gcc-c++ cmake qt5-qtbase-devel boost-devel libconfig-devel
 
 ```bash
 mkdir build && cd build
-cmake .. -DCMAKE_BUILD_TYPE=Debug -DENABLE_SANITIZERS=ON
+cmake .. -DCMAKE_BUILD_TYPE=Debug
 make -j$(nproc)
+```
+
+### Sanitizers
+
+```bash
+cmake .. -DCMAKE_BUILD_TYPE=Debug -DGAGENT_SANITIZE=thread      # ou address, undefined, address,undefined
+make -j$(nproc)
+setarch -R ctest --output-on-failure   # ThreadSanitizer : désactiver l'ASLR sur les noyaux récents
 ```
 
 ## Coding Standards

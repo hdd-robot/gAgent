@@ -2,6 +2,7 @@
  * Environnement.cpp
  */
 
+#include <algorithm>
 #include <gagent/env/Environnement.hpp>
 #include "../utils/udp_client_server.hpp"
 #include <sstream>
@@ -212,7 +213,8 @@ void Environnement::make_agent()
 int Environnement::sendMsgMonitor(std::string msg)
 {
     msg = "Environnement -> " + msg;
-    udpMonitor->send(msg.c_str(), BUFLEN);
+    // Le texte et son zéro final, sans lire au-delà de la chaîne.
+    udpMonitor->send(msg.c_str(), std::min<std::size_t>(msg.size() + 1, BUFLEN));
     return 0;
 }
 

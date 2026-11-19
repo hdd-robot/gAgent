@@ -13,6 +13,7 @@ conçue pour la **planification neuro-symbolique** : combiner des agents symboli
 ## Fonctionnalités
 
 - **Agents FIPA** — cycle de vie complet (init, active, suspend, wait, transit, delete)
+- **Behaviours coopératifs** — un thread par agent, `block()` / `receive()`, aucun message perdu entre behaviours, `runAsync` pour les calculs longs
 - **Messagerie ACL** — parser Flex/Bison, transport ZeroMQ PUSH/PULL, performatives FIPA
 - **Transport abstrait** — interface `ITransport` pluggable (ZMQ par défaut, Email, Mock…)
 - **AMS** — registre central d'agents (Unix socket)
@@ -52,8 +53,10 @@ gAgent/
 └── tests/                 # Tests CTest (intégration + unitaires MockTransport)
 ```
 
-Chaque agent tourne dans son **propre processus** (`fork`). La communication
-inter-agent utilise **ZeroMQ PUSH/PULL** (IPC local ou TCP cluster).
+Chaque agent tourne dans son **propre processus** (`fork`), où un thread
+d'agent exécute ses behaviours coopératifs (voir « Modèle d'exécution »). La
+communication inter-agent utilise **ZeroMQ PUSH/PULL** (IPC local ou TCP
+cluster).
 
 ---
 
@@ -257,7 +260,11 @@ agent.init();
 ```
 
 Les protocoles ContractNet, Request et SubscribeNotify fonctionnent sans aucune
-modification quel que soit le transport injecté.
+modification quel que soit le transport injecté. La boîte aux lettres de l'agent
+est alors le seul appelant de `receive()`, depuis un thread qui lui est propre ;
+un transport peut aussi pousser lui-même les messages entrants en
+implémentant `bindPush(name, deliver)` (c'est ce que font `ZmqTransport` et
+`MockTransport`).
 
 ---
 
@@ -335,34 +342,45 @@ tail -f gagent.jsonl | jq .
 
 ---
 
-## Limitation connue — agents multi-protocoles
+## Modèle d'exécution
 
-Un nom d'agent correspond à **une seule file de réception**. Tous les behaviours
-qui lisent sous ce nom y puisent, et le premier thread réveillé emporte le
-message : s'il ne le concerne pas, il l'écarte et le message est perdu — rien ne
-le remet dans la file.
-
-Sans conséquence pour un agent qui mène une conversation à la fois. En revanche,
-un agent qui héberge **deux protocoles simultanément** sous le même nom (par ex.
-`RequestParticipant` + `ContractNetParticipant`) perd des messages : le behaviour
-Request peut consommer un CFP, constater que la performative ne le concerne pas,
-et l'abandonner avant que le behaviour Contract Net ne le voie.
-
-**Contournement** — un nom par protocole :
+Un **processus par agent** (`init()` fait un `fork()`) : isolation des pannes,
+limites de ressources par agent, contrôle par signaux via `agentmanager`.
+Dans ce processus, **un thread d'agent** exécute les behaviours à tour de rôle :
+ils sont **coopératifs**, `action()` ne bloque jamais.
 
 ```cpp
-void setup() override {
-    addBehaviour(new MonServeurRequest(this, "bob-req"));
-    addBehaviour(new MonParticipantCNP(this, "bob-cnp"));
-}
+class Serveur : public Behaviour {
+public:
+    explicit Serveur(Agent* ag) : Behaviour(ag) { listen("bob"); }
+    void onStart() override { claim(MessageTemplate::forPerformatives({ACLMessage::Performative::REQUEST})); }
+    void action() override {
+        if (auto m = receive()) { repondre(*m); return; }   // sans attendre
+        block();                                            // rien : attendre un message
+    }
+    bool done() override { return false; }
+};
 ```
 
-Chaque behaviour a alors sa propre file. En contrepartie l'agent expose plusieurs
-noms, ce qui s'écarte du principe FIPA « un agent = un nom ».
+- **Attente** : `block()`, `block(d)`, `blockUntil(t)` ; réveil par un message
+  aiguillé vers le behaviour, par l'échéance, ou par `restart()`.
+- **Réception** : une boîte aux lettres par file, lue par **un seul** thread
+  (lecteur ZeroMQ du processus). Chaque message va au behaviour qui le
+  réclame : par conversation-id, puis par protocole, puis par performative ;
+  sinon il attend en file par défaut. **Aucun message n'est jeté** : un agent
+  peut héberger Request, Contract Net et Subscribe-Notify sous le même nom.
+- **Calcul long** (planificateur, LLM) : `runAsync(f)` l'exécute sur un pool de
+  workers ; le behaviour est réveillé quand le résultat est prêt.
+- **Code bloquant existant** : l'envelopper dans un `ThreadedBehaviour` (ou
+  `addThreadedBehaviour(b)`) — il retrouve son thread dédié. `acl_receive()` et
+  `transport().receive()` restent utilisables : ils lisent la file par défaut
+  de la boîte de l'agent, sans toucher au socket. `PythonBehaviour` tourne
+  dans son propre thread.
+- **Temps** : `now()` et les échéances passent par l'horloge de l'exécuteur
+  (réelle, ou virtuelle avec `SimExecutor` pour les tests et la simulation).
 
-La correction de fond — une boîte aux lettres par agent avec sélection par
-critère, à la manière du `MessageTemplate` de JADE — n'est pas engagée : elle
-modifie l'API publique de réception. Détail : `doc/tutorials/envoi_reception.rst`.
+Un agent à 4 behaviours coopératifs utilise 3 threads (agent, lecteur ZeroMQ,
+signaux) contre 6 auparavant.
 
 ---
 
@@ -412,11 +430,16 @@ cd build && ctest --output-on-failure
 | `test_acl` | Unitaire ACL parser | ~0.01s |
 | `test_platform` | Intégration plateforme | ~0.01s |
 | `test_contract_net` | Intégration ZMQ | ~0.5s |
-| `test_request` | Intégration ZMQ | ~1.2s |
-| `test_subscribe_notify` | Intégration ZMQ | ~16s |
+| `test_request` | Intégration ZMQ | ~3.4s |
+| `test_subscribe_notify` | Intégration ZMQ | ~14s |
 | `test_concurrent_send` | Intégration ZMQ | ~0.1s |
 | `test_mock_transport` | **Unitaire MockTransport** | **~0.01s** |
 | `test_behaviours` | Cycle de vie des behaviours | ~0.02s |
+| `test_clock_random` | Horloges, générateur, lois, trace JSON | ~0.3s |
+| `test_exit_flush` | Derniers messages d'un agent qui se termine | ~0.1s |
+| `test_multiprotocol` | Request + Contract Net + Subscribe sous un même nom | ~0.01s |
+| `test_mailbox_stress` | 8 threads × 250 messages, ZeroMQ réel | ~0.1s |
+| `test_executor` | block / runAsync / Waker / Ticker / ThreadedBehaviour, threads par agent | ~1s |
 
 ---
 

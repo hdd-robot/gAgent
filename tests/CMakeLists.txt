@@ -15,6 +15,11 @@ function(add_gagent_test target source)
     )
     target_link_libraries(${target} gagent config++ ${ZMQ_LIBRARIES})
     add_test(NAME ${target} COMMAND ${target})
+    if(GAGENT_SANITIZE MATCHES "thread")
+        # libzmq non instrumentée : voir tests/tsan.supp
+        set_tests_properties(${target} PROPERTIES ENVIRONMENT
+            "TSAN_OPTIONS=suppressions=${CMAKE_CURRENT_SOURCE_DIR}/tsan.supp halt_on_error=0 die_after_fork=0")
+    endif()
 endfunction()
 
 # ── Tests ─────────────────────────────────────────────────────────────────────
@@ -38,3 +43,15 @@ add_gagent_test(test_request           test_request.cpp)
 add_gagent_test(test_concurrent_send   test_concurrent_send.cpp)
 add_gagent_test(test_mock_transport    test_mock_transport.cpp)
 add_gagent_test(test_behaviours        test_behaviours.cpp)
+add_gagent_test(test_clock_random      test_clock_random.cpp)
+add_gagent_test(test_exit_flush        test_exit_flush.cpp)
+add_gagent_test(test_multiprotocol     test_multiprotocol.cpp)
+add_gagent_test(test_mailbox_stress    test_mailbox_stress.cpp)
+add_gagent_test(test_executor          test_executor.cpp)
+
+if(GAGENT_SANITIZE MATCHES "thread")
+    # ThreadSanitizer ne prend pas en charge fork() depuis un processus déjà
+    # multi-thread (« dup thread with used id ») : test_exit_flush lie son
+    # socket — donc démarre les threads ZeroMQ — avant de forker ses agents.
+    set_tests_properties(test_exit_flush PROPERTIES DISABLED TRUE)
+endif()

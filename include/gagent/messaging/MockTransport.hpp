@@ -37,9 +37,35 @@ namespace messaging {
 
 class MockBus {
 public:
+    /**
+     * Dépose <msg> pour <to> : livraison synchrone au rappel enregistré par
+     * bindPush() s'il existe (boîte aux lettres d'un agent), sinon en file.
+     */
     void deliver(const std::string& to, const ACLMessage& msg) {
+        Delivery cb;
+        {
+            std::lock_guard<std::mutex> lock(mtx_);
+            auto it = push_.find(to);
+            if (it == push_.end()) { queues_[to].push(msg); return; }
+            cb = it->second;
+        }
+        cb(msg);   // hors verrou : le rappel peut renvoyer un message
+    }
+
+    /** Enregistre la livraison poussée pour <name> ; vide la file existante. */
+    void setPush(const std::string& name, Delivery cb) {
+        std::queue<ACLMessage> backlog;
+        {
+            std::lock_guard<std::mutex> lock(mtx_);
+            push_[name] = cb;
+            std::swap(backlog, queues_[name]);
+        }
+        while (!backlog.empty()) { cb(backlog.front()); backlog.pop(); }
+    }
+
+    void clearPush(const std::string& name) {
         std::lock_guard<std::mutex> lock(mtx_);
-        queues_[to].push(msg);
+        push_.erase(name);
     }
 
     std::optional<ACLMessage> poll(const std::string& name) {
@@ -67,6 +93,7 @@ public:
 private:
     mutable std::mutex mtx_;
     std::map<std::string, std::queue<ACLMessage>> queues_;
+    std::map<std::string, Delivery>               push_;
 };
 
 // ── MockTransport ─────────────────────────────────────────────────────────────
@@ -99,10 +126,21 @@ public:
     }
 
     void unlink(const std::string& name) override {
+        bus_->clearPush(name);
         bus_->clear(name);
     }
 
     void flush() override {}
+
+    /** Livraison synchrone : send() appelle directement <deliver>. */
+    bool bindPush(const std::string& name, Delivery deliver) override {
+        bus_->setPush(name, std::move(deliver));
+        return true;
+    }
+
+    void unbindPush(const std::string& name) override {
+        bus_->clearPush(name);
+    }
 
     /** Accès au bus pour les assertions dans les tests. */
     MockBus& bus() { return *bus_; }

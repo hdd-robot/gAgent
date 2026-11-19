@@ -20,7 +20,8 @@ void Monitor::run()
     char msg[BUFLEN];
     int  num = 0;
     while (true) {
-        server.recv(msg, BUFLEN);
+        int n = server.recv(msg, BUFLEN - 1);
+        msg[n > 0 ? n : 0] = '\0';
         std::printf("%08d : %s\n", ++num, msg);
         std::fflush(stdout);
     }
