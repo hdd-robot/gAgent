@@ -190,7 +190,9 @@ Reproductibilité : ce qu'il faut savoir
   L'ordre d'ajout fait partie des paramètres.
 - Pas de ``ThreadedBehaviour`` en simulation (refusé à l'exécution) : un
   thread rendrait l'ordre des événements imprévisible. ``PythonBehaviour``
-  est donc exclu aussi.
+  avec un vrai script est exclu aussi ; pour un agent LLM, enregistrer ses
+  échanges en mode réel puis les **rejouer** (``PythonConfig::record_path``
+  puis ``replay_path``, voir :doc:`../pages/python_agent`).
 - Un behaviour qui ne bloque jamais ferait tourner la simulation à instant
   constant ; ``SimExecutor`` s'arrête alors et trace ``sim_livelock``.
 - ``run()`` s'arrête quand plus rien n'est prévu ; avec des behaviours qui

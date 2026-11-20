@@ -63,7 +63,7 @@ cluster).
 ## Dépendances
 
 ```bash
-sudo apt install build-essential cmake libboost-all-dev libconfig++-dev libzmq3-dev
+sudo apt install build-essential cmake libboost-all-dev libconfig++-dev libzmq3-dev nlohmann-json3-dev
 ```
 
 ## Build
@@ -321,7 +321,25 @@ class MyLLMAgent : public Agent {
 ```
 
 ```bash
-OPENAI_API_KEY=sk-... ./build/examples/llm_agent
+OPENAI_API_KEY=sk-... ./build/examples/llm_agent      # sans clé : mode écho
+```
+
+L'agent n'attend jamais le script : chaque événement porte un identifiant,
+une réponse trop lente (délai par requête, 30 s par défaut) est ignorée au
+lieu d'être attribuée à l'événement suivant, et une réponse peut contenir
+plusieurs actions. `PythonConfig` choisit l'interpréteur (venv, conda), ses
+arguments, son environnement et son répertoire. L'exemple fourni appelle
+OpenAI ; le tutoriel montre aussi Ollama (le script peut appeler n'importe
+quel LLM). Pour une expérience reproductible, les échanges enregistrés en
+mode réel (`record_path`) se rejouent en simulation (`replay_path`), sans
+Python ni LLM.
+
+```cpp
+PythonConfig cfg;
+cfg.script = "agent.py";
+cfg.python = "/home/moi/venvs/llm/bin/python";
+cfg.env["OPENAI_API_KEY"] = cle;
+addBehaviour(new PythonBehaviour(this, "llm-agent", cfg));
 ```
 
 ---
@@ -474,6 +492,9 @@ cd build && ctest --output-on-failure
 | `test_propose` | Protocole Propose, annulation, 10 % de perte | ~0.1s |
 | `test_sim_determinism` | Trace identique octet pour octet (même processus et autre processus) | ~0.1s |
 | `test_sim_protocols` | Jumeaux simulés de Request, Contract Net, Subscribe ; échéance d'1 h virtuelle | ~0.01s |
+| `test_python_behaviour` | PythonBehaviour v2 : réponse lente, actions multiples, venv, JSON piégé, script v1 | ~24s |
+| `test_python_replay` | Enregistrer puis rejouer les échanges LLM en simulation | ~0.3s |
+| `example_sim_negotiation` | Exemple de négociation simulée : trace comparée à la référence | ~0.01s |
 
 ---
 

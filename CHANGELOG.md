@@ -5,6 +5,50 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed — agents LLM (étape E7a)
+
+- **PythonBehaviour : réponses attribuées au mauvais événement.**
+  `action()` attendait la réponse du script 5 s au plus ; une réponse plus
+  lente était lue comme la réponse à l'événement suivant, et le décalage
+  ne se rattrapait jamais. Chaque événement porte maintenant un identifiant
+  et une réponse tardive est ignorée (`llm_late_response`). Pour un script
+  v1 (sans identifiant), la réponse tardive suivante est écartée.
+- **PythonBehaviour bloquait l'agent** pendant l'attente du script : il est
+  désormais coopératif (un thread lit la sortie du script et remet les
+  réponses au thread de l'agent).
+
+### Added — agents LLM en simulation (étape E7c)
+
+- **Enregistrer puis rejouer** les échanges d'un `PythonBehaviour` :
+  `PythonConfig::record_path` (mode réel) écrit une « cassette » (une ligne
+  JSON par échange : question canonique, réponse, temps de réponse) ;
+  `PythonConfig::replay_path` la rejoue en simulation, sans script, en temps
+  virtuel. Identifiants de conversation remplacés par ceux en cours ;
+  question répétée rejouée dans l'ordre ; `replay_latency` pour tirer le
+  temps de réponse d'une loi. Traces `llm_replay_open`, `llm_replay_miss`.
+  Limite : les actions spontanées (`emit`) ne sont pas enregistrées.
+- `test_python_replay` (12 assertions) : enregistrement, rejeu, trace
+  identique, question absente, latence tirée d'une loi.
+
+### Added — agents LLM (étape E7a)
+
+- Protocole v2 entre `PythonBehaviour` et le script : `id` par événement,
+  `{"re": id, "actions": [...]}`, actions spontanées, événement `timeout`.
+  `gagent_py` : réponses en liste, `emit()`, `on_timeout()` ; choix
+  automatique v1/v2.
+- `PythonConfig` : interpréteur (PATH, venv, conda), arguments, variables
+  d'environnement, répertoire de travail, délai par requête, période des
+  ticks.
+- JSON lu et écrit avec nlohmann/json (nouvelle dépendance système :
+  `nlohmann-json3-dev`), à la place de l'analyseur écrit à la main.
+- Traces : `python_start`, `python_exit`, `llm_request`, `llm_response`,
+  `llm_timeout`, `llm_late_response`, `llm_spontaneous`, `llm_bad_json`,
+  `llm_bad_action`, `python_protocol_v1`.
+- `test_python_behaviour` (15 assertions, scripts factices dans
+  `tests/python/`).
+
 ## [2.0.0] - 2026-11-20
 
 Refonte du modèle d'exécution (behaviours coopératifs, un thread par agent

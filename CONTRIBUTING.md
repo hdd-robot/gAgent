@@ -25,10 +25,10 @@ Thank you for your interest in contributing to gAgent! This document provides gu
 
 ```bash
 # Ubuntu/Debian
-sudo apt-get install build-essential cmake qtbase5-dev libboost-all-dev libconfig++-dev
+sudo apt-get install build-essential cmake qtbase5-dev libboost-all-dev libconfig++-dev nlohmann-json3-dev
 
 # Fedora/RHEL
-sudo dnf install gcc-c++ cmake qt5-qtbase-devel boost-devel libconfig-devel
+sudo dnf install gcc-c++ cmake qt5-qtbase-devel boost-devel libconfig-devel json-devel
 ```
 
 ### Building

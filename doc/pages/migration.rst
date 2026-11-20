@@ -114,6 +114,20 @@ Fin d'un agent
   pouvaient être perdus). Contrepartie : un agent qui se termine avec un
   message adressé à un destinataire absent attend jusqu'à 2 s.
 
+PythonBehaviour
+^^^^^^^^^^^^^^^
+
+- Il est coopératif : l'agent n'attend plus le script (en 1.x, ``action()``
+  bloquait jusqu'à 5 s, et une réponse plus lente était attribuée à
+  l'événement suivant).
+- Protocole v2 : identifiant par événement, liste d'actions, actions
+  spontanées, délai par requête. ``gagent_py`` le parle tout seul ; un
+  script qui écrit lui-même le protocole v1 reste accepté, avec un
+  avertissement.
+- L'interpréteur par défaut est ``python3`` du ``PATH`` (avant :
+  ``/usr/bin/python3``). Pour un venv ou conda : ``PythonConfig::python``.
+- Délai par défaut : 30 s par événement (avant : 5 s).
+
 Transports maison
 ^^^^^^^^^^^^^^^^^
 

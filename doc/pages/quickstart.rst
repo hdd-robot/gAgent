@@ -7,7 +7,8 @@ Prérequis
 .. code-block:: bash
 
    # Debian/Ubuntu
-   sudo apt install cmake g++ libboost-all-dev libconfig++-dev flex bison libzmq3-dev
+   sudo apt install cmake g++ libboost-all-dev libconfig++-dev flex bison libzmq3-dev \
+                    nlohmann-json3-dev
 
 Compilation
 -----------
@@ -104,7 +105,10 @@ Lancer les tests
 
 .. code-block:: bash
 
-   cd build/tests
+   cd build
+   ctest --output-on-failure   # toute la suite
+
+   cd tests
    ./two_agents_acl        # échange FIPA ACL (3 cycles REQUEST/INFORM)
    ./test_acl              # tests unitaires ACLMessage (66 assertions)
    ./test_request          # protocole FIPA Request (16 assertions)

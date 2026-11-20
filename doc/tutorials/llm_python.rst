@@ -51,7 +51,8 @@ Structure d'un agent Python
 Les méthodes d'action
 ~~~~~~~~~~~~~~~~~~~~~~
 
-Chaque méthode de rappel doit retourner **une action** :
+Chaque méthode de rappel retourne **une action**, une **liste** d'actions,
+ou ``None`` (aucune action) :
 
 .. list-table::
    :widths: 40 60
@@ -231,8 +232,9 @@ Quelques bonnes pratiques :
   erreur réseau ne tue le script.
 - Écrivez les logs de debug sur ``sys.stderr`` (pas ``stdout``) —
   ``stdout`` est réservé au protocole JSON avec le C++.
-- Retournez toujours une action, même en cas d'erreur (``noop()`` ou
-  un message d'erreur via ``reply()``).
+- En cas d'erreur, répondez quand même à l'interlocuteur (par exemple un
+  message d'erreur via ``reply()``) : sinon il attend jusqu'à son propre
+  délai.
 
 .. code-block:: python
 

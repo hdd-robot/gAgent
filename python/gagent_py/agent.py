@@ -1,27 +1,39 @@
 """
 gagent_py.agent — Classe de base pour les agents Python gAgent
 
-Protocole stdin/stdout (newline-delimited JSON) :
+Protocole stdin/stdout (une ligne JSON par événement ou réponse).
 
-  C++ → Python :
-    {"event":"start","system_prompt":"...","model":"gpt-4o-mini","max_tokens":200,"max_history":20}
-    {"event":"message","msg":{"performative":"request","sender":"alice","content":"...",...}}
-    {"event":"tick"}
-    {"event":"stop"}
+Protocole v2 (gAgent 2.0, annoncé par "protocol": 2 dans l'événement start) :
 
-  Python → C++ :
-    {"action":"noop"}
-    {"action":"send","to":"bob","msg":{"performative":"inform","content":"..."}}
-    {"action":"delete"}
-    {"action":"suspend"}
-    {"action":"wake"}
+  C++ → Python : chaque événement porte un "id"
+    {"event":"start","id":0,"protocol":2,"system_prompt":"...","model":"...",...}
+    {"event":"message","id":7,"msg":{"performative":"request","sender":"alice",...}}
+    {"event":"tick","id":8}
+    {"event":"timeout","id":7}     # le C++ a renoncé à la réponse à 7
+    {"event":"stop","id":9}
+
+  Python → C++ : la réponse rappelle l'id et porte une liste d'actions ;
+  sans "re", les actions sont spontanées (self.emit()).
+    {"re":7,"actions":[{"action":"send","to":"bob","msg":{...}}, ...]}
+    {"actions":[...]}
+
+Protocole v1 (gAgent 1.x, start sans "protocol") : une action par
+événement, sans id — {"action":"send",...}. La bibliothèque choisit le
+format d'après l'événement start ; le code de l'agent ne change pas.
+
+Actions : noop, send, delete, suspend, wake. Un handler renvoie None
+(aucune action), une action (dict) ou une liste d'actions.
 """
 
 from __future__ import annotations
 
 import json
 import sys
-from typing import Optional
+import threading
+from typing import Iterable, List, Optional, Union
+
+Action = dict
+Result = Union[None, Action, Iterable[Action]]
 
 
 class ACLMessage:
@@ -54,8 +66,10 @@ class Agent:
       self.max_tokens     — longueur max de réponse
       self.max_history    — nb max de tours de conversation conservés
 
-    Surcharger les méthodes on_start, on_message, on_tick, on_stop.
-    Retourner une action (dict) ou None (= noop).
+    Surcharger les méthodes on_start, on_message, on_tick, on_timeout,
+    on_stop. Retourner None (aucune action), une action (dict) ou une
+    liste d'actions. self.emit(action) agit spontanément, à tout moment et
+    depuis n'importe quel thread (protocole v2).
 
     Exemple minimal :
 
@@ -102,20 +116,37 @@ class Agent:
 
     # ── À surcharger ─────────────────────────────────────────────────
 
-    def on_start(self) -> Optional[dict]:
+    def on_start(self) -> Result:
         """Appelé une fois au démarrage, après que self.config est disponible."""
         return None
 
-    def on_message(self, msg: ACLMessage) -> Optional[dict]:
+    def on_message(self, msg: ACLMessage) -> Result:
         """Appelé à chaque message ACL reçu."""
         return None
 
-    def on_tick(self) -> Optional[dict]:
+    def on_tick(self) -> Result:
         """Appelé périodiquement quand aucun message n'arrive."""
         return None
 
+    def on_timeout(self, event_id: int) -> None:
+        """
+        Le C++ a renoncé à la réponse à l'événement <event_id> (trop lente) :
+        une réponse envoyée ensuite sera ignorée. Protocole v2 seulement.
+        """
+
     def on_stop(self) -> None:
         """Appelé avant l'arrêt."""
+
+    # ── Actions spontanées ───────────────────────────────────────────
+
+    def emit(self, actions: Result) -> None:
+        """
+        Envoie des actions sans attendre d'événement (protocole v2), par
+        exemple depuis un thread du script. Sans effet en protocole v1.
+        """
+        lst = self._as_list(actions)
+        if self.protocol >= 2 and lst:
+            self._write({"actions": lst})
 
     # ── Boucle principale ─────────────────────────────────────────────
 
@@ -127,6 +158,8 @@ class Agent:
         self.model         = "gpt-4o-mini"
         self.max_tokens    = 200
         self.max_history   = 20
+        self.protocol      = 1
+        self.current_event_id: Optional[int] = None
 
         for raw_line in sys.stdin:
             line = raw_line.strip()
@@ -136,32 +169,57 @@ class Agent:
             try:
                 event = json.loads(line)
             except json.JSONDecodeError:
-                self._respond({"action": "noop"})
-                continue
+                continue   # ligne illisible : ignorée
 
             evt = event.get("event", "")
-            action: Optional[dict] = None
+            self.current_event_id = event.get("id")
+            result: Result = None
 
             if evt == "start":
                 self.config        = event
+                self.protocol      = int(event.get("protocol", 1))
                 self.system_prompt = event.get("system_prompt", self.system_prompt)
                 self.model         = event.get("model",         self.model)
                 self.max_tokens    = event.get("max_tokens",    self.max_tokens)
                 self.max_history   = event.get("max_history",   self.max_history)
-                action = self.on_start()
+                result = self.on_start()
 
             elif evt == "message":
-                msg = ACLMessage(event.get("msg", {}))
-                action = self.on_message(msg)
+                result = self.on_message(ACLMessage(event.get("msg", {})))
 
             elif evt == "tick":
-                action = self.on_tick()
+                result = self.on_tick()
+
+            elif evt == "timeout":
+                self.on_timeout(event.get("id"))
+                continue   # pas de réponse à un timeout
 
             elif evt == "stop":
                 self.on_stop()
                 break
 
-            self._respond(action if action is not None else {"action": "noop"})
+            self._respond(self.current_event_id, result)
 
-    def _respond(self, action: dict) -> None:
-        print(json.dumps(action), flush=True)
+    # ── Format des réponses ──────────────────────────────────────────
+
+    _lock = threading.Lock()
+
+    @staticmethod
+    def _as_list(result: Result) -> List[Action]:
+        if result is None:
+            return []
+        if isinstance(result, dict):
+            return [result]
+        return [a for a in result if a]
+
+    def _respond(self, event_id: Optional[int], result: Result) -> None:
+        actions = self._as_list(result)
+        if self.protocol >= 2:
+            self._write({"re": event_id, "actions": actions})
+        else:
+            # v1 : exactement une action par événement
+            self._write(actions[0] if actions else {"action": "noop"})
+
+    def _write(self, obj: dict) -> None:
+        with self._lock:   # emit() peut venir d'un autre thread
+            print(json.dumps(obj, ensure_ascii=False), flush=True)

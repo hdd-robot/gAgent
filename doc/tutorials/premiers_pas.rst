@@ -10,7 +10,7 @@ Prérequis système
 .. code-block:: bash
 
    sudo apt install cmake g++ libboost-all-dev libconfig++-dev \
-                    flex bison libzmq3-dev
+                    flex bison libzmq3-dev nlohmann-json3-dev
 
 Étape 1 — Compiler gAgent
 --------------------------

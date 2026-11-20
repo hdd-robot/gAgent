@@ -4,6 +4,9 @@ find_package(PkgConfig REQUIRED)
 pkg_check_modules(ZMQ REQUIRED libzmq)
 find_package(FLEX REQUIRED)
 find_package(BISON REQUIRED)
+# JSON du protocole PythonBehaviour (paquet nlohmann-json3-dev ; en-têtes seuls,
+# utilisés uniquement dans la bibliothèque)
+find_package(nlohmann_json 3.2 REQUIRED)
 
 # Le répertoire de sortie doit exister avant que Bison/Flex s'exécutent
 file(MAKE_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/messaging)
@@ -73,7 +76,7 @@ target_include_directories(gagent
 
 target_link_libraries(gagent
     PUBLIC  Boost::system Boost::thread
-    PRIVATE Threads::Threads config++ rt ${ZMQ_LIBRARIES}
+    PRIVATE Threads::Threads config++ rt ${ZMQ_LIBRARIES} nlohmann_json::nlohmann_json
 )
 
 target_include_directories(gagent PRIVATE ${ZMQ_INCLUDE_DIRS})

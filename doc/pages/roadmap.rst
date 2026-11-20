@@ -38,6 +38,13 @@ Phase 3 — Neuro-symbolique 🎯
 - [ ] **Bridge PDDL** : interface vers fast-downward ou un solver externe
 - [x] **PythonAgent** : ``PythonBehaviour`` — bridge C++ ↔ Python avec historique,
   config depuis C++ (system_prompt, model, max_tokens), détection crash
+- [x] **PythonBehaviour v2** (E7a) : protocole avec identifiants (plus de réponse
+  attribuée au mauvais événement), behaviour coopératif, ``PythonConfig``
+  (venv, conda, environnement), JSON par nlohmann/json
+- [x] **Rejeu des échanges LLM** (E7c) : cassette enregistrée en mode réel,
+  rejouée en simulation, trace reproductible
+- [ ] **Outils et garde-fou symbolique** (E7b) : ``ToolRegistry``, appel d'outils
+  par le LLM, ``IActionValidator`` (S-Planner), fournisseurs OpenAI / Ollama / Anthropic
 - [x] **Contract Net** (FIPA SC00029H) : ``ContractNetInitiator`` / ``ContractNetParticipant``
 - [x] **Subscribe-Notify** (FIPA SC00035H) : ``SubscribeInitiator`` / ``SubscribeParticipant``
 - [x] **Request** (FIPA SC00026H) : ``RequestInitiator`` / ``RequestParticipant``

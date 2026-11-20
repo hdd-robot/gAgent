@@ -3,7 +3,7 @@
 ## Prérequis
 
 ```bash
-sudo apt install build-essential cmake libboost-all-dev libconfig++-dev libzmq3-dev flex bison
+sudo apt install build-essential cmake libboost-all-dev libconfig++-dev libzmq3-dev nlohmann-json3-dev flex bison
 ```
 
 ## Build
