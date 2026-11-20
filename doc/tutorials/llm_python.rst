@@ -15,7 +15,7 @@ La bibliothèque gagent_py
 .. code-block:: python
 
    import sys, os
-   sys.path.insert(0, "/chemin/vers/dist/python")
+   sys.path.insert(0, "/chemin/vers/dist/python")   # ou <dépôt gAgent>/python
    import gagent_py
 
 Structure d'un agent Python
@@ -92,6 +92,22 @@ La classe ACLMessage
      - Identifiant de la conversation
    * - ``msg.ontology``
      - Ontologie du message
+
+Le plus simple : un fournisseur prêt à l'emploi
+------------------------------------------------
+
+``gagent_py.llm`` s'occupe de l'appel au LLM, de l'historique de chaque
+conversation et des outils de l'agent C++ :
+
+.. code-block:: python
+
+   from gagent_py.llm import connect, Assistant
+
+   Assistant(connect("ollama", model="llama3.1")).run()   # ou "anthropic", "openai", "echo"
+
+Les exemples ci-dessous montrent comment appeler un LLM à la main, pour
+garder le contrôle complet. Fournisseurs et options :
+:doc:`../pages/python_agent`.
 
 Exemple — agent avec OpenAI
 -----------------------------
@@ -174,7 +190,7 @@ Exemple — agent avec Claude (Anthropic)
                return self.noop()
 
            rep = client.messages.create(
-               model="claude-haiku-4-5-20251001",
+               model="claude-opus-5-5",
                max_tokens=self.max_tokens,
                system=self.system_prompt,
                messages=[{"role": "user", "content": msg.content}],

@@ -21,7 +21,33 @@
  *    {"re":7,"actions":[{"action":"send","to":"bob","msg":{...}}, ...]}
  *    {"actions":[{"action":"send",...}]}
  *
- *  Actions : noop, send (to, msg), delete, suspend, wake.
+ *  Actions : noop, send (to, msg), delete, suspend, wake, call (outil).
+ *
+ * ── Outils (PythonConfig::tools) ────────────────────────────────────────────
+ *
+ *  L'événement start liste les outils au format MCP :
+ *    {"event":"start",...,"tools":[{"name":"add","description":"...",
+ *                                   "inputSchema":{...}}]}
+ *  Le script appelle un outil par une action ; call_id est choisi par le
+ *  script et rappelé dans le résultat :
+ *    {"action":"call","tool":"add","args":{"a":2,"b":3},"call_id":"c1"}
+ *  Le résultat est un événement, auquel le script répond comme aux autres :
+ *    {"event":"tool_result","id":12,"call_id":"c1","tool":"add","ok":true,"content":5}
+ *    {"event":"tool_result","id":13,"call_id":"c2","tool":"add","ok":false,
+ *     "error":"argument manquant : b"}
+ *  Outil inconnu, arguments invalides, exception : ok=false et la raison.
+ *
+ *  Garde-fou : un outil world_effect n'est exécuté que si les validateurs
+ *  du registre l'acceptent ; sinon ok=false, "rejected_by" et la raison :
+ *    {"event":"tool_result",...,"ok":false,"rejected_by":"capacite",
+ *     "error":"refusé par capacite : B est plein"}
+ *  Avec validate_send, un message refusé n'est pas envoyé et le script reçoit
+ *    {"event":"action_rejected","id":14,"action":"send","args":{"to":…,"msg":…},
+ *     "rejected_by":"…","error":"refusé par … : …"}
+ *  Traces : action_validated, action_rejected.
+ *  Un outil long_running s'exécute sur un worker (runAsync) ; en simulation,
+ *  son résultat arrive après sim_duration. Au rejeu, les outils s'exécutent
+ *  réellement : seules les réponses du LLM viennent de la cassette.
  *
  *  Une réponse arrivée après l'expiration de sa requête est ignorée et
  *  tracée (llm_late_response) : une réponse n'est jamais attribuée au
@@ -51,6 +77,7 @@
 
 #include <gagent/core/Behaviour.hpp>
 #include <gagent/messaging/ACLMessage.hpp>
+#include <gagent/tools/ToolRegistry.hpp>
 
 #include <atomic>
 #include <cstdint>
@@ -104,6 +131,15 @@ struct PythonConfig {
     std::string replay_path;
     /** Si présent, remplace le temps de réponse enregistré au rejeu. */
     std::optional<laws::DelayLaw> replay_latency;
+
+    /** Outils proposés au script (action call) ; absent : aucun. */
+    std::shared_ptr<tools::ToolRegistry> tools;
+    /**
+     * Soumettre aussi les messages ACL envoyés par le script (action send)
+     * aux validateurs de <tools>, comme une action « send » (args : to, msg).
+     * Refus : message non envoyé, événement action_rejected au script.
+     */
+    bool validate_send = false;
 
     // Envoyé au script dans l'événement start
     std::string system_prompt;
@@ -187,6 +223,19 @@ private:
     void expireRequests();
     void runActions(const std::string& json_actions_array);
     void runAction(const std::string& json_action);
+
+    // Outils
+    struct ToolInFlight {
+        std::string tool, call_id;
+        std::shared_ptr<AsyncResult<tools::ToolResult>> result;
+    };
+    std::string startPayload() const;
+    void callTool(const std::string& tool, const std::string& call_id,
+                  const std::string& args_json);
+    void sendToolResult(const std::string& tool, const std::string& call_id,
+                        const tools::ToolResult& r);
+    void deliverTools();
+    std::vector<ToolInFlight> tool_inflight_;
 
     std::string my_name_;
     PythonConfig cfg_;

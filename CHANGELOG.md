@@ -7,6 +7,86 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added — fournisseurs LLM pour gagent_py (étape E7b)
+
+- **`gagent_py.llm`** : `connect("anthropic" | "openai" | "ollama" | "echo")`
+  traduit entre gAgent et l'API du LLM — outils de l'agent C++ passés au
+  format du service, demandes d'outils changées en actions `call`,
+  résultats (et refus du garde-fou) renvoyés au LLM, réponse au message
+  ACL. `LLM.decide()` / `LLM.on_tool_result()`, agent prêt à l'emploi
+  `Assistant`. Historique par conversation, plusieurs outils par tour,
+  limite de tours (`max_rounds`), panne ou refus du modèle → réponse
+  `failure`. SDK importé seulement s'il est utilisé ; Anthropic par le SDK
+  officiel, `claude-opus-5-5` et repli côté serveur par défaut.
+- Noms d'outils : 1 à 64 lettres, chiffres, `_` ou `-` (règle commune aux
+  API des LLM ; le point n'est plus accepté).
+- `test_python_llm` (16 tests, faux clients) ; `test_llm_agent` : chaîne
+  complète C++ ↔ `gagent_py.llm` ↔ outils ↔ garde-fou.
+
+### Added — LlmAgent (étape E7b)
+
+- **`python::LlmAgent`** (`<gagent/python/LlmAgent.hpp>`) : un agent LLM par
+  héritage. La sous-classe remplit `configure(cfg)` (obligatoire),
+  `declareTools()`, `declareValidators()` et `setupBehaviours()` ;
+  `LlmAgent` assemble le `PythonBehaviour`, le registre d'outils et le
+  garde-fou. Même agent en mode réel et en simulation (rejeu).
+  `PythonBehaviour` reste utilisable directement.
+- `examples/llm_agent.cpp` utilise `LlmAgent`.
+- `test_llm_agent` (12 assertions) : assemblage, outils et refus en mode
+  réel, behaviour C++ à côté du LLM, rejeu en simulation, outils déclarés
+  au mauvais endroit.
+
+### Fixed — trace des agents LLM
+
+- Les lignes `llm_request`, `llm_timeout` et `llm_replay_miss` portaient
+  deux fois la clé `"event"` (le nom de l'événement, puis le type de
+  requête) : `jq` ne gardait que la seconde et `select(.event ==
+  "llm_request")` ne trouvait plus ces lignes. Le type de requête est
+  désormais dans `"kind"`. `test_python_replay` vérifie qu'aucune ligne ne
+  porte deux clés `"event"`.
+
+### Added — garde-fou des agents LLM (étape E7b, pas 3)
+
+- **Le LLM propose, les validateurs vérifient, l'agent exécute.**
+  `ToolSpec::world_effect` : un tel outil n'est exécuté que si tous les
+  validateurs du registre l'acceptent (`ToolRegistry::addValidator`,
+  interface générique `tools::IActionValidator`, `FunctionValidator`).
+  Premier refus décisif ; un validateur qui lève une exception refuse ;
+  refus rendu au LLM avec sa raison (`rejected_by`, `error`). Validation
+  sur le thread de l'agent, avant un éventuel `runAsync`
+  (`ToolRegistry::prepare`).
+- `PythonConfig::validate_send` (désactivé par défaut) : les messages ACL
+  envoyés par le script passent aussi par les validateurs ; refus →
+  message non envoyé, événement `action_rejected` au script.
+- `gagent_py` : `ToolResult.rejected_by`, `on_action_rejected()`,
+  `ActionRejected`. Traces `action_validated`, `action_rejected`.
+- `test_validators` (23 assertions).
+
+### Added — outils pour les agents LLM (étape E7b, pas 2)
+
+- **`tools::ToolRegistry`** (`<gagent/tools/ToolRegistry.hpp>`) : outils
+  nommés, décrits au format des outils MCP (`name`, `description`,
+  `inputSchema`), indépendants de Python. Vérification minimale des
+  arguments (objet JSON, champs requis, types simples), sans nouvelle
+  dépendance ; une erreur ou une exception devient un résultat en échec,
+  avec la raison. Outil long (`long_running`) exécuté par `runAsync`, avec
+  une durée simulée (`sim_duration`).
+- **PythonBehaviour** : `PythonConfig::tools` ; liste des outils dans
+  l'événement `start` ; action `call` (`tool`, `args`, `call_id`) ; nouvel
+  événement `tool_result` (`ok`, `content` ou `error`). Au rejeu, les
+  outils s'exécutent réellement. Traces `tool_call`, `tool_result`.
+- `gagent_py` : `self.tools`, `call_tool()`, `on_tool_result()`, classe
+  `ToolResult`.
+- `test_tools` (30 assertions) : registre seul, appels et erreurs en mode
+  réel, outil long qui ne bloque pas l'agent, rejeu en simulation avec la
+  durée simulée de l'outil.
+
+### Changed — interne
+
+- Le lexeur Flex du parseur FIPA ACL est préfixé (`fipa_acl_`) : plus de
+  symboles globaux `yy*` dans `libgagent.so`, donc plus de conflit avec un
+  autre lexeur Flex lié au même programme (étape E7b, pas 1).
+
 ### Fixed — agents LLM (étape E7a)
 
 - **PythonBehaviour : réponses attribuées au mauvais événement.**

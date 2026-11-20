@@ -74,6 +74,18 @@ Ce que gAgent fournit
   JSON côté Python. Vous n'avez qu'à surcharger ``on_message()`` et
   ``on_tick()``.
 
+- **``LlmAgent``** (C++) — la façon la plus simple de créer un agent LLM :
+  on en hérite et on décrit le script, les outils et le garde-fou.
+
+- **Outils et garde-fou** — l'agent C++ propose au LLM des fonctions
+  (outils) ; celles qui agissent sur le monde ne sont exécutées que si les
+  validateurs de l'agent les acceptent. **Le LLM propose, l'agent vérifie,
+  puis exécute.**
+
+- **``gagent_py.llm``** (Python) — fournisseurs prêts à l'emploi pour
+  Claude, OpenAI et Ollama : ils traduisent les outils et les réponses dans
+  le format de chaque service.
+
 Les LLM supportés
 ------------------
 
@@ -87,7 +99,7 @@ N'importe quel LLM accessible depuis Python est compatible :
      - Accès
    * - **OpenAI** (GPT-4o, GPT-4o-mini…)
      - ``pip install openai`` + ``OPENAI_API_KEY``
-   * - **Anthropic** (Claude Haiku, Sonnet…)
+   * - **Anthropic** (Claude Opus, Sonnet, Haiku…)
      - ``pip install anthropic`` + ``ANTHROPIC_API_KEY``
    * - **Ollama** (Llama 3, Mistral…)
      - ``ollama run llama3`` — API locale, aucune clé
@@ -95,4 +107,6 @@ N'importe quel LLM accessible depuis Python est compatible :
      - Toute bibliothèque Python ou API HTTP
 
 La suite de ce chapitre explique comment écrire le script Python
-(page suivante) et comment l'intégrer dans un agent C++ (page d'après).
+(page suivante), comment l'intégrer dans un agent C++ (page d'après), puis
+comment donner des outils au LLM sous le contrôle d'un garde-fou
+(:doc:`llm_outils`).

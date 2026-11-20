@@ -2,7 +2,8 @@
  * llm_agent.cpp — Démonstration du PythonBehaviour avec un LLM
  *
  * Deux agents :
- *   LLMAgent    — délègue sa logique à llm_agent.py (OpenAI ou echo)
+ *   LLMAgent    — hérite de LlmAgent : sa logique est dans llm_agent.py
+ *                 (OpenAI ou echo)
  *   TesterAgent — envoie des questions et affiche les réponses
  *
  * Lancement :
@@ -16,7 +17,7 @@
 #include <gagent/env/Environnement.hpp>
 #include <gagent/messaging/AclMQ.hpp>
 #include <gagent/messaging/ACLMessage.hpp>
-#include <gagent/python/PythonBehaviour.hpp>
+#include <gagent/python/LlmAgent.hpp>
 
 #include <iostream>
 #include <thread>
@@ -99,24 +100,26 @@ public:
 
 // ── Agents ────────────────────────────────────────────────────────────────────
 
-class LLMAgentC : public Agent {
+// Un agent LLM : on hérite de LlmAgent et on décrit le script (configure).
+// declareTools() et declareValidators() ajouteraient outils et garde-fou.
+class LLMAgentC : public LlmAgent {
     std::string script_path_;
 public:
-    explicit LLMAgentC(const std::string& script)
-        : script_path_(script) {}
-
-    void setup() override {
-        std::cout << "[LLMAgent] démarrage → " << script_path_ << "\n";
-        addBehaviour(new PythonBehaviour(
-            this, "llm-agent", script_path_,
-            /*system_prompt=*/"Tu es un expert en systèmes multi-agents FIPA. "
-                              "Réponds de façon concise et précise, en français.",
-            /*model=*/"gpt-4o-mini",
-            /*max_tokens=*/200,
-            /*max_history=*/10
-        ));
+    explicit LLMAgentC(const std::string& script) : script_path_(script) {
+        setAgentName("llm-agent");
     }
     void takeDown() override { acl_unlink("llm-agent"); }
+
+protected:
+    void configure(PythonConfig& cfg) override {
+        std::cout << "[LLMAgent] démarrage → " << script_path_ << "\n";
+        cfg.script        = script_path_;
+        cfg.system_prompt = "Tu es un expert en systèmes multi-agents FIPA. "
+                            "Réponds de façon concise et précise, en français.";
+        cfg.model         = "gpt-4o-mini";
+        cfg.max_tokens    = 200;
+        cfg.max_history   = 10;
+    }
 };
 
 class TesterAgentC : public Agent {
@@ -157,7 +160,7 @@ int main(int argc, char* argv[])
     }
 
     std::cout << "======================================================\n"
-              << " gAgent — PythonBehaviour + LLM\n"
+              << " gAgent — LlmAgent + LLM\n"
               << "======================================================\n\n";
 
     // Nettoyage

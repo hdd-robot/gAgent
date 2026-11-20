@@ -23,7 +23,14 @@ dist/
 │       ├── protocols/      ← Request, ContractNet, SubscribeNotify
 │       ├── platform/       ← AMSClient, DFClient (annuaires FIPA)
 │       ├── env/            ← Environnement, VisualAgent
+│       ├── python/         ← LlmAgent, PythonBehaviour (agents LLM)
+│       ├── tools/          ← ToolRegistry, validateurs (outils et garde-fou)
+│       ├── time/           ← horloges (réelle, virtuelle)
+│       ├── random/         ← générateur et lois reproductibles
 │       └── utils/          ← Logger, ErrorHandler
+│
+├── python/
+│   └── gagent_py/          ← bibliothèque Python des agents LLM (+ fournisseurs)
 │
 ├── lib/
 │   ├── libgagent.so        ← bibliothèque à lier dans vos projets

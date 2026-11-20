@@ -304,20 +304,41 @@ assert(req.done());
 
 ---
 
-## Agent LLM (PythonBehaviour)
+## Agent LLM (LlmAgent)
+
+Un agent LLM est un agent gAgent : on hérite de `LlmAgent` et on décrit le
+script, les outils proposés au LLM et le garde-fou.
 
 ```cpp
-#include <gagent/python/PythonBehaviour.hpp>
+#include <gagent/python/LlmAgent.hpp>
 
-class MyLLMAgent : public Agent {
-    void setup() override {
-        addBehaviour(new PythonBehaviour(
-            this, "llm-agent", "path/to/script.py",
-            "Tu es un assistant expert en planification.",
-            "gpt-4o-mini", 200, 10
-        ));
+class Coordinateur : public python::LlmAgent {
+protected:
+    void configure(python::PythonConfig& cfg) override {     // obligatoire
+        cfg.script        = "coordinateur.py";
+        cfg.system_prompt = "Tu répartis des tâches entre des exécutants.";
+    }
+    void declareTools(tools::ToolRegistry& outils) override {      // facultatif
+        outils.add(specAssign(), [this](const std::string& args) { return confier(args); });
+    }
+    void declareValidators(tools::ToolRegistry& outils) override { // facultatif
+        outils.addValidator(std::make_shared<tools::FunctionValidator>("capacite", regle));
     }
 };
+```
+
+**Le LLM propose, les validateurs vérifient, l'agent exécute** : un outil
+marqué `world_effect` n'est exécuté que si tous les validateurs l'acceptent ;
+sinon le LLM reçoit la raison du refus et peut proposer autre chose. Les
+outils sont décrits au format MCP (`name`, `description`, `inputSchema`).
+`PythonBehaviour` reste utilisable directement, pour ajouter un LLM à un
+agent quelconque.
+
+Côté script, `gagent_py.llm` branche le LLM de son choix, outils compris :
+
+```python
+from gagent_py.llm import connect, Assistant
+Assistant(connect("anthropic")).run()     # ou "openai", "ollama", "echo"
 ```
 
 ```bash
@@ -335,11 +356,11 @@ mode réel (`record_path`) se rejouent en simulation (`replay_path`), sans
 Python ni LLM.
 
 ```cpp
-PythonConfig cfg;
-cfg.script = "agent.py";
-cfg.python = "/home/moi/venvs/llm/bin/python";
-cfg.env["OPENAI_API_KEY"] = cle;
-addBehaviour(new PythonBehaviour(this, "llm-agent", cfg));
+void configure(PythonConfig& cfg) override {
+    cfg.script = "agent.py";
+    cfg.python = "/home/moi/venvs/llm/bin/python";
+    cfg.env["OPENAI_API_KEY"] = cle;
+}
 ```
 
 ---
@@ -494,7 +515,11 @@ cd build && ctest --output-on-failure
 | `test_sim_protocols` | Jumeaux simulés de Request, Contract Net, Subscribe ; échéance d'1 h virtuelle | ~0.01s |
 | `test_python_behaviour` | PythonBehaviour v2 : réponse lente, actions multiples, venv, JSON piégé, script v1 | ~24s |
 | `test_python_replay` | Enregistrer puis rejouer les échanges LLM en simulation | ~0.3s |
-| `example_sim_negotiation` | Exemple de négociation simulée : trace comparée à la référence | ~0.01s |
+| `test_tools` | Outils proposés à un LLM : registre, appels, outil long, rejeu | ~1.5s |
+| `test_validators` | Garde-fou : refus avec la raison, rien d'exécuté, messages ACL | ~0.3s |
+| `test_llm_agent` | LlmAgent : outils, garde-fou et behaviour C++, en réel puis en rejeu ; chaîne complète avec `gagent_py.llm` | ~0.5s |
+| `test_python_llm` | Fournisseurs LLM de `gagent_py` (Anthropic, OpenAI, Ollama, echo) avec de faux clients | ~0.1s |
+| `example_sim_delegation` | Exemple de délégation de tâches simulée : trace comparée à la référence | ~0.01s |
 
 ---
 

@@ -22,13 +22,13 @@
  *
  * ── Usage ──────────────────────────────────────────────────────────────────
  *
- *  class Offre : public ProposeInitiator {
+ *  class Proposition : public ProposeInitiator {
  *  public:
- *      Offre(Agent* ag) : ProposeInitiator(ag, "alice", "bob",
- *                                          "transfert(obligation-42)", "", 2000) {}
+ *      Proposition(Agent* ag) : ProposeInitiator(ag, "alice", "bob",
+ *                                                "tache(42)", "", 2000) {}
  *      void handleAccept(const ACLMessage&) override { ... }
  *      void handleReject(const ACLMessage&) override { ... }
- *      void handleTimeout() override { ... }   // offre perdue ou ignorée
+ *      void handleTimeout() override { ... }   // proposition perdue ou ignorée
  *  };
  *
  *  class Repondant : public ProposeResponder {
@@ -41,7 +41,8 @@
  *
  *  Décision différée : evaluateProposal() retourne Decision::Defer, puis un
  *  behaviour appelle respond(conversation_id, accepter) — par exemple après
- *  une délibération confiée à runAsync() (durée simulée Δ en simulation).
+ *  une délibération confiée à runAsync() (temps de délibération simulé en
+ *  simulation).
  *
  * Les délais sont des échéances en temps de l'exécuteur (réel ou virtuel).
  * Une réponse arrivée après l'échéance n'est plus réclamée : elle reste en

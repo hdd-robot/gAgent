@@ -17,16 +17,16 @@ endfunction()
 add_gagent_example(improved_agent      improved_agent.cpp)
 add_gagent_example(demo_visualization  demo_visualization.cpp)
 add_gagent_example(llm_agent           llm_agent.cpp)
-add_gagent_example(sim_negotiation     sim_negotiation.cpp)
+add_gagent_example(sim_delegation     sim_delegation.cpp)
 
-# L'exemple de négociation simulée est aussi un test : sa trace (graine 42)
+# L'exemple de délégation simulée est aussi un test : sa trace (graine 42)
 # doit être identique, octet pour octet, à la référence versionnée.
 if(BUILD_TESTS)
-    add_test(NAME example_sim_negotiation
+    add_test(NAME example_sim_delegation
              COMMAND ${CMAKE_COMMAND}
-                     -DEXE=$<TARGET_FILE:sim_negotiation>
+                     -DEXE=$<TARGET_FILE:sim_delegation>
                      "-DARGS=--seed;42"
-                     -DOUT=${CMAKE_CURRENT_BINARY_DIR}/sim_negotiation_seed42.jsonl
-                     -DREF=${CMAKE_SOURCE_DIR}/tests/data/sim_negotiation_seed42.jsonl
+                     -DOUT=${CMAKE_CURRENT_BINARY_DIR}/sim_delegation_seed42.jsonl
+                     -DREF=${CMAKE_SOURCE_DIR}/tests/data/sim_delegation_seed42.jsonl
                      -P ${CMAKE_SOURCE_DIR}/tests/compare_trace.cmake)
 endif()

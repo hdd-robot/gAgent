@@ -164,5 +164,12 @@ Nouveautés
 - Événements de log : ``acl_unclaimed``, ``acl_drop``, ``async_start``,
   ``async_end``, ``tick_overrun``, ``sim_livelock``.
 - Build : ``-DGAGENT_SANITIZE=thread|address|undefined``.
+- **Agents LLM** : ``LlmAgent`` (agent LLM par héritage), outils
+  (``tools::ToolRegistry``) et garde-fou (``IActionValidator``), fournisseurs
+  ``gagent_py.llm`` (Anthropic, OpenAI, Ollama), enregistrement et rejeu des
+  échanges — :doc:`python_agent`, tutoriel :doc:`../tutorials/llm_outils`.
+  Événements de log : ``tool_call``, ``tool_result``, ``action_validated``,
+  ``action_rejected`` ; dans ``llm_request``, ``llm_timeout`` et
+  ``llm_replay_miss``, le type de requête est dans ``kind``.
 
 Liste détaillée : ``CHANGELOG.md``.

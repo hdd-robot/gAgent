@@ -43,8 +43,14 @@ Phase 3 — Neuro-symbolique 🎯
   (venv, conda, environnement), JSON par nlohmann/json
 - [x] **Rejeu des échanges LLM** (E7c) : cassette enregistrée en mode réel,
   rejouée en simulation, trace reproductible
-- [ ] **Outils et garde-fou symbolique** (E7b) : ``ToolRegistry``, appel d'outils
-  par le LLM, ``IActionValidator`` (S-Planner), fournisseurs OpenAI / Ollama / Anthropic
+- [x] **Outils et garde-fou** (E7b) : ``ToolRegistry`` (format MCP), appel
+  d'outils par le LLM, ``IActionValidator`` (le LLM propose, les validateurs
+  vérifient, l'agent exécute), ``LlmAgent``, fournisseurs Anthropic / OpenAI /
+  Ollama (``gagent_py.llm``)
+- [ ] **Validateur de plans S-Planner** (fin d'E7b) : ``PddlPlanValidator`` et
+  outil de planification, option ``GAGENT_WITH_SPLANNER``
+- [ ] **Client MCP** (E7d, seulement sur besoin) : outils de serveurs MCP
+  externes, soumis au même garde-fou
 - [x] **Contract Net** (FIPA SC00029H) : ``ContractNetInitiator`` / ``ContractNetParticipant``
 - [x] **Subscribe-Notify** (FIPA SC00035H) : ``SubscribeInitiator`` / ``SubscribeParticipant``
 - [x] **Request** (FIPA SC00026H) : ``RequestInitiator`` / ``RequestParticipant``

@@ -26,7 +26,7 @@ Ce que vous savez faire
    * - **Situer les agents**
      - ``Environnement``, ``VisualAgent``, ``agentview``
    * - **Intégrer un LLM**
-     - ``PythonBehaviour``, ``gagent_py``, OpenAI / Claude / Ollama
+     - ``LlmAgent``, outils et garde-fou, ``gagent_py.llm`` (Claude / OpenAI / Ollama)
    * - **Superviser**
      - ``agentmanager``, ``agentmonitor``, logs JSON Lines
    * - **Déployer**

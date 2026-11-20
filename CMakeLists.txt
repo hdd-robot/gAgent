@@ -63,6 +63,13 @@ install(DIRECTORY template/
     DESTINATION src
 )
 
+# Bibliothèque Python des agents LLM : dist/python/gagent_py
+install(DIRECTORY python/gagent_py
+    DESTINATION python
+    PATTERN "__pycache__" EXCLUDE
+    PATTERN "*.pyc" EXCLUDE
+)
+
 # README à la racine de dist/
 install(FILES dist-README.md
     DESTINATION .

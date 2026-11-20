@@ -124,13 +124,7 @@ void PythonBehaviour::onStart()
         loadCassette();
         replaying_ = true;
         protocol_  = 2;
-        json start;
-        start["protocol"]      = 2;
-        start["system_prompt"] = cfg_.system_prompt;
-        start["model"]         = cfg_.model;
-        start["max_tokens"]    = cfg_.max_tokens;
-        start["max_history"]   = cfg_.max_history;
-        submit("start", dump(start));
+        submit("start", startPayload());
         return;
     }
 
@@ -156,14 +150,20 @@ void PythonBehaviour::onStart()
         return;
     }
     startReader();
+    submit("start", startPayload());
+}
 
+std::string PythonBehaviour::startPayload() const
+{
     json start;
     start["protocol"]      = 2;
     start["system_prompt"] = cfg_.system_prompt;
     start["model"]         = cfg_.model;
     start["max_tokens"]    = cfg_.max_tokens;
     start["max_history"]   = cfg_.max_history;
-    submit("start", dump(start));
+    if (cfg_.tools && !cfg_.tools->empty())
+        start["tools"] = json::parse(cfg_.tools->describe());
+    return dump(start);
 }
 
 void PythonBehaviour::action()
@@ -171,6 +171,7 @@ void PythonBehaviour::action()
     if (done_) return;
 
     deliverReplays();
+    deliverTools();
     expireRequests();
 
     // Messages réclamés par aucun autre behaviour de l'agent sur cette file.
@@ -364,7 +365,7 @@ void PythonBehaviour::flushQueue()
             p.reply_with = str_field(ev["msg"], "reply_with");
         }
         pending_[id] = p;
-        LOG_JSON("llm_request", {"agent", my_name_}, {"id", std::to_string(id)}, {"event", kind});
+        LOG_JSON("llm_request", {"agent", my_name_}, {"id", std::to_string(id)}, {"kind", kind});
         if (replaying_) replayRequest(p);
         else            writeLine(dump(ev));
     }
@@ -403,7 +404,7 @@ void PythonBehaviour::expireRequests()
         if (t < it->second.deadline) { ++it; continue; }
         const std::uint64_t id = it->first;
         LOG_JSON("llm_timeout", {"agent", my_name_}, {"id", std::to_string(id)},
-                 {"event", it->second.kind});
+                 {"kind", it->second.kind});
         record(it->second, "null");   // au rejeu : même absence de réponse
         // La réponse, si elle arrive, sera ignorée.
         expired_.insert(id);                   // v2 : reconnue par son "re"
@@ -561,7 +562,7 @@ void PythonBehaviour::replayRequest(const Pending& p)
             return;
         }
         LOG_JSON("llm_replay_miss", {"agent", my_name_}, {"id", std::to_string(p.id)},
-                 {"event", p.kind}, {"request", p.request.substr(0, 200)});
+                 {"kind", p.kind}, {"request", p.request.substr(0, 200)});
         return;                          // expirera comme une absence de réponse
     }
     ReplayEntry e = std::move(it->second.front());   // même question : dans l'ordre
@@ -620,6 +621,12 @@ void PythonBehaviour::runAction(const std::string& json_action)
     if (act == "delete")  { done_ = true; restart(); return; }
     if (act == "suspend") { this_agent->doSuspend(); return; }
     if (act == "wake")    { this_agent->doWake(); return; }
+    if (act == "call") {
+        auto it = a.find("args");
+        const json args = (it == a.end() || it->is_null()) ? json::object() : *it;
+        callTool(str_field(a, "tool"), str_field(a, "call_id"), dump(args));
+        return;
+    }
     if (act == "send") {
         const std::string to = str_field(a, "to");
         auto it = a.find("msg");
@@ -628,6 +635,26 @@ void PythonBehaviour::runAction(const std::string& json_action)
             return;
         }
         const json& m = *it;
+        if (cfg_.validate_send && cfg_.tools) {
+            json args;
+            args["to"]  = to;
+            args["msg"] = m;
+            const tools::ToolResult v =
+                cfg_.tools->validate(tools::ProposedAction{my_name_, "send", dump(args)});
+            if (!v.ok) {
+                LOG_JSON("action_rejected", {"agent", my_name_}, {"action", "send"},
+                         {"to", to}, {"validator", v.rejected_by}, {"reason", v.error});
+                json ev;
+                ev["action"]      = "send";
+                ev["args"]        = args;
+                ev["error"]       = v.error;
+                ev["rejected_by"] = v.rejected_by;
+                submit("action_rejected", dump(ev));
+                return;
+            }
+            LOG_JSON("action_validated", {"agent", my_name_}, {"action", "send"}, {"to", to},
+                     {"validators", std::to_string(cfg_.tools->validatorCount())});
+        }
         ACLMessage msg(ACLMessage::stringToPerformative(str_field(m, "performative")));
         msg.setSender(AgentIdentifier{my_name_});
         msg.addReceiver(AgentIdentifier{to});
@@ -641,6 +668,76 @@ void PythonBehaviour::runAction(const std::string& json_action)
         return;
     }
     LOG_JSON("llm_bad_action", {"agent", my_name_}, {"action", json_action.substr(0, 200)});
+}
+
+/* ------------------------------------------------------------------ */
+/* Outils                                                               */
+/* ------------------------------------------------------------------ */
+
+void PythonBehaviour::callTool(const std::string& tool, const std::string& call_id,
+                               const std::string& args_json)
+{
+    LOG_JSON("tool_call", {"agent", my_name_}, {"tool", tool}, {"call_id", call_id});
+
+    const tools::ToolSpec* spec = cfg_.tools ? cfg_.tools->find(tool) : nullptr;
+    if (!spec) {
+        sendToolResult(tool, call_id, tools::ToolResult::failure("outil inconnu : " + tool));
+        return;
+    }
+    // Arguments et validateurs vérifiés maintenant, sur le thread de l'agent :
+    // un refus ne coûte pas de durée simulée et n'exécute rien.
+    tools::ToolRegistry::Prepared p = cfg_.tools->prepare(tool, args_json, my_name_);
+    if (!p.ok()) {
+        sendToolResult(tool, call_id, p.refusal);
+        return;
+    }
+    if (p.validated)
+        LOG_JSON("action_validated", {"agent", my_name_}, {"action", tool}, {"call_id", call_id},
+                 {"validators", std::to_string(cfg_.tools->validatorCount())});
+    if (!spec->long_running) {
+        sendToolResult(tool, call_id, p.run());
+        return;
+    }
+    AsyncOptions opt;
+    opt.sim_duration = spec->sim_duration;
+    opt.label        = "tool:" + tool;
+    auto res = runAsync([run = std::move(p.run)] { return run(); }, opt);
+    tool_inflight_.push_back({tool, call_id, std::move(res)});
+}
+
+void PythonBehaviour::deliverTools()
+{
+    // Dans l'ordre des appels : à instant égal, l'ordre ne dépend pas des workers.
+    for (auto it = tool_inflight_.begin(); it != tool_inflight_.end();) {
+        if (!it->result->ready()) { ++it; continue; }
+        tools::ToolResult r;
+        try {
+            r = it->result->get();
+        } catch (const std::exception& e) {
+            r = tools::ToolResult::failure(std::string("erreur de l'outil : ") + e.what());
+        }
+        const ToolInFlight done = std::move(*it);
+        it = tool_inflight_.erase(it);
+        sendToolResult(done.tool, done.call_id, r);
+    }
+}
+
+void PythonBehaviour::sendToolResult(const std::string& tool, const std::string& call_id,
+                                     const tools::ToolResult& r)
+{
+    if (!r.rejected_by.empty())
+        LOG_JSON("action_rejected", {"agent", my_name_}, {"action", tool}, {"call_id", call_id},
+                 {"validator", r.rejected_by}, {"reason", r.error});
+    LOG_JSON("tool_result", {"agent", my_name_}, {"tool", tool}, {"call_id", call_id},
+             {"ok", r.ok ? "true" : "false"});
+    json ev;
+    ev["tool"]    = tool;
+    ev["call_id"] = call_id;
+    ev["ok"]      = r.ok;
+    if (r.ok) ev["content"] = json::parse(r.content, nullptr, false);
+    else      ev["error"]   = r.error;
+    if (!r.rejected_by.empty()) ev["rejected_by"] = r.rejected_by;
+    submit("tool_result", dump(ev));
 }
 
 } // namespace python

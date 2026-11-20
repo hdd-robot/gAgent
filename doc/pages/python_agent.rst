@@ -29,6 +29,62 @@ L'agent **n'attend pas** le script : un thread lit sa sortie et remet chaque
 réponse au thread de l'agent. Pendant un appel LLM de plusieurs secondes,
 les autres behaviours de l'agent continuent de tourner.
 
+LlmAgent : un agent LLM par héritage
+------------------------------------
+
+Un agent LLM est un agent gAgent comme les autres. Le plus simple est
+d'hériter de ``python::LlmAgent``, qui assemble le behaviour du LLM, ses
+outils et son garde-fou ; seule ``configure()`` est obligatoire.
+
+.. code-block:: cpp
+
+   #include <gagent/python/LlmAgent.hpp>
+
+   class Coordinateur : public python::LlmAgent {
+   public:
+       Coordinateur() { setAgentName("coordinateur"); }
+   protected:
+       void configure(python::PythonConfig& cfg) override {
+           cfg.script        = "coordinateur.py";
+           cfg.system_prompt = "Tu répartis des tâches entre des exécutants.";
+       }
+       void declareTools(tools::ToolRegistry& outils) override {
+           outils.add(specAssign(), [this](const std::string& args) { return confier(args); });
+       }
+       void declareValidators(tools::ToolRegistry& outils) override {
+           outils.addValidator(std::make_shared<tools::FunctionValidator>("capacite", regle));
+       }
+       void setupBehaviours() override {
+           addBehaviour(new MonProtocole(this));   // facultatif : d'autres behaviours
+       }
+   };
+
+.. list-table::
+   :header-rows: 1
+   :widths: 30 70
+
+   * - Méthode
+     - Rôle
+   * - ``configure(cfg)``
+     - Obligatoire. Script, interpréteur, prompt, modèle, délais, cassette
+       (champs de ``PythonConfig``, ci-dessous).
+   * - ``declareTools(outils)``
+     - Outils proposés au LLM (section « Outils »).
+   * - ``declareValidators(outils)``
+     - Garde-fou des outils qui agissent sur le monde.
+   * - ``setupBehaviours()``
+     - Autres behaviours de l'agent, ajoutés après celui du LLM.
+
+``LlmAgent`` remplace ``setup()`` (déclaré ``final``). Les messages
+réclamés par aucun autre behaviour de l'agent vont au LLM : un protocole
+ajouté dans ``setupBehaviours()`` garde ses conversations, le LLM reçoit le
+reste. ``tools()`` et ``llm()`` donnent accès aux outils et au behaviour.
+Le même agent tourne en mode réel (``init()``) et en simulation, en rejeu
+(``replay_path``). Exemple : ``examples/llm_agent.cpp``.
+
+Pour ajouter un LLM à un agent quelconque, à côté d'autres comportements,
+``PythonBehaviour`` (section suivante) s'utilise directement.
+
 Protocole JSON (v2)
 -------------------
 
@@ -51,7 +107,8 @@ Protocole JSON (v2)
    {"re":7,"actions":[{"action":"send","to":"bob","msg":{"performative":"inform","content":"..."}}]}
    {"actions":[{"action":"send","to":"bob","msg":{"performative":"inform","content":"..."}}]}
 
-Actions : ``noop``, ``send``, ``delete``, ``suspend``, ``wake``.
+Actions : ``noop``, ``send``, ``delete``, ``suspend``, ``wake``, ``call``
+(appel d'outil, section suivante).
 
 **Réponse trop lente.** Chaque événement a un délai
 (``PythonConfig::request_timeout_ms``, 30 s par défaut). À expiration, le
@@ -66,7 +123,135 @@ tardive suivante est écartée. ``gagent_py`` choisit le format tout seul.
 
 Traces JSON : ``python_start``, ``python_exit``, ``llm_request``,
 ``llm_response``, ``llm_timeout``, ``llm_late_response``,
-``llm_spontaneous``, ``llm_bad_json``, ``llm_bad_action``.
+``llm_spontaneous``, ``llm_bad_json``, ``llm_bad_action``, ``tool_call``,
+``tool_result``, ``action_validated``, ``action_rejected``.
+
+Outils
+------
+
+L'agent C++ peut proposer des **outils** au LLM : des fonctions nommées que
+le script demande d'exécuter, et dont il reçoit le résultat. Les outils
+sont déclarés dans un ``tools::ToolRegistry``, indépendant de Python, et
+décrits au format des outils MCP (``name``, ``description``,
+``inputSchema``).
+
+.. code-block:: cpp
+
+   #include <gagent/tools/ToolRegistry.hpp>
+
+   auto outils = std::make_shared<tools::ToolRegistry>();
+   tools::ToolSpec add;
+   add.name         = "add";
+   add.description  = "Additionne deux nombres";
+   add.input_schema = R"({"type":"object",
+       "properties":{"a":{"type":"number"},"b":{"type":"number"}},
+       "required":["a","b"]})";
+   outils->add(add, [](const std::string& args) {      // args : texte JSON
+       return tools::ToolResult::success(somme(args));   // résultat : texte JSON
+   });
+
+   PythonConfig cfg;
+   cfg.script = "mon_agent.py";
+   cfg.tools  = outils;          // avec LlmAgent : declareTools(), sans PythonConfig::tools
+
+Le script reçoit la liste dans l'événement ``start`` (``self.tools`` dans
+``gagent_py``), appelle un outil par une action, et reçoit le résultat dans
+un événement ``tool_result``, auquel il répond comme aux autres :
+
+.. code-block:: json
+
+   {"action":"call","tool":"add","args":{"a":2,"b":3},"call_id":"c1"}
+   {"event":"tool_result","id":12,"call_id":"c1","tool":"add","ok":true,"content":5}
+   {"event":"tool_result","id":13,"call_id":"c2","tool":"add","ok":false,"error":"argument manquant : b"}
+
+.. code-block:: python
+
+   class Calculateur(gagent_py.Agent):
+       def on_message(self, msg):
+           self.question = msg
+           return self.call_tool("add", {"a": 2, "b": 3})
+
+       def on_tool_result(self, r):
+           texte = str(r.content) if r.ok else "erreur : " + r.error
+           return self.reply(self.question, "inform", texte)
+
+Ce que vérifie gAgent avant d'appeler la fonction : l'outil existe, les
+arguments forment un objet JSON, les champs de ``required`` sont présents
+et les champs décrits dans ``properties`` ont le bon type simple (``string``,
+``number``, ``integer``, ``boolean``, ``object``, ``array``, ``null``). Le
+reste du schéma est transmis au LLM sans être vérifié. Toute erreur — outil
+inconnu, arguments invalides, exception levée par la fonction, résultat qui
+n'est pas du JSON — revient au script avec ``ok: false`` et la raison : le
+LLM peut corriger son appel.
+
+**Outil long.** Avec ``spec.long_running = true``, la fonction s'exécute sur
+un worker (``runAsync``) : l'agent continue de traiter ses messages pendant
+le calcul. La fonction doit alors pouvoir tourner hors du thread de
+l'agent. En simulation, le résultat arrive après ``spec.sim_duration``
+(temps virtuel).
+
+**Rejeu.** En rejeu, les outils s'exécutent réellement ; seules les
+réponses du LLM viennent de la cassette. Les résultats d'outils sont des
+questions comme les autres : si un outil rend un autre résultat qu'à
+l'enregistrement, le rejeu le signale (``llm_replay_miss``).
+
+Garde-fou : le LLM propose, les validateurs vérifient, l'agent exécute
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Un LLM peut proposer une action impossible ou interdite. Un outil marqué
+``world_effect`` (il agit sur le monde : confier une tâche, accepter un
+contrat, déplacer un objet…) n'est exécuté que si **tous les validateurs**
+du registre l'acceptent. Sinon, la fonction de l'outil n'est pas appelée,
+et le LLM reçoit la raison du refus pour proposer autre chose.
+
+.. code-block:: cpp
+
+   tools::ToolSpec assign;
+   assign.name         = "assign";
+   assign.description  = "Confie une tâche à un exécutant";
+   assign.world_effect = true;                     // soumis aux validateurs
+   outils->add(assign, confier);
+
+   // Un validateur : une règle de l'application, écrite en C++.
+   outils->addValidator(std::make_shared<tools::FunctionValidator>(
+       "capacite", [&](const tools::ProposedAction& a) {
+           const std::string qui = executant(a.args_json);
+           return charge[qui] < 2 ? tools::Verdict::accept()
+                                  : tools::Verdict::reject(qui + " est plein");
+       }));
+
+Le script reçoit alors :
+
+.. code-block:: json
+
+   {"event":"tool_result","id":6,"call_id":"c3","tool":"assign","ok":false,
+    "rejected_by":"capacite","error":"refusé par capacite : A est plein"}
+
+Règles :
+
+- les validateurs sont consultés dans l'ordre où ils ont été ajoutés ; le
+  premier refus l'emporte et les suivants ne sont pas consultés ;
+- un validateur qui lève une exception **refuse** ;
+- les arguments sont vérifiés (schéma) avant les validateurs ;
+- un outil sans ``world_effect`` n'est pas contrôlé ; un outil
+  ``world_effect`` sans validateur s'exécute ;
+- les validateurs s'exécutent sur le thread de l'agent, avant un éventuel
+  ``runAsync`` : un refus ne coûte pas de durée simulée.
+
+Un validateur est une implémentation de ``tools::IActionValidator``
+(``name()``, ``validate(action)``) ; ``FunctionValidator`` en fait un à
+partir d'une simple fonction. Il voit l'agent, l'outil et les arguments
+(``ProposedAction``).
+
+**Messages ACL.** Par défaut, les messages envoyés par le script (action
+``send``) ne sont pas contrôlés. Avec ``PythonConfig::validate_send =
+true``, ils passent aussi par les validateurs, comme une action ``send``
+(arguments ``{"to": …, "msg": {…}}``). Un message refusé n'est pas envoyé ;
+le script reçoit ``{"event":"action_rejected","action":"send",…}``
+(``on_action_rejected()`` dans ``gagent_py``).
+
+Traces : ``action_validated`` (action acceptée par les validateurs),
+``action_rejected`` (validateur et raison).
 
 PythonBehaviour (C++)
 ---------------------
@@ -255,6 +440,13 @@ Méthodes à surcharger :
      - Appelé à chaque message ACL reçu.
    * - ``on_tick()``
      - Appelé périodiquement quand aucun message n'arrive.
+   * - ``on_tool_result(result)``
+     - Un outil appelé par ``call_tool()`` a répondu : ``result.call_id``,
+       ``tool``, ``ok``, ``content`` (si ``ok``) ou ``error`` (et
+       ``rejected_by`` si un validateur a refusé).
+   * - ``on_action_rejected(rejection)``
+     - Un message (``send``) a été refusé par un validateur et n'a pas été
+       envoyé : ``rejection.action``, ``args``, ``rejected_by``, ``error``.
    * - ``on_timeout(event_id)``
      - Le C++ a renoncé à la réponse à cet événement (trop lente).
    * - ``on_stop()``
@@ -282,6 +474,9 @@ Helpers d'action :
      - Supprimer l'agent.
    * - ``suspend()`` / ``wake()``
      - Suspendre / réveiller l'agent.
+   * - ``call_tool(tool, args, call_id=None)``
+     - Appeler un outil de l'agent C++ (``call_id`` par défaut : ``c1``,
+       ``c2``…, identique d'une exécution à l'autre).
 
 Classe ACLMessage
 ~~~~~~~~~~~~~~~~~
@@ -309,6 +504,76 @@ Classe ACLMessage
 
 Intégration LLM
 ---------------
+
+Fournisseurs prêts à l'emploi (gagent_py.llm)
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Un fournisseur traduit entre gAgent et l'API d'un LLM : il envoie la
+question et les outils de l'agent C++ dans le format du service, transforme
+les demandes d'outils du LLM en actions ``call``, lui renvoie les résultats
+(y compris les refus du garde-fou, en erreur avec leur raison) et répond au
+message ACL d'origine. Changer de LLM revient à changer un mot.
+
+.. code-block:: python
+
+   from gagent_py.llm import connect, Assistant
+
+   Assistant(connect("ollama", model="llama3.1")).run()     # agent prêt à l'emploi
+
+Dans son propre agent :
+
+.. code-block:: python
+
+   llm = connect("anthropic")            # Claude ; modèle par défaut claude-opus-5-5
+
+   class MonAgent(gagent_py.Agent):
+       def on_message(self, msg):
+           return llm.decide(self, msg)
+       def on_tool_result(self, result):
+           return llm.on_tool_result(self, result)
+
+.. list-table::
+   :header-rows: 1
+   :widths: 20 45 35
+
+   * - Fournisseur
+     - Service
+     - À installer / configurer
+   * - ``anthropic``
+     - Claude (API Messages, SDK officiel). Par défaut, ``claude-opus-5-5``
+       et le repli côté serveur en cas de refus (``fallbacks="default"``) ;
+       ``fallbacks=False`` pour le désactiver.
+     - ``pip install anthropic`` ; ``ANTHROPIC_API_KEY``
+   * - ``openai``
+     - API Chat Completions ; ``model=`` obligatoire.
+     - ``pip install openai`` ; ``OPENAI_API_KEY``
+   * - ``ollama``
+     - LLM local, par son API compatible OpenAI ; ``model=`` obligatoire.
+     - ``pip install openai`` ; serveur Ollama (``OLLAMA_BASE_URL``, par
+       défaut ``http://localhost:11434/v1``)
+   * - ``echo``
+     - Sans LLM : renvoie le message reçu (essais).
+     - rien
+
+Le SDK d'un fournisseur n'est importé que s'il est utilisé. Options de
+``connect`` : ``system`` (prompt ; par défaut celui de ``PythonConfig``),
+``max_rounds`` (tours d'outils au plus par message, 8 ; au-delà, réponse
+``failure``), ``max_tokens``, ``client`` (faux client pour les tests), et
+les arguments du client du SDK (``api_key``, ``base_url``…).
+
+Comportement :
+
+- chaque conversation ACL (``conversation_id``, sinon l'expéditeur) a son
+  historique, gardé en entier ; ``llm.forget(conversation_id)`` l'oublie ;
+- plusieurs outils demandés en même temps : la réponse attend tous les
+  résultats ; un message arrivé pendant un tour d'outils est traité après ;
+- panne du LLM (réseau, clé refusée, quota) ou refus du modèle : réponse
+  ``failure`` avec la raison, le script continue ;
+- arguments d'outil illisibles (JSON invalide) : erreur renvoyée au LLM,
+  sans appeler l'agent C++.
+
+À la main
+~~~~~~~~~
 
 Avec OpenAI :
 
@@ -359,7 +624,7 @@ Avec Anthropic (Claude) :
            if msg.performative != "request":
                return self.noop()
            response = client.messages.create(
-               model="claude-haiku-4-5-20251001",
+               model="claude-opus-5-5",
                max_tokens=self.max_tokens,
                system=self.system_prompt,
                messages=[{"role": "user", "content": msg.content}],

@@ -149,10 +149,10 @@ int main()
 
     std::cout << "\n--- 1-2. Acceptation, refus ---\n";
     {
-        auto a = play("transfert ok", 1000, -1, d10);
+        auto a = play("tache ok", 1000, -1, d10);
         check(a.offer->outcome() == ProposeInitiator::Outcome::Accepted && a.offer->accept_at == 20,
               "offre acceptée, réponse reçue à 20 ms (10 ms par trajet)");
-        auto r = play("transfert", 1000, -1, d10);
+        auto r = play("tache", 1000, -1, d10);
         check(r.offer->outcome() == ProposeInitiator::Outcome::Rejected && r.offer->reject_at == 20,
               "offre refusée, réponse reçue à 20 ms");
     }
@@ -160,7 +160,7 @@ int main()
     std::cout << "\n--- 3. Offre perdue ---\n";
     {
         LinkModel lossy = d10; lossy.loss = 1.0;
-        auto s = play("transfert ok", 500, -1, lossy);
+        auto s = play("tache ok", 500, -1, lossy);
         check(s.offer->outcome() == ProposeInitiator::Outcome::TimedOut && s.offer->timeout_at == 500,
               "aucune réponse : échéance à exactement 500 ms (temps virtuel)");
         check(s.bob->proposals == 0, "le répondant n'a rien reçu");
@@ -168,7 +168,7 @@ int main()
 
     std::cout << "\n--- 4. Décision différée (délibération de 300 ms) ---\n";
     {
-        auto s = play("transfert later", 2000, -1, d10, true);
+        auto s = play("tache later", 2000, -1, d10, true);
         check(s.offer->outcome() == ProposeInitiator::Outcome::Accepted,
               "offre acceptée après délibération");
         check(s.offer->accept_at == 10 + 300 + 10,
@@ -178,7 +178,7 @@ int main()
 
     std::cout << "\n--- 5. Annulation avant la réponse ---\n";
     {
-        auto s = play("transfert later", 2000, 100, d10);   // bob diffère et ne répond jamais
+        auto s = play("tache later", 2000, 100, d10);   // bob diffère et ne répond jamais
         check(s.offer->outcome() == ProposeInitiator::Outcome::Cancelled && s.offer->cancel_done_at == 120,
               "CANCEL envoyé à 100 ms, confirmé (INFORM) à 120 ms");
         check(s.bob->pendingCount() == 0, "l'offre annulée ne reste pas en attente chez le répondant");
@@ -188,7 +188,7 @@ int main()
     {
         LinkModel d50; d50.delay = laws::constant(50ms);
         // PROPOSE à 0 → bob à 50, ACCEPT → alice à 100 ; CANCEL à 60 → bob à 110.
-        auto s = play("transfert ok", 2000, 60, d50);
+        auto s = play("tache ok", 2000, 60, d50);
         check(s.offer->accepted_seen && s.offer->accept_at == 100,
               "l'acceptation, partie avant le CANCEL, est signalée à 100 ms");
         check(s.offer->outcome() == ProposeInitiator::Outcome::CancelRefused && s.offer->cancel_done_at == 160,

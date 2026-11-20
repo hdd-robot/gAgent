@@ -5,6 +5,36 @@ Côté C++, un agent LLM utilise ``PythonBehaviour`` à la place d'un
 behaviour classique. Ce behaviour lance votre script Python en
 sous-processus et orchestre la communication.
 
+Le plus simple : hériter de LlmAgent
+------------------------------------
+
+``LlmAgent`` crée le ``PythonBehaviour`` pour vous ; on décrit seulement le
+script et ses réglages :
+
+.. code-block:: cpp
+
+   #include <gagent/python/LlmAgent.hpp>
+   using namespace gagent;
+
+   class LLMAgent : public python::LlmAgent {
+   public:
+       LLMAgent() { setAgentName("llm-agent"); }
+   protected:
+       void configure(python::PythonConfig& cfg) override {
+           cfg.script        = "llm_agent.py";
+           cfg.system_prompt = "Tu es un expert en systèmes multi-agents FIPA. "
+                               "Réponds en français, de façon concise.";
+           cfg.model         = "gpt-4o-mini";
+       }
+   };
+
+``declareTools()`` et ``declareValidators()`` lui donnent des outils et un
+garde-fou (:doc:`llm_outils`) ; ``setupBehaviours()`` ajoute d'autres
+behaviours. ``examples/llm_agent.cpp`` est écrit ainsi.
+
+La suite de cette page présente ``PythonBehaviour`` lui-même, utile pour
+ajouter un LLM à un agent quelconque.
+
 PythonBehaviour
 ----------------
 

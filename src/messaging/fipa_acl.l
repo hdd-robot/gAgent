@@ -2,6 +2,10 @@
 #include "FipaAclDriver.hpp"
 #include "fipa_acl_parser.hpp"
 
+/* %option prefix renomme aussi yylex ; notre yylex vit dans le namespace
+ * gagent (YY_DECL ci-dessous) et c'est sous ce nom que le parseur l'appelle. */
+#undef yylex
+
 /* Declaration dans le namespace pour que la definition qualifiee soit valide en C++ */
 namespace gagent {
     FipaAclParser::symbol_type yylex(FipaAclDriver& driver);
@@ -17,6 +21,10 @@ using tok = gagent::FipaAclParser;
 %}
 
 %option noyywrap nounput noinput batch
+/* Symboles globaux préfixés (fipa_acl_text, fipa_acl__scan_string…) au lieu
+ * de yytext, yy_scan_string… : pas de conflit avec un autre lexeur Flex lié
+ * dans le même programme (par exemple celui de S-Planner). */
+%option prefix="fipa_acl_"
 
 %%
 

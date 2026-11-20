@@ -7,7 +7,8 @@
  *      la conversation courante, question répétée rejouée dans l'ordre,
  *      livraison à l'instant virtuel enregistré
  *   3. Deux rejeux → trace JSON identique octet pour octet
- *   4. Question absente → llm_replay_miss, puis expiration au délai
+ *   4. Question absente → llm_replay_miss, puis expiration au délai ; une
+ *      seule clé « event » par ligne de trace
  *   5. replay_latency remplace le temps enregistré
  */
 
@@ -234,6 +235,19 @@ int main()
           "llm_replay_miss tracé, aucune réponse");
     check(t4.find("\"vt_us\":3000000,\"event\":\"llm_timeout\"") != std::string::npos,
           "la question expire à 3 000 ms virtuelles (délai configuré)");
+    {
+        // Une seule clé "event" par ligne : sinon jq ne garde que la dernière.
+        std::istringstream lines(t1 + t4);
+        int bad = 0, n = 0;
+        for (std::string l; std::getline(lines, l);) {
+            if (l.empty()) continue;
+            ++n;
+            if (count(l, "\"event\":") != 1) ++bad;
+        }
+        check(n > 0 && bad == 0 && count(t4, "\"kind\":\"message\"") >= 1,
+              "trace : une seule clé « event » par ligne (type de requête dans « kind ») ; " +
+              std::to_string(bad) + " ligne(s) fautive(s) sur " + std::to_string(n));
+    }
 
     std::cout << "\n--- 5. Temps de réponse tiré d'une loi ---\n";
     auto fixed = replay(path, {"plan ?"}, nullptr, laws::constant(50ms));

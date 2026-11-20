@@ -21,8 +21,21 @@ Protocole v1 (gAgent 1.x, start sans "protocol") : une action par
 événement, sans id — {"action":"send",...}. La bibliothèque choisit le
 format d'après l'événement start ; le code de l'agent ne change pas.
 
-Actions : noop, send, delete, suspend, wake. Un handler renvoie None
+Actions : noop, send, delete, suspend, wake, call. Un handler renvoie None
 (aucune action), une action (dict) ou une liste d'actions.
+
+Outils (protocole v2) : self.tools liste les outils proposés par l'agent
+C++ (format MCP : name, description, inputSchema). self.call_tool(nom,
+args) construit l'action d'appel ; le résultat arrive dans
+on_tool_result(result), qui peut renvoyer des actions comme les autres
+handlers :
+    {"action":"call","tool":"add","args":{"a":2},"call_id":"c1"}
+    {"event":"tool_result","id":12,"call_id":"c1","tool":"add","ok":true,"content":5}
+
+Garde-fou : un outil qui agit sur le monde peut être refusé par un
+validateur de l'agent C++ (result.ok faux, result.rejected_by, raison dans
+result.error). Si l'agent valide aussi les messages (validate_send), un
+send refusé n'est pas envoyé et on_action_rejected(rejection) est appelé.
 """
 
 from __future__ import annotations
@@ -53,6 +66,36 @@ class ACLMessage:
     def __repr__(self) -> str:
         return (f"ACLMessage(performative={self.performative!r}, "
                 f"sender={self.sender!r}, content={self.content!r})")
+
+
+class ToolResult:
+    """Résultat d'un appel d'outil (événement tool_result)."""
+
+    def __init__(self, data: dict):
+        self.call_id = data.get("call_id", "")
+        self.tool    = data.get("tool", "")
+        self.ok      = bool(data.get("ok", False))
+        self.content = data.get("content")      # valeur JSON si ok
+        self.error   = data.get("error", "")    # raison sinon
+        self.rejected_by = data.get("rejected_by", "")   # validateur, si refus
+
+    def __repr__(self) -> str:
+        return (f"ToolResult(tool={self.tool!r}, call_id={self.call_id!r}, ok={self.ok}, "
+                f"{'content' if self.ok else 'error'}="
+                f"{self.content if self.ok else self.error!r})")
+
+
+class ActionRejected:
+    """Action refusée par un validateur (événement action_rejected)."""
+
+    def __init__(self, data: dict):
+        self.action      = data.get("action", "")
+        self.args        = data.get("args", {})
+        self.error       = data.get("error", "")
+        self.rejected_by = data.get("rejected_by", "")
+
+    def __repr__(self) -> str:
+        return f"ActionRejected(action={self.action!r}, error={self.error!r})"
 
 
 class Agent:
@@ -114,6 +157,18 @@ class Agent:
         """Réveiller l'agent."""
         return {"action": "wake"}
 
+    def call_tool(self, tool: str, args: Optional[dict] = None,
+                  call_id: Optional[str] = None) -> dict:
+        """
+        Appeler un outil de l'agent C++. Le résultat arrive dans
+        on_tool_result() avec le même call_id (par défaut "c1", "c2"…,
+        identique d'une exécution à l'autre).
+        """
+        if call_id is None:
+            self._call_seq = getattr(self, "_call_seq", 0) + 1
+            call_id = f"c{self._call_seq}"
+        return {"action": "call", "tool": tool, "args": args or {}, "call_id": call_id}
+
     # ── À surcharger ─────────────────────────────────────────────────
 
     def on_start(self) -> Result:
@@ -126,6 +181,14 @@ class Agent:
 
     def on_tick(self) -> Result:
         """Appelé périodiquement quand aucun message n'arrive."""
+        return None
+
+    def on_tool_result(self, result: ToolResult) -> Result:
+        """Appelé quand un outil appelé par call_tool() a répondu."""
+        return None
+
+    def on_action_rejected(self, rejection: ActionRejected) -> Result:
+        """Une action (send) a été refusée par un validateur : elle n'a pas eu lieu."""
         return None
 
     def on_timeout(self, event_id: int) -> None:
@@ -159,6 +222,7 @@ class Agent:
         self.max_tokens    = 200
         self.max_history   = 20
         self.protocol      = 1
+        self.tools: List[dict] = []
         self.current_event_id: Optional[int] = None
 
         for raw_line in sys.stdin:
@@ -182,6 +246,7 @@ class Agent:
                 self.model         = event.get("model",         self.model)
                 self.max_tokens    = event.get("max_tokens",    self.max_tokens)
                 self.max_history   = event.get("max_history",   self.max_history)
+                self.tools         = event.get("tools", [])
                 result = self.on_start()
 
             elif evt == "message":
@@ -189,6 +254,12 @@ class Agent:
 
             elif evt == "tick":
                 result = self.on_tick()
+
+            elif evt == "tool_result":
+                result = self.on_tool_result(ToolResult(event))
+
+            elif evt == "action_rejected":
+                result = self.on_action_rejected(ActionRejected(event))
 
             elif evt == "timeout":
                 self.on_timeout(event.get("id"))

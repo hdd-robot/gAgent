@@ -229,7 +229,7 @@ static std::string play(std::uint64_t seed)
         Node bidder("bidder", [](Agent* a) {
             for (int i = 0; i < 60; ++i)
                 a->addBehaviour(new ProposeInitiator(a, "bidder", "owner",
-                                                     "obligation-" + std::to_string(i), "", 300));
+                                                     "tache-" + std::to_string(i), "", 300));
         });
 
         for (Agent* a : std::vector<Agent*>{&calc, &asker, &c1, &c2, &c3, &shipper,

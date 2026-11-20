@@ -36,8 +36,8 @@ les échéances des protocoles passent par l'horloge de l'exécuteur.
 Un exemple complet
 ------------------
 
-``examples/sim_negotiation.cpp`` : une acheteuse transfère 20 obligations à
-un vendeur (capacité 15) par le protocole FIPA Propose, sur un réseau qui
+``examples/sim_delegation.cpp`` : un coordinateur confie 20 tâches à un
+exécutant (capacité 15) par le protocole FIPA Propose, sur un réseau qui
 perd 10 % des messages.
 
 .. code-block:: cpp
@@ -46,11 +46,11 @@ perd 10 % des messages.
    #include <gagent/protocols/Propose.hpp>
    using namespace std::chrono_literals;
 
-   // Le vendeur accepte tant qu'il lui reste de la capacité.
-   class Vendeur : public ProposeResponder {
+   // L'exécutant accepte tant qu'il lui reste de la capacité.
+   class Executant : public ProposeResponder {
    public:
-       explicit Vendeur(Agent* ag) : ProposeResponder(ag, "vendeur") {}
-       Decision evaluateProposal(const ACLMessage& offre) override {
+       explicit Executant(Agent* ag) : ProposeResponder(ag, "executant") {}
+       Decision evaluateProposal(const ACLMessage& proposition) override {
            if (acceptees_ >= 15) return Decision::Reject;
            ++acceptees_;
            return Decision::Accept;
@@ -66,28 +66,29 @@ perd 10 % des messages.
        o.default_link.loss  = 0.10;                       // 10 % de pertes
        SimExecutor sim(o);
 
-       sim.add(vendeur);     // pas d'init() : pas de fork
-       sim.add(acheteuse);
+       sim.add(executant);      // pas d'init() : pas de fork
+       sim.add(coordinateur);
        sim.runUntil(time::fromMicros(60'000'000));        // 60 s virtuelles
    }
 
-Extrait simplifié : l'exemple complet gère aussi les relances et rend le
-vendeur idempotent (une offre relancée reçoit la même réponse). Résultat
-(graine 42) :
+Extrait simplifié : l'exemple complet gère aussi les relances et rend
+l'exécutant idempotent (une proposition relancée reçoit la même réponse).
+Résultat (graine 42) :
 
 .. code-block:: text
 
-   $ ./build/examples/sim_negotiation --trace negociation.jsonl
-   Négociation simulée (graine 42, perte 10 %)
-     obligations transférées : 15
-     refusées (capacité)     : 5
-     abandonnées (3 échecs)  : 0
-     tentatives              : 22
-     messages : 43 envoyés, 41 livrés, 2 perdus
-     fin de la négociation à 1429 ms virtuelles
+   $ ./build/examples/sim_delegation --trace delegation.jsonl
+   Délégation simulée (graine 42, perte 10 %)
+     tâches acceptées       : 15
+     refusées (capacité)    : 5
+     abandonnées (3 échecs) : 0
+     tentatives             : 26
+     messages : 48 envoyés, 42 livrés, 6 perdus
+     fin des délégations à 2358 ms virtuelles
 
-Deux messages perdus ont coûté deux relances : l'offre concernée a expiré
-au bout de 200 ms (temps virtuel), puis l'acheteuse l'a renvoyée. Avec
+Six messages perdus ont coûté six relances : chaque proposition concernée a
+expiré au bout de 200 ms (temps virtuel), puis le coordinateur l'a
+renvoyée. Avec
 ``--seed 43`` les pertes tombent ailleurs ; avec ``--seed 42`` elles
 retombent exactement au même endroit.
 
@@ -137,7 +138,7 @@ Une ``action()`` ne prend aucun temps virtuel. Un temps de délibération
    void action() override {
        if (!plan_) {
            AsyncOptions opt;
-           opt.sim_duration = laws::exponential(40ms);   // Δ_plan
+           opt.sim_duration = laws::exponential(40ms);   // temps de délibération simulé
            plan_ = runAsync([p = probleme_] { return planificateur.resoudre(p); }, opt);
            block();
            return;
@@ -159,8 +160,8 @@ La trace
 
 .. code-block:: text
 
-   {"ts":"1970-01-01T00:00:00.039Z","vt_us":39346,"event":"acl_recv","to":"vendeur","from":"acheteuse","perf":"propose","conv":"prp-acheteuse-1","content":"obligation-0"}
-   {"ts":"1970-01-01T00:00:00.435Z","vt_us":435918,"event":"acl_drop","from":"acheteuse","to":"vendeur","perf":"propose","conv":"prp-acheteuse-11","reason":"sim_loss"}
+   {"ts":"1970-01-01T00:00:00.000Z","vt_us":0,"event":"acl_drop","from":"coordinateur","to":"executant","perf":"propose","conv":"prp-coordinateur-1","reason":"sim_loss"}
+   {"ts":"1970-01-01T00:00:00.210Z","vt_us":210176,"event":"acl_recv","to":"executant","from":"coordinateur","perf":"propose","conv":"prp-coordinateur-2","content":"tache-0"}
 
 - ``vt_us`` : instant virtuel en microsecondes ;
 - ``acl_send`` / ``acl_recv`` : envoi et livraison ;
@@ -174,8 +175,8 @@ Elle se dépouille avec ``jq`` :
 
 .. code-block:: bash
 
-   jq -c 'select(.event == "acl_drop")' negociation.jsonl     # pertes
-   jq -s 'map(select(.event == "acl_recv")) | length' negociation.jsonl
+   jq -c 'select(.event == "acl_drop")' delegation.jsonl     # pertes
+   jq -s 'map(select(.event == "acl_recv")) | length' delegation.jsonl
 
 Reproductibilité : ce qu'il faut savoir
 ---------------------------------------
@@ -199,6 +200,6 @@ Reproductibilité : ce qu'il faut savoir
   se réveillent périodiquement (``TickerBehaviour``, participants avec
   ``tick_ms``), utiliser ``runUntil(t)`` ou ``Options::horizon``.
 
-L'exemple ``sim_negotiation`` est aussi un test : CTest le rejoue avec la
+L'exemple ``sim_delegation`` est aussi un test : CTest le rejoue avec la
 graine 42 et compare sa trace, octet pour octet, à la référence versionnée
-``tests/data/sim_negotiation_seed42.jsonl``.
+``tests/data/sim_delegation_seed42.jsonl``.
