@@ -1,0 +1,9 @@
+/* libgagent_splanner.so n'exporte que l'API de gAgent : le code de S-Planner
+   copié dans la bibliothèque (y compris ses fonctions en ligne) reste
+   interne et ne peut pas se mélanger avec une autre copie de S-Planner. */
+{
+  global:
+    extern "C++" { *gagent::*; };
+  local:
+    *;
+};

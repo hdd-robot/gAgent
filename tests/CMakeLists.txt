@@ -80,3 +80,10 @@ target_link_libraries(test_llm_agent nlohmann_json::nlohmann_json)
 # Fournisseurs LLM de gagent_py (faux clients : ni réseau, ni clé)
 add_test(NAME test_python_llm
          COMMAND python3 ${CMAKE_SOURCE_DIR}/tests/python/test_llm_providers.py)
+
+# Validateur de plans PDDL (gagent_splanner) : avec -DGAGENT_WITH_SPLANNER=ON
+if(GAGENT_WITH_SPLANNER)
+    add_gagent_test(test_pddl_planner  test_pddl_planner.cpp)
+    target_compile_definitions(test_pddl_planner PRIVATE GAGENT_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+    target_link_libraries(test_pddl_planner gagent_splanner nlohmann_json::nlohmann_json)
+endif()

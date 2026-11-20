@@ -30,3 +30,25 @@ if(BUILD_TESTS)
                      -DREF=${CMAKE_SOURCE_DIR}/tests/data/sim_delegation_seed42.jsonl
                      -P ${CMAKE_SOURCE_DIR}/tests/compare_trace.cmake)
 endif()
+
+# Planification PDDL (gagent_splanner) : avec -DGAGENT_WITH_SPLANNER=ON
+if(GAGENT_WITH_SPLANNER)
+    add_gagent_example(pddl_check      pddl_check.cpp)
+    target_link_libraries(pddl_check gagent_splanner)
+    target_compile_definitions(pddl_check PRIVATE GAGENT_EXAMPLES_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
+    add_gagent_example(llm_planner     llm_planner.cpp)
+    target_link_libraries(llm_planner gagent_splanner)
+    target_compile_definitions(llm_planner PRIVATE GAGENT_EXAMPLES_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
+endif()
+
+# Les exemples de planification sont aussi des tests (sans clé, sans réseau).
+if(GAGENT_WITH_SPLANNER AND BUILD_TESTS)
+    add_test(NAME example_pddl_check COMMAND pddl_check)
+    set_tests_properties(example_pddl_check PROPERTIES
+        PASS_REGULAR_EXPRESSION "refusé par pddl : step 1.*Garde-fou, plan calculé :.*ok=1")
+    add_test(NAME example_llm_planner COMMAND llm_planner)
+    set_tests_properties(example_llm_planner PROPERTIES
+        ENVIRONMENT "GAGENT_LLM=demo"
+        TIMEOUT 60
+        PASS_REGULAR_EXPRESSION "réponse \\(inform\\) : Tour construite en 4 étapes")
+endif()

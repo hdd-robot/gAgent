@@ -47,8 +47,8 @@ Phase 3 — Neuro-symbolique 🎯
   d'outils par le LLM, ``IActionValidator`` (le LLM propose, les validateurs
   vérifient, l'agent exécute), ``LlmAgent``, fournisseurs Anthropic / OpenAI /
   Ollama (``gagent_py.llm``)
-- [ ] **Validateur de plans S-Planner** (fin d'E7b) : ``PddlPlanValidator`` et
-  outil de planification, option ``GAGENT_WITH_SPLANNER``
+- [x] **Validateur de plans S-Planner** (fin d'E7b) : ``PddlPlanValidator`` et
+  outil de planification ``pddl_plan``, option ``GAGENT_WITH_SPLANNER``
 - [ ] **Client MCP** (E7d, seulement sur besoin) : outils de serveurs MCP
   externes, soumis au même garde-fou
 - [x] **Contract Net** (FIPA SC00029H) : ``ContractNetInitiator`` / ``ContractNetParticipant``

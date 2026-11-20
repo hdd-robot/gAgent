@@ -24,6 +24,14 @@ endmacro()
 
 ####################################################################################
 
+# Boost par son propre fichier de configuration (BoostConfig.cmake, Boost
+# 1.70 et plus) plutôt que par l'ancien module FindBoost, retiré de CMake
+# 3.30 (politique CMP0167). find_package ouvre une portée de politiques pour
+# ce fichier : le projet appelant n'est pas modifié. Le réglage précède
+# include() : une macro garde les politiques en vigueur à sa définition.
+if(POLICY CMP0167)
+    cmake_policy(SET CMP0167 NEW)
+endif()
 include(CMakeFindDependencyMacro)
 find_dependency(Boost COMPONENTS system thread)
 

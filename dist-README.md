@@ -25,6 +25,7 @@ dist/
 │       ├── env/            ← Environnement, VisualAgent
 │       ├── python/         ← LlmAgent, PythonBehaviour (agents LLM)
 │       ├── tools/          ← ToolRegistry, validateurs (outils et garde-fou)
+│       ├── planning/       ← PddlPlanner, PddlPlanValidator (plans PDDL, S-Planner)
 │       ├── time/           ← horloges (réelle, virtuelle)
 │       ├── random/         ← générateur et lois reproductibles
 │       └── utils/          ← Logger, ErrorHandler
@@ -34,6 +35,7 @@ dist/
 │
 ├── lib/
 │   ├── libgagent.so        ← bibliothèque à lier dans vos projets
+│   ├── libgagent_splanner.so ← validateur de plans PDDL (gAgent::gagent_splanner)
 │   └── cmake/gAgent/       ← fichiers CMake pour find_package(gAgent)
 │
 └── bin/

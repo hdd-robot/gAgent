@@ -92,9 +92,43 @@ install(TARGETS gagent
     ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
 )
 
-install(DIRECTORY ${CMAKE_SOURCE_DIR}/include/gagent
-    DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}
-)
+# En-têtes de gagent_splanner : installés seulement avec l'option.
+if(GAGENT_WITH_SPLANNER)
+    install(DIRECTORY ${CMAKE_SOURCE_DIR}/include/gagent
+        DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}
+    )
+else()
+    install(DIRECTORY ${CMAKE_SOURCE_DIR}/include/gagent
+        DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}
+        PATTERN "planning" EXCLUDE
+    )
+endif()
+
+# ── gagent_splanner (optionnel) ─────────────────────────────────────────────
+# Validateur de plans PDDL et outil de planification, sur S-Planner. S-Planner
+# (bibliothèque statique) est copié dans libgagent_splanner.so : il n'est
+# nécessaire qu'à la compilation. Seule l'API de gAgent est exportée
+# (--exclude-libs et script de version) : le code de S-Planner reste interne,
+# pour ne gêner aucun autre code du programme.
+if(GAGENT_WITH_SPLANNER)
+    find_package(S-Planner 0.1 REQUIRED)
+    add_library(gagent_splanner SHARED planning/PddlPlanner.cpp)
+    target_link_libraries(gagent_splanner
+        PUBLIC  gagent
+        PRIVATE splanner::splanner nlohmann_json::nlohmann_json
+    )
+    set(_gagent_splanner_map ${CMAKE_CURRENT_SOURCE_DIR}/planning/gagent_splanner.map)
+    target_link_options(gagent_splanner PRIVATE
+        "LINKER:--exclude-libs,ALL"
+        "LINKER:--version-script=${_gagent_splanner_map}"
+    )
+    set_target_properties(gagent_splanner PROPERTIES LINK_DEPENDS ${_gagent_splanner_map})
+    install(TARGETS gagent_splanner
+        EXPORT  gAgentTargets
+        LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
+    )
+    message(STATUS "gagent_splanner : activé (S-Planner ${S-Planner_VERSION})")
+endif()
 
 install(EXPORT gAgentTargets
     FILE      gAgentTargets.cmake

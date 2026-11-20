@@ -7,6 +7,35 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added — validateur de plans PDDL (étape E7b, fin)
+
+- **`gagent_splanner`** (option `-DGAGENT_WITH_SPLANNER=ON`, désactivée
+  par défaut ; S-Planner trouvé par `find_package(S-Planner)`) :
+  `planning::PddlPlanner` (charger un domaine et un problème, vérifier un
+  plan avec explication, calculer un plan, depuis l'état courant si
+  besoin), `planning::PddlPlanValidator` (garde-fou : refuse un plan non
+  exécutable, avec l'étape fautive et la raison), `planning::addPlanTool`
+  (outil `pddl_plan`). En-tête sans type de S-Planner ; S-Planner copié
+  dans la bibliothèque, seule l'API de gAgent exportée (script de version).
+  Cible CMake `gAgent::gagent_splanner`.
+- `test_pddl_planner` (47 assertions : monde des blocs, routes).
+- Avec S-Planner à jour : `planning::Query` (état courant et/ou autre but,
+  littéraux négatifs compris) pour `validate`, `solve`, le validateur
+  (`current_goal`) et l'outil (argument `goal`) ; détail d'un refus
+  (`unsatisfied`, `state`, `steps_applied`, `cost`) ; analyse causale
+  `PddlPlanner::analyze` (étapes inutiles, liens) et
+  `PddlPlanValidator::Options::reject_removable_steps` ; `LoadOptions`
+  (`prune_static_actions`, `retry_without_pruning` : un état qui donne
+  l'autre valeur à un fait statique dont dépendait une action écartée —
+  route qui s'ouvre, blocage qui se lève — fait recharger le problème une
+  fois sans élagage, trace `pddl_unpruned_load`). `solve` documente
+  `std::invalid_argument`.
+- Exemples `pddl_check` (vérifier et calculer des plans, sans LLM) et
+  `llm_planner` (agent LLM qui planifie sous le contrôle de S-Planner ; LLM
+  de démonstration sans clé, ou `GAGENT_LLM=anthropic|openai|ollama`),
+  lancés par CTest. Guide `pages/planning` (installation, utilisation,
+  référence, dépannage) et tutoriel 17 ter « Un agent LLM qui planifie ».
+
 ### Added — fournisseurs LLM pour gagent_py (étape E7b)
 
 - **`gagent_py.llm`** : `connect("anthropic" | "openai" | "ollama" | "echo")`

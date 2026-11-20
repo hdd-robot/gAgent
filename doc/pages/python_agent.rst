@@ -502,6 +502,15 @@ Classe ACLMessage
    * - ``reply_with`` / ``in_reply_to``
      - Corrélation de réponse
 
+Validateur de plans PDDL (gagent_splanner)
+------------------------------------------
+
+Pour vérifier les **plans** proposés par le LLM avec un planificateur
+symbolique (S-Planner) : ``planning::PddlPlanValidator`` (garde-fou) et
+l'outil ``pddl_plan``, dans la bibliothèque optionnelle ``gagent_splanner``
+(``-DGAGENT_WITH_SPLANNER=ON``). Installation, utilisation, référence et
+exemples : :doc:`planning` ; tutoriel : :doc:`../tutorials/llm_planification`.
+
 Intégration LLM
 ---------------
 

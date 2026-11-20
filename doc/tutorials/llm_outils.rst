@@ -165,6 +165,15 @@ Tester sans LLM
   les validateurs, eux, s'exécutent vraiment : le rejeu vérifie qu'ils
   rendent les mêmes résultats.
 
+Vérifier un plan avec S-Planner
+-------------------------------
+
+Quand le LLM propose une **suite d'actions** (un plan), un validateur tout
+prêt, ``planning::PddlPlanValidator``, la fait vérifier par le
+planificateur S-Planner avant toute exécution ; un plan impossible est
+refusé avec l'étape fautive et la raison. Tutoriel complet :
+:doc:`llm_planification`.
+
 Pour aller plus loin
 --------------------
 

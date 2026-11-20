@@ -8,3 +8,4 @@ IV — Agents LLM
    llm_python
    llm_cpp
    llm_outils
+   llm_planification

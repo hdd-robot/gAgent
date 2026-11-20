@@ -19,7 +19,7 @@ set(CMAKE_IMPORT_FILE_VERSION 1)
 set(_cmake_targets_defined "")
 set(_cmake_targets_not_defined "")
 set(_cmake_expected_targets "")
-foreach(_cmake_expected_target IN ITEMS gAgent::gagent)
+foreach(_cmake_expected_target IN ITEMS gAgent::gagent gAgent::gagent_splanner)
   list(APPEND _cmake_expected_targets "${_cmake_expected_target}")
   if(TARGET "${_cmake_expected_target}")
     list(APPEND _cmake_targets_defined "${_cmake_expected_target}")
@@ -61,6 +61,13 @@ add_library(gAgent::gagent SHARED IMPORTED)
 set_target_properties(gAgent::gagent PROPERTIES
   INTERFACE_INCLUDE_DIRECTORIES "${_IMPORT_PREFIX}/include"
   INTERFACE_LINK_LIBRARIES "Boost::system;Boost::thread"
+)
+
+# Create imported target gAgent::gagent_splanner
+add_library(gAgent::gagent_splanner SHARED IMPORTED)
+
+set_target_properties(gAgent::gagent_splanner PROPERTIES
+  INTERFACE_LINK_LIBRARIES "gAgent::gagent"
 )
 
 # Load information for each installed configuration.
