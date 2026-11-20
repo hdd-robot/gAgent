@@ -55,3 +55,7 @@ if(GAGENT_SANITIZE MATCHES "thread")
     # socket — donc démarre les threads ZeroMQ — avant de forker ses agents.
     set_tests_properties(test_exit_flush PROPERTIES DISABLED TRUE)
 endif()
+add_gagent_test(test_sim_transport     test_sim_transport.cpp)
+add_gagent_test(test_propose           test_propose.cpp)
+add_gagent_test(test_sim_determinism   test_sim_determinism.cpp)
+add_gagent_test(test_sim_protocols     test_sim_protocols.cpp)

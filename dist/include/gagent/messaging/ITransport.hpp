@@ -16,12 +16,16 @@
 #define GAGENT_ITRANSPORT_HPP_
 
 #include <gagent/messaging/ACLMessage.hpp>
+#include <functional>
 #include <optional>
 #include <string>
 #include <memory>
 
 namespace gagent {
 namespace messaging {
+
+/** Rappel de livraison d'un message entrant (voir ITransport::bindPush). */
+using Delivery = std::function<void(ACLMessage)>;
 
 class ITransport {
 public:
@@ -56,6 +60,30 @@ public:
      * Vide les queues d'envoi en attente (flush linger).
      */
     virtual void flush() = 0;
+
+    // ── Livraison poussée (optionnelle) ─────────────────────────────────────
+    //
+    // Un transport qui sait pousser les messages entrants les remet à
+    // <deliver> (depuis son propre thread de lecture, ou de façon synchrone
+    // dans send() pour un transport en mémoire). C'est le mode utilisé par
+    // la boîte aux lettres d'un agent : un seul point lit les messages de
+    // <name>, et personne d'autre ne doit appeler receive(name) ensuite.
+    //
+    // Un transport qui ne le sait pas (implémentation par défaut) reste
+    // utilisable : la boîte aux lettres appelle alors receive(name) depuis
+    // un thread qui lui est propre.
+
+    /**
+     * Prépare la réception de <name> et livre chaque message à <deliver>.
+     * @return true si le transport prend en charge la livraison poussée.
+     */
+    virtual bool bindPush(const std::string& name, Delivery deliver) {
+        (void)name; (void)deliver;
+        return false;
+    }
+
+    /** Cesse la livraison poussée pour <name> (sans effet si inactive). */
+    virtual void unbindPush(const std::string& name) { (void)name; }
 };
 
 } // namespace messaging

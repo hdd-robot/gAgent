@@ -112,6 +112,8 @@ public:
 	// Remplacer via setTransport() avant setup() pour changer de transport.
 	messaging::ITransport& transport();
 	void setTransport(std::shared_ptr<messaging::ITransport> t);
+	// Vrai si un transport a été donné à l'agent (setTransport ou défaut créé).
+	bool hasTransport() const;
 
 	// Boîte aux lettres de la file <name> (créée au premier appel).
 	// Seule la boîte reçoit les messages de ce nom (livraison poussée par
@@ -192,7 +194,7 @@ private:
 
 	std::shared_ptr<messaging::ITransport> transport_;
 	std::shared_ptr<messaging::ITransport> transport_view_;
-	std::mutex mailboxes_mtx_;
+	mutable std::mutex mailboxes_mtx_;
 	std::map<std::string, std::shared_ptr<messaging::Mailbox>> mailboxes_;
 
 	Executor* executor_ = nullptr;

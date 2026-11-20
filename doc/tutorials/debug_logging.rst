@@ -170,6 +170,10 @@ bloqué sur un ``acl_receive()`` sans message entrant. Vérifiez :
 - Que l'expéditeur a bien envoyé son message (``acl_send`` dans les logs).
 - Que le timeout de ``acl_receive()`` est suffisamment long.
 - Que les noms d'agents correspondent des deux côtés.
+- Que le message n'attend pas en file par défaut : un message arrivé mais
+  réclamé par aucun behaviour est tracé ``acl_unclaimed`` dans le log
+  JSON. Vérifiez alors les règles ``claim()`` du behaviour qui devait le
+  recevoir (conversation-id, protocole, performative).
 
 **Problème : messages perdus au démarrage**
 

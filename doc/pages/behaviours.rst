@@ -1,8 +1,13 @@
 Behaviours
 ==========
 
-Un ``Behaviour`` est l'unité de comportement d'un agent. Chaque behaviour
-tourne dans son propre thread à l'intérieur du processus child de l'agent.
+Un ``Behaviour`` est l'unité de comportement d'un agent. Les behaviours d'un
+agent sont **coopératifs** : un seul thread, le thread d'agent, les exécute à
+tour de rôle dans le processus de l'agent. ``action()`` ne doit donc jamais
+bloquer : pour attendre, un behaviour appelle ``block()``, ``block(d)`` ou
+``blockUntil(t)`` et rend la main ; il est réveillé par un message qui lui
+est aiguillé, par l'échéance, par ``restart()`` ou par la fin d'un
+``runAsync()``.
 
 Hiérarchie
 ----------
@@ -87,19 +92,24 @@ WakerBehaviour
        }
    };
 
-Parallélisme
-------------
+Exécution et parallélisme
+-------------------------
 
-Tous les behaviours d'un agent tournent en **threads parallèles** dans le
-processus child. L'agent attend la fin de tous ses behaviours avant de
-s'arrêter.
+Les behaviours d'un agent tournent **à tour de rôle** sur le thread d'agent
+(un ``action()`` par tour, dans l'ordre d'ajout). Ils partagent l'état de
+l'agent sans verrou. L'agent s'arrête quand tous ses behaviours sont
+terminés, ou sur ``doDelete()``.
 
 .. code-block:: text
 
-   child process
-   ├── thread : control_Thread
-   ├── thread : listener_extern_signals_Thread
-   ├── thread : control_message (POSIX MQ)
-   ├── thread : Behaviour A  ─┐
-   ├── thread : Behaviour B   ├── parallèles
-   └── thread : Behaviour C  ─┘
+   processus de l'agent (fork)
+   ├── thread d'agent : behaviours A, B, C à tour de rôle
+   ├── thread gagent-reader : lecteur ZeroMQ unique (boîte aux lettres)
+   ├── thread gagent-signals : signaux SIG_AGENT_* (agentmanager)
+   ├── threads gagent-async : calculs runAsync (créés au premier appel)
+   └── un thread par ThreadedBehaviour (code bloquant, option)
+
+Le parallélisme est **à la demande** : un calcul long passe par
+``runAsync(f)`` (pool de workers, résultat livré sur le thread d'agent), un
+code bloquant existant par ``ThreadedBehaviour`` ou
+``addThreadedBehaviour(b)``. Voir :doc:`migration`.

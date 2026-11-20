@@ -9,4 +9,5 @@ Tutoriels
    environnement
    llm
    plateforme
+   simulation
    conclusion

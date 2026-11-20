@@ -52,14 +52,13 @@ Cycle de vie d'un agent
      │     ├─ [PARENT] retourne          # continue dans main()
      │     │
      │     └─ [CHILD] _init()
-     │           ├─ thread : control_Thread()
      │           ├─ thread : listener_extern_signals_Thread()
-     │           ├─ thread : control_message()    # POSIX MQ
      │           ├─ setup()                       # addBehaviour(...)
-     │           ├─ thread par Behaviour
-     │           ├─ join tous les threads
+     │           ├─ RealExecutor::run()           # thread d'agent : behaviours
+     │           │                                # coopératifs à tour de rôle
+     │           │   (+ thread lecteur ZeroMQ unique, workers runAsync)
      │           ├─ takeDown()
-     │           └─ _exit(0)
+     │           └─ _exit(0)                      # après livraison des messages
      │
      └─ AgentCore::syncAgentSystem()     # waitpid()
 

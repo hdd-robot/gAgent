@@ -17,6 +17,7 @@
 #define GAGENT_ACLMQ_HPP_
 
 #include <gagent/messaging/ACLMessage.hpp>
+#include <gagent/messaging/ITransport.hpp>
 #include <gagent/platform/PlatformConfig.hpp>
 #include <gagent/platform/AMSClient.hpp>
 #include <gagent/utils/Logger.hpp>
@@ -25,7 +26,9 @@
 #include <string>
 #include <map>
 #include <mutex>
+#include <memory>
 #include <functional>
+#include <vector>
 #include <cstdlib>
 #include <cctype>
 #include <chrono>
@@ -70,6 +73,14 @@ inline std::string acl_endpoint_ipc(const std::string& name)
 
 void* zmq_ctx();
 
+/**
+ * Termine le contexte ZMQ du processus (zmq_ctx_term) : bloque jusqu'à ce que
+ * les messages en attente sur les sockets fermés soient transmis, ou que leur
+ * linger expire. Tous les sockets doivent être fermés avant l'appel. Le
+ * prochain zmq_ctx() recrée un contexte.
+ */
+void zmq_ctx_terminate();
+
 // ── Cache des sockets PULL ────────────────────────────────────────────────────
 
 class PullCache {
@@ -88,6 +99,7 @@ public:
             for (auto& [n, s] : sockets_) zmq_close(s);
             sockets_.clear();
             endpoints_.clear();
+            recv_mtx_.clear();
             pid_ = cur;
         }
 
@@ -145,9 +157,43 @@ public:
         return sock;
     }
 
+    /**
+     * Verrou de lecture du socket <name>. Un socket ZMQ n'est pas thread-safe :
+     * acl_receive() le tient pendant toute la lecture, remove() avant de
+     * fermer le socket.
+     */
+    std::shared_ptr<std::mutex> recvMutex(const std::string& name) {
+        std::lock_guard<std::mutex> lock(mtx_);
+        auto& m = recv_mtx_[name];
+        if (!m) m = std::make_shared<std::mutex>();
+        return m;
+    }
+
+    /** Socket existant pour <name>, sans création (nullptr sinon). */
+    void* find(const std::string& name) {
+        std::lock_guard<std::mutex> lock(mtx_);
+        auto it = sockets_.find(name);
+        return it == sockets_.end() ? nullptr : it->second;
+    }
+
+    /** Ferme tous les sockets PULL de ce processus (voir remove()). */
+    void closeAll() {
+        std::vector<std::string> names;
+        {
+            std::lock_guard<std::mutex> lock(mtx_);
+            if (forgetInherited_locked()) return;
+            for (auto& [n, s] : sockets_) names.push_back(n);
+        }
+        for (auto& n : names) remove(n);
+    }
+
     /** Ferme le socket et nettoie le fichier IPC si applicable. */
     void remove(const std::string& name) {
+        // Attendre qu'aucune lecture ne soit en cours sur ce socket.
+        auto rm = recvMutex(name);
+        std::lock_guard<std::mutex> rlock(*rm);
         std::lock_guard<std::mutex> lock(mtx_);
+        if (forgetInherited_locked()) return;
         auto it = sockets_.find(name);
         if (it == sockets_.end()) return;
         zmq_close(it->second);
@@ -164,9 +210,25 @@ public:
 private:
     PullCache() : pid_(::getpid()) {}
 
+    /**
+     * Après un fork(), les entrées appartiennent au processus parent : le
+     * fils ne doit ni fermer ces sockets ni, surtout, supprimer leurs
+     * fichiers IPC (le parent écoute encore dessus). On les oublie.
+     * @return vrai si des entrées héritées ont été oubliées.
+     */
+    bool forgetInherited_locked() {
+        if (pid_ == ::getpid()) return false;
+        sockets_.clear();
+        endpoints_.clear();
+        recv_mtx_.clear();
+        pid_ = ::getpid();
+        return true;
+    }
+
     std::mutex mtx_;
     std::map<std::string, void*>       sockets_;
     std::map<std::string, std::string> endpoints_;
+    std::map<std::string, std::shared_ptr<std::mutex>> recv_mtx_;
     pid_t pid_;
 };
 
@@ -246,6 +308,60 @@ private:
     pid_t pid_;
 };
 
+// ── Lecteur unique du processus et redirection ────────────────────────────────
+
+/**
+ * @brief Seul thread du processus à lire les sockets PULL qu'il gère.
+ *
+ * Un socket ZMQ n'est pas thread-safe : dans un processus d'agent, les noms
+ * de file sont confiés à ce lecteur (ZmqTransport::bindPush), qui les
+ * surveille tous par un même zmq_poll et remet chaque message à sa
+ * Delivery. Défini dans AclMQ.cpp (une instance par processus).
+ */
+class ZmqReader {
+public:
+    static ZmqReader& instance();
+
+    /** Lie <name> (socket PULL + endpoint AMS) et livre ses messages à <d>. */
+    std::string add(const std::string& name, Delivery d);
+
+    /** Cesse de lire <name> ; attend la fin du tour de lecture en cours. */
+    void remove(const std::string& name);
+
+    /** Vrai si <name> est lu par ce lecteur dans ce processus. */
+    bool owns(const std::string& name);
+
+    /** Arrête le thread (avant acl_flush / zmq_ctx_term). Idempotent. */
+    void stop();
+
+private:
+    ZmqReader() = default;
+    void loop();
+
+    struct Impl;
+    Impl* impl();
+};
+
+/**
+ * @brief Redirection de l'API libre acl_* dans un processus d'agent.
+ *
+ * Installée par l'agent au démarrage de son processus : acl_bind,
+ * acl_receive et acl_unlink passent alors par la boîte aux lettres de
+ * l'agent au lieu de toucher au socket, qui n'a qu'un lecteur. L'ancien
+ * code qui appelle acl_receive() dans un behaviour continue de fonctionner.
+ */
+struct AclRedirect {
+    std::function<std::string(const std::string&)>                    bind;
+    std::function<std::optional<ACLMessage>(const std::string&, int)>  receive;
+    std::function<void(const std::string&)>                            unlink;
+};
+
+/** Installe (ou retire, avec nullptr) la redirection pour ce processus. */
+void setAclRedirect(std::shared_ptr<AclRedirect> r);
+
+/** Redirection active dans ce processus (nullptr sinon ; jamais héritée d'un fork). */
+std::shared_ptr<AclRedirect> aclRedirect();
+
 // ── API publique ──────────────────────────────────────────────────────────────
 
 /**
@@ -260,7 +376,7 @@ private:
  *
  * Peut être appelé plusieurs fois avec le même nom : no-op après le 1er appel.
  */
-inline std::string acl_bind(const std::string& name)
+inline std::string acl_bind_direct(const std::string& name)
 {
     std::string ep;
     void* sock = PullCache::instance().get(name, &ep);
@@ -296,11 +412,21 @@ inline bool acl_send(const std::string& to, const ACLMessage& msg)
 
 /**
  * Reçoit un ACLMessage depuis la queue de <my_name>.
+ *
+ * Les lectures concurrentes d'un même nom sont sérialisées (un socket ZMQ
+ * n'est pas thread-safe) ; acl_unlink() attend la fin d'une lecture en cours
+ * avant de fermer le socket.
  */
-inline std::optional<ACLMessage> acl_receive(const std::string& my_name,
-                                              int timeout_ms = 5000)
+inline std::optional<ACLMessage> acl_receive_direct(const std::string& my_name,
+                                                     int timeout_ms = 5000)
 {
-    void* sock = PullCache::instance().get(my_name);
+    if (!PullCache::instance().get(my_name)) return std::nullopt;
+
+    auto rm = PullCache::instance().recvMutex(my_name);
+    std::lock_guard<std::mutex> rlock(*rm);
+
+    // Revalider sous le verrou : acl_unlink() a pu fermer le socket entre-temps.
+    void* sock = PullCache::instance().find(my_name);
     if (!sock) return std::nullopt;
 
     // Boucle pour ignorer les réveils spurieux de zmq_poll (ex: handshake ZMTP
@@ -357,7 +483,7 @@ inline std::optional<ACLMessage> acl_receive(const std::string& my_name,
  * et désenregistre le nom de routage dans l'AMS.
  * À appeler dans takeDown() de l'agent.
  */
-inline void acl_unlink(const std::string& name)
+inline void acl_unlink_direct(const std::string& name)
 {
     PullCache::instance().remove(name);
     // Supprimer l'entrée de routage dans l'AMS pour éviter les entrées fantômes
@@ -366,11 +492,52 @@ inline void acl_unlink(const std::string& name)
 }
 
 /**
- * Ferme tous les sockets PUSH en respectant le linger ZMQ.
+ * Livre les messages en attente puis libère ZMQ — à appeler juste avant la
+ * fin du processus (Agent::doDelete, migration).
+ *
+ * zmq_close() rend la main immédiatement : le linger (2 s sur les sockets
+ * PUSH) n'est respecté que par zmq_ctx_term(). Sans lui, un _exit() qui suit
+ * un envoi tue les threads d'E/S de ZMQ avant la transmission, et le dernier
+ * message (typiquement le REFUSE ou l'INFORM final d'un protocole) est perdu.
+ *
+ * Ferme donc tous les sockets (PUSH puis PULL), puis termine le contexte.
  */
 inline void acl_flush()
 {
+    ZmqReader::instance().stop();
     PushCache::instance().flush();
+    PullCache::instance().closeAll();
+    zmq_ctx_terminate();
+}
+
+/**
+ * Pré-bind le socket PULL de <name> et enregistre l'endpoint dans l'AMS
+ * (voir acl_bind_direct). Dans un processus d'agent, passe par la boîte aux
+ * lettres de l'agent.
+ */
+inline std::string acl_bind(const std::string& name)
+{
+    if (auto r = aclRedirect()) return r->bind(name);
+    return acl_bind_direct(name);
+}
+
+/**
+ * Reçoit un message de la file <my_name>. Dans un processus d'agent, lit la
+ * file par défaut de la boîte aux lettres de l'agent (messages réclamés par
+ * aucun behaviour) : le socket n'a jamais qu'un lecteur.
+ */
+inline std::optional<ACLMessage> acl_receive(const std::string& my_name,
+                                              int timeout_ms = 5000)
+{
+    if (auto r = aclRedirect()) return r->receive(my_name, timeout_ms);
+    return acl_receive_direct(my_name, timeout_ms);
+}
+
+/** Libère la file <name> (voir acl_unlink_direct). */
+inline void acl_unlink(const std::string& name)
+{
+    if (auto r = aclRedirect()) { r->unlink(name); return; }
+    acl_unlink_direct(name);
 }
 
 } // namespace messaging

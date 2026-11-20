@@ -93,9 +93,11 @@ public:
         return std::move(*value_);
     }
 
-    // interne
-    void setValue(R v)                 { value_ = std::move(v); ready_.store(true, std::memory_order_release); }
-    void setError(std::exception_ptr e){ error_ = e;            ready_.store(true, std::memory_order_release); }
+    // interne : le calcul dépose son résultat, l'exécuteur le publie à
+    // l'instant de livraison (t + Δ en simulation, fin du calcul en réel).
+    void setValue(R v)                 { value_ = std::move(v); }
+    void setError(std::exception_ptr e){ error_ = e; }
+    void publish()                     { ready_.store(true, std::memory_order_release); }
 
 private:
     std::optional<R>    value_;
@@ -112,8 +114,9 @@ public:
         if (!ready()) throw std::logic_error("AsyncResult::get : pas encore prêt");
         if (error_) std::rethrow_exception(error_);
     }
-    void setValue()                     { ready_.store(true, std::memory_order_release); }
-    void setError(std::exception_ptr e) { error_ = e; ready_.store(true, std::memory_order_release); }
+    void setValue()                     {}
+    void setError(std::exception_ptr e) { error_ = e; }
+    void publish()                      { ready_.store(true, std::memory_order_release); }
 private:
     std::exception_ptr  error_;
     std::atomic<bool>   ready_{false};
@@ -219,7 +222,7 @@ public:
 				res->setError(std::current_exception());
 			}
 		};
-		submitAsync(std::move(job), std::move(opt));
+		submitAsync(std::move(job), [res] { res->publish(); }, std::move(opt));
 		return res;
 	}
 
@@ -248,7 +251,9 @@ public:
 	bool isBlocked() const { return sched_.state == RunState::Blocked; }
 
 protected:
-	void submitAsync(std::function<void()> job, AsyncOptions opt);
+	/** <publish> rend le résultat visible ; appelé à l'instant de livraison. */
+	void submitAsync(std::function<void()> job, std::function<void()> publish,
+	                 AsyncOptions opt);
 
 private:
 	messaging::Inbox& inbox();

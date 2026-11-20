@@ -28,7 +28,11 @@ Phase 3 — Neuro-symbolique 🎯
 ------------------------------
 
 - [x] **Transport ZeroMQ** : PUSH/PULL sur ``ipc:///tmp/acl_<nom>`` (local) ou ``GAGENT_ENDPOINT_<NOM>=tcp://…`` (réseau), ``PullCache`` + ``PushCache`` (connexions persistantes)
-- [ ] **Thread-based agents** : option d'agents légers en threads plutôt que ``fork``
+- [x] **Behaviours coopératifs** (2.0) : un thread d'agent, ``block()`` / ``receive()``, boîte aux lettres sans perte, ``runAsync``, ``ThreadedBehaviour``
+- [x] **Simulation reproductible** (2.0) : ``SimExecutor``, ``SimTransport`` (délais, pertes, graine), trace identique octet pour octet
+- [x] **Propose** (FIPA SC00036H) avec annulation : ``ProposeInitiator`` / ``ProposeResponder``
+- [ ] **Plusieurs agents par processus** (option E2) : agents légers sans ``fork`` en mode réel
+- [ ] **Supervision** (E6) : relance par l'AMS d'un agent mort, temps d'indisponibilité mesuré
 - [ ] **Couche ontologie** : définitions formelles liées aux champs ACL
 - [ ] **HTN-Planner** : planificateur hiérarchique externe (dépôt séparé) + ``PlannerBehaviour`` générique
 - [ ] **Bridge PDDL** : interface vers fast-downward ou un solver externe

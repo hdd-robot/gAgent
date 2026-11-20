@@ -34,6 +34,7 @@ set(SRCS
     messaging/ACLMessage.cpp
     messaging/AclMQ.cpp
     messaging/Mailbox.cpp
+    messaging/SimTransport.cpp
     messaging/FipaAclDriver.cpp
     random/Laws.cpp
     time/Clock.cpp

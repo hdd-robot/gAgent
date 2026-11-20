@@ -55,6 +55,15 @@ Exemple complet
 Deux agents : ``LLMAgent`` répond aux questions via un LLM,
 ``TesterAgent`` lui envoie trois questions et affiche les réponses.
 
+.. note::
+
+   Cet exemple attend dans ``action()`` (``acl_receive`` avec délai, ou
+   ``sleep_for``). Il fonctionne en gAgent 2.0, mais il bloque le thread de
+   l'agent pendant l'attente, donc ses autres behaviours. Style recommandé :
+   ``receive()`` puis ``block()`` ; pour un calcul long, ``runAsync()`` ;
+   pour garder ce code tel quel, ``addThreadedBehaviour()``. Voir
+   :doc:`../pages/migration`.
+
 .. code-block:: cpp
 
    #include <gagent/core/AgentCore.hpp>

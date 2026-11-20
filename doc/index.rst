@@ -17,6 +17,7 @@ symboliques (HTN/PDDL) et d'agents neuraux (LLM).
 
    pages/overview
    pages/quickstart
+   pages/migration
    pages/architecture
    pages/agent_lifecycle
    pages/platform

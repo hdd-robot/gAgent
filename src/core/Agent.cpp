@@ -114,6 +114,11 @@ messaging::ITransport& Agent::transport() {
 	return *transport_view_;
 }
 
+bool Agent::hasTransport() const {
+	std::lock_guard<std::mutex> lk(mailboxes_mtx_);
+	return transport_ != nullptr;
+}
+
 void Agent::setTransport(std::shared_ptr<messaging::ITransport> t) {
 	std::lock_guard<std::mutex> lk(mailboxes_mtx_);
 	transport_ = std::move(t);

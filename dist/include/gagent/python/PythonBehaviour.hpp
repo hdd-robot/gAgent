@@ -72,6 +72,10 @@ public:
     void onStart() override;
     void action()  override;
     void onEnd()   override;
+
+    // Attend le script Python (jusqu'à 5 s par échange) : tourne dans son
+    // propre thread (ThreadedBehaviour), sans bloquer les autres behaviours.
+    bool wantsOwnThread() const override { return true; }
     bool done()    override { return done_; }
 
 private:

@@ -65,19 +65,22 @@ static ACLMessage make(const std::string& to, const std::string& conv, int seq)
     return m;
 }
 
+static int g_send_failures = 0;   // acl_send refusé (file d'envoi pleine)
+
 static void send_all(const std::string& name)
 {
+    auto send = [&](const ACLMessage& m) { if (!acl_send(name, m)) ++g_send_failures; };
     // Entrelacement : seq 0 de chaque conversation, puis seq 1, etc. ; un
     // parasite tous les M*K/S messages.
     int stray = 0, n = 0;
     for (int seq = 0; seq < M; ++seq) {
         for (int k = 0; k < K; ++k) {
-            acl_send(name, make(name, "c" + std::to_string(k), seq));
+            send(make(name, "c" + std::to_string(k), seq));
             if (++n % (M * K / S) == 0 && stray < S)
-                acl_send(name, make(name, "nobody-" + std::to_string(stray++), 0));
+                send(make(name, "nobody-" + std::to_string(stray++), 0));
         }
     }
-    while (stray < S) acl_send(name, make(name, "nobody-" + std::to_string(stray++), 0));
+    while (stray < S) send(make(name, "nobody-" + std::to_string(stray++), 0));
 }
 
 static int run_mailbox(const std::string& name)
@@ -122,6 +125,7 @@ static int run_mailbox(const std::string& name)
     };
     int total = 0, ooo = 0, foreign = 0;
     for (auto& c : cons) { total += c.received; ooo += c.out_of_order; foreign += c.foreign; }
+    check(g_send_failures == 0, "aucun envoi refusé par ZeroMQ (" + std::to_string(g_send_failures) + ")");
     check(total == K * M, "messages reçus : " + std::to_string(total) + "/" + std::to_string(K * M));
     check(foreign == 0, "aucun message d'une autre conversation reçu");
     check(ooo == 0, "chaque conversation reçue dans l'ordre d'envoi");

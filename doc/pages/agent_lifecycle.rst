@@ -131,55 +131,40 @@ Voici ce qui se passe exactement quand ``agent.init()`` est appelé :
 
    [CHILD]   _init()
                ├─ agentStatus = INITED
-               ├─ thread : listener_extern_signals_Thread()
-               │             └─ écoute SIG_AGENT_DELETE / ACTIVE / SUSPEND…
-               ├─ thread : control_Thread()
-               │             └─ traite les actions (runingThred on/off)
-               ├─ thread : control_message()
-               │             └─ POSIX MQ /{8-char-id}   (contrôle lifecycle)
-               │
+               ├─ thread gagent-signals : listener_extern_signals_Thread()
+               │             └─ reçoit SIG_AGENT_* et les transmet au
+               │                thread d'agent par post()
                ├─ AMSClient::registerAgent()      → agentStatus = ACTIVE
+               ├─ redirection de acl_bind / acl_receive / acl_unlink
+               │  vers les boîtes aux lettres de l'agent
                │
                ├─ setup()                         ← à implémenter : addBehaviour(...)
                │
-               ├─ thread par Behaviour
-               │     ├─ onStart()
-               │     ├─ loop : action() tant que done() == false
-               │     └─ onEnd()
+               ├─ RealExecutor::run()             ← ce thread = thread d'agent
+               │     boucle : commandes en attente (post), puis une action()
+               │     d'un behaviour prêt ; sinon attente d'un réveil
+               │     (message, échéance, restart, fin de runAsync)
+               │     chaque behaviour : onStart(), action()…, onEnd()
                │
-               ├─ join() tous les threads behaviour
-               │
+               ├─ stopMailboxes()                 # plus de livraison
                ├─ takeDown()                      ← à implémenter : nettoyage
                │
-               └─ doDelete()
+               └─ finalizeAndExit()
                      ├─ AMSClient::deregisterAgent()
                      ├─ DFClient::deregisterAgent()
                      ├─ mq_unlink(/{8-char-id})     # ferme la queue de contrôle
-                     ├─ acl_flush()                  # draine les PUSH ZeroMQ (linger)
+                     ├─ acl_flush()                  # livre les messages en attente
+                     │                               # (zmq_ctx_term, linger 2 s)
                      └─ _exit(0)
 
 Suspension et reprise des behaviours
 --------------------------------------
 
-La suspension agit sur un flag partagé ``runingThred`` protégé par un
-``std::mutex``. Chaque thread behaviour attend sur une
-``std::condition_variable`` :
-
-.. code-block:: cpp
-
-   // Dans exthread() — boucle interne de chaque Behaviour
-   while (beh->done() == false) {
-       std::unique_lock<std::mutex> lck(mtxInterThred);
-       while (!runingThred)
-           cvInterThred.wait(lck);   // bloqué si suspendu ou en attente
-       lck.unlock();
-       beh->action();
-   }
-
-Un ``doSuspend()`` met ``runingThred = false`` et notifie la condition :
-tous les behaviours se bloquent à la prochaine itération.
-Un ``doActivate()`` ou ``doWake()`` remet ``runingThred = true`` et
-les débloques simultanément.
+``doSuspend()`` / ``doWait()`` (ou le signal correspondant) déposent une
+commande que le thread d'agent applique entre deux ``action()`` : plus aucun
+behaviour n'est exécuté, mais les messages continuent d'arriver dans les
+boîtes aux lettres. ``doActivate()`` / ``doWake()`` reprennent
+l'exécution. Une action en cours n'est jamais interrompue.
 
 Signaux RT et concurrence
 --------------------------
@@ -192,10 +177,10 @@ pas les threads de behaviour en pleine exécution.
 .. warning::
 
    ``doDelete()`` appelé **localement** (depuis le processus de l'agent
-   lui-même) appelle ``_exit(0)`` directement, sans envoyer de signal.
-   Ceci évite une boucle infinie : s'envoyer ``SIGTERM`` déclencherait
-   le handler de signal qui enverrait ``SIGTERM`` à tout le groupe de
-   processus.
+   lui-même) n'envoie pas de signal : l'action en cours se termine, puis
+   l'agent appelle ``takeDown()`` et sort par ``_exit(0)``. Ceci évite une
+   boucle infinie : s'envoyer ``SIGTERM`` déclencherait le handler de signal
+   qui enverrait ``SIGTERM`` à tout le groupe de processus.
 
 Enregistrement FIPA
 -------------------

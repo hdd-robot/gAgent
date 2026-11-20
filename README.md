@@ -124,6 +124,7 @@ int main() {
 | Protocole | Classes | Flux |
 |-----------|---------|------|
 | Contract Net (SC00029H) | `ContractNetInitiator` / `ContractNetParticipant` | CFP → PROPOSE → ACCEPT/REJECT → INFORM |
+| Propose (SC00036H) + Cancel | `ProposeInitiator` / `ProposeResponder` | PROPOSE → ACCEPT/REJECT ; CANCEL → INFORM/FAILURE |
 | Subscribe-Notify (SC00035H) | `SubscribeInitiator` / `SubscribeParticipant` | SUBSCRIBE → AGREE → INFORM* |
 | Request (SC00026H) | `RequestInitiator` / `RequestParticipant` | REQUEST → [AGREE →] INFORM/REFUSE/FAILURE |
 
@@ -379,6 +380,35 @@ public:
 - **Temps** : `now()` et les échéances passent par l'horloge de l'exécuteur
   (réelle, ou virtuelle avec `SimExecutor` pour les tests et la simulation).
 
+### Simulation reproductible
+
+`SimExecutor` exécute tous les agents dans un processus, sur un thread, en
+**temps virtuel** ; `SimTransport` y simule délais, pertes et ordre des
+messages. Même graine et mêmes paramètres donnent une trace JSON Lines
+identique octet pour octet.
+
+```cpp
+SimExecutor::Options o;
+o.seed = 42;
+o.default_link.delay = laws::uniform(1ms, 20ms);
+o.default_link.loss  = 0.1;                       // 10 % de messages perdus
+SimExecutor sim(o);
+sim.add(alice);
+sim.add(bob);
+sim.runUntil(time::fromMicros(60'000'000));       // 60 s virtuelles
+```
+
+Les calculs longs se modélisent avec `runAsync` ; le résultat est livré à t + Δ :
+
+```cpp
+AsyncOptions opt;
+opt.sim_duration = laws::exponential(40ms);       // Δ tiré d'une loi
+auto plan = runAsync([p = probleme_] { return planificateur.resoudre(p); }, opt);
+block();                                          // réveil quand le plan est prêt
+``` Le protocole FIPA Propose (`ProposeInitiator`,
+`ProposeResponder`, avec annulation) complète Request, Contract Net et
+Subscribe-Notify.
+
 Un agent à 4 behaviours coopératifs utilise 3 threads (agent, lecteur ZeroMQ,
 signaux) contre 6 auparavant.
 
@@ -440,6 +470,10 @@ cd build && ctest --output-on-failure
 | `test_multiprotocol` | Request + Contract Net + Subscribe sous un même nom | ~0.01s |
 | `test_mailbox_stress` | 8 threads × 250 messages, ZeroMQ réel | ~0.1s |
 | `test_executor` | block / runAsync / Waker / Ticker / ThreadedBehaviour, threads par agent | ~1s |
+| `test_sim_transport` | Délais, pertes (10^5 messages), FIFO du SimTransport | ~1.2s |
+| `test_propose` | Protocole Propose, annulation, 10 % de perte | ~0.1s |
+| `test_sim_determinism` | Trace identique octet pour octet (même processus et autre processus) | ~0.1s |
+| `test_sim_protocols` | Jumeaux simulés de Request, Contract Net, Subscribe ; échéance d'1 h virtuelle | ~0.01s |
 
 ---
 

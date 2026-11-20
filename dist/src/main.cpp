@@ -1,13 +1,15 @@
 #include <gagent/core/Agent.hpp>
 #include <gagent/core/Behaviour.hpp>
 #include <gagent/core/AgentCore.hpp>
+#include <chrono>
 #include <iostream>
-#include <unistd.h>
 
 using namespace gagent;
 
-// Un behaviour est une tâche répétée par l'agent.
-// action() est appelé en boucle tant que done() retourne false.
+// Un behaviour est une tâche de l'agent : action() est rappelée tant que
+// done() retourne false. Les behaviours d'un agent s'exécutent à tour de
+// rôle sur un même thread : action() ne doit pas bloquer. Pour attendre,
+// block(durée) rend la main et l'agent rappelle action() à l'échéance.
 class HelloBehaviour : public Behaviour {
     int count_ = 0;
 public:
@@ -15,7 +17,7 @@ public:
 
     void action() override {
         std::cout << "[HelloAgent] Hello ! (" << ++count_ << "/5)" << std::endl;
-        sleep(1);
+        block(std::chrono::seconds(1));
     }
 
     bool done() override { return count_ >= 5; }

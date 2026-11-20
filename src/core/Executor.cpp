@@ -151,15 +151,22 @@ SimExecutor::SimExecutor(Options opt)
     : opt_(opt)
     , clock_(time::TimePoint(time::Duration(0)))
     , async_rng_(random::Rng::derive(opt.seed, "async"))
-{}
+{
+    transport_ = std::make_shared<messaging::SimTransport>(*this, opt.seed, opt.default_link);
+}
 
 SimExecutor::~SimExecutor()
 {
-    for (Agent* a : agents_) a->attachExecutor(nullptr);
+    // Ne pas toucher aux agents : ils peuvent avoir été détruits avant
+    // l'exécuteur (déclarés après lui). Un agent ne doit plus être exécuté
+    // une fois son exécuteur détruit.
 }
 
 void SimExecutor::add(Agent& a)
 {
+    if (a.getAgentId().getAgentName().empty())
+        a.setAgentName("agent-" + std::to_string(agents_.size()));
+    if (!a.hasTransport()) a.setTransport(transport_);
     a.attachExecutor(this);
     agents_.push_back(&a);
     retired_.push_back(false);
@@ -167,10 +174,16 @@ void SimExecutor::add(Agent& a)
     a.setup();
 }
 
+void SimExecutor::schedule(time::TimePoint at, std::function<void()> fn)
+{
+    if (at < clock_.now()) at = clock_.now();
+    events_.push(Event{at, seq_++, std::move(fn)});
+}
+
 std::optional<time::TimePoint> SimExecutor::nextEvent() const
 {
     std::optional<time::TimePoint> best;
-    if (!async_.empty()) best = async_.top().at;
+    if (!events_.empty()) best = events_.top().at;
     for (std::size_t i = 0; i < agents_.size(); ++i) {
         if (retired_[i]) continue;
         if (auto d = agents_[i]->nextDeadline())
@@ -181,11 +194,12 @@ std::optional<time::TimePoint> SimExecutor::nextEvent() const
 
 bool SimExecutor::stepAtCurrentInstant()
 {
-    // 1. Fins de runAsync échues, dans l'ordre (instant, séquence).
-    if (!async_.empty() && async_.top().at <= clock_.now()) {
-        auto p = async_.top();
-        async_.pop();
-        p.done();
+    // 1. Événements échus, un par pas, dans l'ordre (instant, séquence).
+    if (!events_.empty() && events_.top().at <= clock_.now()) {
+        Event e = events_.top();
+        events_.pop();
+        ++events_processed_;
+        e.fn();
         return true;
     }
 
@@ -210,20 +224,23 @@ bool SimExecutor::stepAtCurrentInstant()
     return false;
 }
 
+bool SimExecutor::countStep()
+{
+    if (clock_.now() != instant_) { instant_ = clock_.now(); steps_at_instant_ = 0; }
+    if (++steps_at_instant_ > opt_.max_steps_per_instant) {
+        livelock_ = true;
+        LOG_JSON("sim_livelock", {"steps", std::to_string(steps_at_instant_)});
+        return false;
+    }
+    return true;
+}
+
 bool SimExecutor::step()
 {
     time::ClockScope scope(clock_);
     if (stopped_ || livelock_) return false;
 
-    if (stepAtCurrentInstant()) {
-        if (clock_.now() != instant_) { instant_ = clock_.now(); steps_at_instant_ = 0; }
-        if (++steps_at_instant_ > opt_.max_steps_per_instant) {
-            livelock_ = true;
-            LOG_JSON("sim_livelock", {"steps", std::to_string(steps_at_instant_)});
-            return false;
-        }
-        return true;
-    }
+    if (stepAtCurrentInstant()) return countStep();
 
     auto nx = nextEvent();
     if (!nx || *nx > opt_.horizon) return false;
@@ -238,19 +255,12 @@ void SimExecutor::run()
 
 void SimExecutor::runUntil(time::TimePoint t)
 {
+    time::ClockScope scope(clock_);
     for (;;) {
         if (stopped_ || livelock_) return;
-        {
-            time::ClockScope scope(clock_);
-            if (stepAtCurrentInstant()) {
-                if (clock_.now() != instant_) { instant_ = clock_.now(); steps_at_instant_ = 0; }
-                if (++steps_at_instant_ > opt_.max_steps_per_instant) {
-                    livelock_ = true;
-                    LOG_JSON("sim_livelock", {"steps", std::to_string(steps_at_instant_)});
-                    return;
-                }
-                continue;
-            }
+        if (stepAtCurrentInstant()) {
+            if (!countStep()) return;
+            continue;
         }
         auto nx = nextEvent();
         if (!nx || *nx > t) {
@@ -271,11 +281,10 @@ void SimExecutor::submitAsync(Agent& a, std::function<void()> job,
     time::Duration d(0);
     if (opt.sim_duration) d = opt.sim_duration->sample(async_rng_);
     const std::string label = opt.label;
-    async_.push(Pending{clock_.now() + d, seq_++,
-        [done = std::move(done), who, label]() {
-            LOG_JSON("async_end", {"agent", who}, {"label", label});
-            done();
-        }});
+    schedule(clock_.now() + d, [done = std::move(done), who, label]() {
+        LOG_JSON("async_end", {"agent", who}, {"label", label});
+        done();
+    });
 }
 
 } // namespace gagent

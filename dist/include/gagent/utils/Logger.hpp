@@ -10,6 +10,12 @@
  *
  * JSON line format:
  *   {"ts":"2026-03-24T10:00:00.123Z","event":"acl_send","from":"alice","to":"bob",...}
+ *
+ * Time comes from gagent::time::currentClock(). Under a VirtualClock
+ * (simulation), "ts" is the virtual time from epoch 0 and an integer
+ * "vt_us" field (virtual microseconds) follows it:
+ *   {"ts":"1970-01-01T00:00:01.250Z","vt_us":1250000,"event":"acl_send",...}
+ * Field order is fixed: ts, [vt_us], event, then fields in call order.
  */
 
 #ifndef GAGENT_LOGGER_HPP_
@@ -24,8 +30,11 @@
 #include <iomanip>
 #include <cstdlib>
 #include <initializer_list>
+#include <atomic>
 #include <utility>
 #include <string>
+
+#include <gagent/time/Clock.hpp>
 
 namespace gagent {
 
@@ -72,7 +81,8 @@ public:
         std::lock_guard<std::mutex> lock(mutex_);
 
         std::ostringstream oss;
-        oss << getTimestamp() << " "
+        auto& clock = time::currentClock();
+        oss << (clock.isVirtual() ? clock.timestamp() : getTimestamp()) << " "
             << "[" << levelToString(level) << "] ";
 
         if (!source.empty()) {
@@ -98,7 +108,22 @@ public:
         if (json_file_.is_open()) {
             json_file_.close();
         }
+        json_enabled_ = json_sink_ != nullptr;
     }
+
+    /**
+     * Redirect JSON lines to <sink> instead of the GAGENT_LOG file
+     * (tests, one trace per simulation run). The caller keeps <sink> alive
+     * until setJsonSink(nullptr), which restores the GAGENT_LOG file if any.
+     */
+    void setJsonSink(std::ostream* sink) {
+        std::lock_guard<std::mutex> lock(mutex_);
+        json_sink_    = sink;
+        json_enabled_ = json_sink_ != nullptr || json_file_.is_open();
+    }
+
+    /** True if JSON lines are currently written somewhere. */
+    bool jsonEnabled() const { return json_enabled_; }
 
     // Convenience methods
     void debug(const std::string& msg, const std::string& src = "") {
@@ -145,18 +170,26 @@ public:
     {
         if (!json_enabled_) return;
 
-        std::lock_guard<std::mutex> lock(mutex_);
+        // Read the clock before taking the lock: it is the caller's
+        // (thread-local) clock, not shared state.
+        auto& clock = time::currentClock();
+        const std::string ts = clock.timestamp();
 
         std::ostringstream oss;
-        oss << "{\"ts\":\"" << getTimestampISO() << "\""
-            << ",\"event\":\"" << jsonEscape(event) << "\"";
+        oss << "{\"ts\":\"" << ts << "\"";
+        if (clock.isVirtual())
+            oss << ",\"vt_us\":" << time::toMicros(clock.now());
+        oss << ",\"event\":\"" << jsonEscape(event) << "\"";
         for (auto& [k, v] : fields) {
             oss << ",\"" << k << "\":\"" << jsonEscape(v) << "\"";
         }
         oss << "}\n";
 
-        json_file_ << oss.str();
-        json_file_.flush();
+        std::lock_guard<std::mutex> lock(mutex_);
+        std::ostream& out = json_sink_ ? *json_sink_
+                                       : static_cast<std::ostream&>(json_file_);
+        out << oss.str();
+        out.flush();
     }
 
     Logger(const Logger&) = delete;
@@ -199,19 +232,6 @@ private:
         return oss.str();
     }
 
-    /** ISO 8601 UTC timestamp with millisecond precision. */
-    std::string getTimestampISO() const {
-        auto now = std::chrono::system_clock::now();
-        auto time_t = std::chrono::system_clock::to_time_t(now);
-        auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(
-            now.time_since_epoch()) % 1000;
-
-        std::ostringstream oss;
-        oss << std::put_time(std::gmtime(&time_t), "%Y-%m-%dT%H:%M:%S")
-            << "." << std::setfill('0') << std::setw(3) << ms.count() << "Z";
-        return oss.str();
-    }
-
     /** Escape a string for JSON (backslash, double-quote, control chars). */
     static std::string jsonEscape(const std::string& s) {
         std::string out;
@@ -241,8 +261,9 @@ private:
     LogLevel      min_level_;
     std::ofstream log_file_;
 
-    bool          json_enabled_ = false;
+    std::atomic<bool> json_enabled_{false};
     std::ofstream json_file_;
+    std::ostream* json_sink_ = nullptr;   // overrides json_file_ when set
 };
 
 // Macro helpers for convenient logging

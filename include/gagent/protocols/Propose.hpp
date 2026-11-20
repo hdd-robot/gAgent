@@ -1,0 +1,367 @@
+/*
+ * Propose.hpp — Protocole FIPA Propose (FIPA SC00036H), avec annulation
+ *
+ * Deux behaviours coopératifs :
+ *
+ *   ProposeInitiator  — envoie une PROPOSE, attend ACCEPT-PROPOSAL ou
+ *                       REJECT-PROPOSAL avant une échéance ; peut annuler
+ *                       (CANCEL, méta-protocole FIPA Cancel)
+ *   ProposeResponder  — reçoit les PROPOSE, décide tout de suite ou plus
+ *                       tard (respond()), traite les CANCEL
+ *
+ * ── Flux FIPA ──────────────────────────────────────────────────────────────
+ *
+ *  Initiateur                Répondant
+ *      │── PROPOSE ─────────────►│
+ *      │◄── ACCEPT-PROPOSAL ─────│   (ou REJECT-PROPOSAL, NOT-UNDERSTOOD)
+ *
+ *  Annulation (avant la réponse, ou en croisant celle-ci) :
+ *      │── CANCEL ──────────────►│
+ *      │◄── INFORM ──────────────│   annulation confirmée
+ *      │◄── FAILURE ─────────────│   annulation refusée (ex. déjà exécutée)
+ *
+ * ── Usage ──────────────────────────────────────────────────────────────────
+ *
+ *  class Offre : public ProposeInitiator {
+ *  public:
+ *      Offre(Agent* ag) : ProposeInitiator(ag, "alice", "bob",
+ *                                          "transfert(obligation-42)", "", 2000) {}
+ *      void handleAccept(const ACLMessage&) override { ... }
+ *      void handleReject(const ACLMessage&) override { ... }
+ *      void handleTimeout() override { ... }   // offre perdue ou ignorée
+ *  };
+ *
+ *  class Repondant : public ProposeResponder {
+ *  public:
+ *      Repondant(Agent* ag) : ProposeResponder(ag, "bob") {}
+ *      Decision evaluateProposal(const ACLMessage& p) override {
+ *          return accepte(p) ? Decision::Accept : Decision::Reject;
+ *      }
+ *  };
+ *
+ *  Décision différée : evaluateProposal() retourne Decision::Defer, puis un
+ *  behaviour appelle respond(conversation_id, accepter) — par exemple après
+ *  une délibération confiée à runAsync() (durée simulée Δ en simulation).
+ *
+ * Les délais sont des échéances en temps de l'exécuteur (réel ou virtuel).
+ * Une réponse arrivée après l'échéance n'est plus réclamée : elle reste en
+ * file par défaut et apparaît dans la trace (acl_unclaimed).
+ */
+
+#ifndef GAGENT_PROTOCOLS_PROPOSE_HPP_
+#define GAGENT_PROTOCOLS_PROPOSE_HPP_
+
+#include <gagent/core/Behaviour.hpp>
+#include <gagent/messaging/ACLMessage.hpp>
+#include <gagent/messaging/AgentIdentifier.hpp>
+#include <gagent/messaging/Mailbox.hpp>
+#include <gagent/protocols/ConversationId.hpp>
+
+#include <chrono>
+#include <map>
+#include <string>
+
+namespace gagent {
+namespace protocols {
+
+inline const char* const FIPA_PROPOSE = "fipa-propose";
+
+// ─────────────────────────────────────────────────────────────────────────────
+// ProposeInitiator
+// ─────────────────────────────────────────────────────────────────────────────
+
+class ProposeInitiator : public Behaviour {
+public:
+    /** Issue de la négociation, lisible après done(). */
+    enum class Outcome {
+        Pending,        ///< en cours
+        Accepted,       ///< ACCEPT-PROPOSAL reçu
+        Rejected,       ///< REJECT-PROPOSAL reçu
+        NotUnderstood,  ///< NOT-UNDERSTOOD reçu
+        TimedOut,       ///< aucune réponse avant l'échéance
+        Cancelled,      ///< CANCEL confirmé (INFORM)
+        CancelRefused,  ///< CANCEL refusé (FAILURE)
+    };
+
+    /**
+     * @param ag          agent propriétaire
+     * @param my_name     file de l'initiateur
+     * @param target      répondant
+     * @param content     contenu de la PROPOSE
+     * @param ontology    ontologie (optionnel)
+     * @param timeout_ms  échéance de la réponse, comptée depuis l'envoi
+     *                    (et de la confirmation d'un CANCEL)
+     */
+    ProposeInitiator(Agent* ag,
+                     const std::string& my_name,
+                     const std::string& target,
+                     const std::string& content,
+                     const std::string& ontology   = "",
+                     int                timeout_ms = 10000)
+        : Behaviour(ag)
+        , my_name_(my_name), target_(target), content_(content)
+        , ontology_(ontology), timeout_ms_(timeout_ms)
+    {
+        conv_id_ = makeConversationId(this_agent, "prp", my_name_);
+        listen(my_name_);
+    }
+
+    // ── Callbacks ───────────────────────────────────────────────────────────
+    virtual void handleAccept(const ACLMessage&) {}
+    virtual void handleReject(const ACLMessage&) {}
+    virtual void handleNotUnderstood(const ACLMessage&) {}
+    virtual void handleTimeout() {}
+    virtual void handleCancelConfirmed(const ACLMessage&) {}
+    virtual void handleCancelRefused(const ACLMessage&) {}
+
+    /**
+     * Demande l'annulation de l'offre. Sans effet si la négociation est
+     * terminée. Appelable depuis un autre behaviour du même agent.
+     * @return vrai si un CANCEL sera envoyé
+     */
+    bool cancel() {
+        if (done_ || state_ == State::WAIT_CANCEL) return false;
+        cancel_requested_ = true;
+        restart();
+        return true;
+    }
+
+    Outcome outcome() const { return outcome_; }
+    const std::string& conversationId() const { return conv_id_; }
+
+    void onStart() override { ensureClaimed(); }
+
+    void action() override {
+        ensureClaimed();
+        for (;;) {
+            switch (state_) {
+
+            case State::SEND: {
+                ACLMessage p(ACLMessage::Performative::PROPOSE);
+                p.setSender(AgentIdentifier{my_name_});
+                p.addReceiver(AgentIdentifier{target_});
+                p.setContent(content_);
+                p.setConversationId(conv_id_);
+                p.setReplyWith("prp-" + conv_id_);
+                p.setProtocol(FIPA_PROPOSE);
+                if (!ontology_.empty()) p.setOntology(ontology_);
+                this_agent->transport().send(target_, p);
+                deadline_ = now() + std::chrono::milliseconds(timeout_ms_);
+                state_ = State::WAIT_REPLY;
+                continue;
+            }
+
+            case State::WAIT_REPLY: {
+                while (auto m = receive()) {
+                    switch (m->getPerformative()) {
+                    case ACLMessage::Performative::ACCEPT_PROPOSAL:
+                        outcome_ = Outcome::Accepted;  handleAccept(*m);        finish(); return;
+                    case ACLMessage::Performative::REJECT_PROPOSAL:
+                        outcome_ = Outcome::Rejected;  handleReject(*m);        finish(); return;
+                    case ACLMessage::Performative::NOT_UNDERSTOOD:
+                        outcome_ = Outcome::NotUnderstood; handleNotUnderstood(*m); finish(); return;
+                    default: break;
+                    }
+                }
+                if (cancel_requested_) {
+                    ACLMessage c(ACLMessage::Performative::CANCEL);
+                    c.setSender(AgentIdentifier{my_name_});
+                    c.addReceiver(AgentIdentifier{target_});
+                    c.setConversationId(conv_id_);
+                    c.setProtocol(FIPA_PROPOSE);
+                    this_agent->transport().send(target_, c);
+                    deadline_ = now() + std::chrono::milliseconds(timeout_ms_);
+                    state_ = State::WAIT_CANCEL;
+                    continue;
+                }
+                if (now() >= deadline_) {
+                    outcome_ = Outcome::TimedOut;
+                    handleTimeout();
+                    finish();
+                    return;
+                }
+                blockUntil(deadline_);
+                return;
+            }
+
+            case State::WAIT_CANCEL: {
+                while (auto m = receive()) {
+                    switch (m->getPerformative()) {
+                    case ACLMessage::Performative::INFORM:
+                        outcome_ = Outcome::Cancelled;     handleCancelConfirmed(*m); finish(); return;
+                    case ACLMessage::Performative::FAILURE:
+                        outcome_ = Outcome::CancelRefused; handleCancelRefused(*m);   finish(); return;
+                    // Réponse qui a croisé le CANCEL : signalée, on attend
+                    // toujours la réponse à l'annulation.
+                    case ACLMessage::Performative::ACCEPT_PROPOSAL: handleAccept(*m); break;
+                    case ACLMessage::Performative::REJECT_PROPOSAL: handleReject(*m); break;
+                    default: break;
+                    }
+                }
+                if (now() >= deadline_) {
+                    outcome_ = Outcome::TimedOut;
+                    handleTimeout();
+                    finish();
+                    return;
+                }
+                blockUntil(deadline_);
+                return;
+            }
+
+            case State::DONE:
+                return;
+            }
+        }
+    }
+
+    bool done() override { return done_; }
+
+private:
+    void ensureClaimed() {
+        if (claimed_) return;
+        claimed_ = true;
+        claim(messaging::MessageTemplate::conversation(conv_id_));
+    }
+    void finish() {
+        done_  = true;
+        state_ = State::DONE;
+        releaseInbox();
+    }
+
+    enum class State { SEND, WAIT_REPLY, WAIT_CANCEL, DONE };
+
+    std::string my_name_, target_, content_, ontology_, conv_id_;
+    int         timeout_ms_;
+    State       state_ = State::SEND;
+    Outcome     outcome_ = Outcome::Pending;
+    bool        done_ = false;
+    bool        claimed_ = false;
+    bool        cancel_requested_ = false;
+    time::TimePoint deadline_{};
+};
+
+// ─────────────────────────────────────────────────────────────────────────────
+// ProposeResponder
+// ─────────────────────────────────────────────────────────────────────────────
+
+class ProposeResponder : public Behaviour {
+public:
+    enum class Decision { Accept, Reject, Defer };
+
+    /** Ce que le répondant sait d'une offre quand un CANCEL arrive. */
+    enum class Status { Unknown, Pending, Accepted, Rejected };
+
+    /**
+     * @param ag       agent propriétaire
+     * @param my_name  file du répondant
+     * @param tick_ms  attente maximale sans message (0 : attendre un message)
+     */
+    ProposeResponder(Agent* ag, const std::string& my_name, int tick_ms = 0)
+        : Behaviour(ag), my_name_(my_name), tick_ms_(tick_ms)
+    {
+        listen(my_name_);
+    }
+
+    // ── À surcharger ────────────────────────────────────────────────────────
+
+    /** Décider d'une offre ; Defer : décision ultérieure par respond(). */
+    virtual Decision evaluateProposal(const ACLMessage& proposal) = 0;
+
+    /** Contenu de la réponse (ACCEPT ou REJECT) ; vide par défaut. */
+    virtual std::string replyContent(const ACLMessage& /*proposal*/, bool /*accept*/) { return ""; }
+
+    /**
+     * Un CANCEL arrive pour une offre dans l'état <s>.
+     * @return vrai pour confirmer (INFORM), faux pour refuser (FAILURE).
+     * Par défaut : refusé si l'offre a déjà été acceptée.
+     */
+    virtual bool handleCancel(const ACLMessage& /*cancel*/, Status s) {
+        return s != Status::Accepted;
+    }
+
+    // ── Décision différée ───────────────────────────────────────────────────
+
+    /**
+     * Répond à une offre différée. À appeler depuis un behaviour du même
+     * agent (même thread).
+     * @return faux si l'offre n'est plus en attente (annulée, déjà répondue)
+     */
+    bool respond(const std::string& conversation_id, bool accept,
+                 const std::string& content = "")
+    {
+        auto it = pending_.find(conversation_id);
+        if (it == pending_.end()) return false;
+        ACLMessage proposal = it->second;
+        pending_.erase(it);
+        reply(proposal, accept, content);
+        return true;
+    }
+
+    /** Offres en attente de décision. */
+    std::size_t pendingCount() const { return pending_.size(); }
+
+    // ── Behaviour ───────────────────────────────────────────────────────────
+
+    void onStart() override { ensureClaimed(); }
+
+    void action() override {
+        ensureClaimed();
+        auto m = receive();
+        if (!m) {
+            if (tick_ms_ > 0) block(std::chrono::milliseconds(tick_ms_));
+            else              block();
+            return;
+        }
+
+        const std::string conv = m->getConversationId();
+        if (m->getPerformative() == ACLMessage::Performative::PROPOSE) {
+            switch (evaluateProposal(*m)) {
+            case Decision::Accept: reply(*m, true,  replyContent(*m, true));  break;
+            case Decision::Reject: reply(*m, false, replyContent(*m, false)); break;
+            case Decision::Defer:  pending_[conv] = *m; status_[conv] = Status::Pending; break;
+            }
+        } else if (m->getPerformative() == ACLMessage::Performative::CANCEL) {
+            auto st = status_.count(conv) ? status_[conv] : Status::Unknown;
+            const bool ok = handleCancel(*m, st);
+            ACLMessage r = m->createReply(ok ? ACLMessage::Performative::INFORM
+                                             : ACLMessage::Performative::FAILURE);
+            r.setSender(AgentIdentifier{my_name_});
+            r.setProtocol(FIPA_PROPOSE);
+            this_agent->transport().send(m->getSender().name, r);
+            if (ok) pending_.erase(conv);
+        }
+    }
+
+    bool done() override { return false; }
+
+private:
+    void reply(const ACLMessage& proposal, bool accept, const std::string& content) {
+        ACLMessage r = proposal.createReply(accept ? ACLMessage::Performative::ACCEPT_PROPOSAL
+                                                   : ACLMessage::Performative::REJECT_PROPOSAL);
+        r.setSender(AgentIdentifier{my_name_});
+        r.setProtocol(FIPA_PROPOSE);
+        if (!content.empty()) r.setContent(content);
+        this_agent->transport().send(proposal.getSender().name, r);
+        status_[proposal.getConversationId()] = accept ? Status::Accepted : Status::Rejected;
+    }
+
+    void ensureClaimed() {
+        if (claimed_) return;
+        claimed_ = true;
+        claim(messaging::MessageTemplate::forProtocol(
+            FIPA_PROPOSE, {ACLMessage::Performative::PROPOSE, ACLMessage::Performative::CANCEL}));
+        // Compatibilité : PROPOSE envoyée sans champ :protocol.
+        claim(messaging::MessageTemplate::forPerformatives({ACLMessage::Performative::PROPOSE}));
+    }
+
+    std::string my_name_;
+    int         tick_ms_;
+    bool        claimed_ = false;
+    std::map<std::string, ACLMessage> pending_;   // offres différées
+    std::map<std::string, Status>     status_;    // état connu de chaque offre
+};
+
+} // namespace protocols
+} // namespace gagent
+
+#endif /* GAGENT_PROTOCOLS_PROPOSE_HPP_ */

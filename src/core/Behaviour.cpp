@@ -188,9 +188,15 @@ void Behaviour::releaseInbox() {
 
 // ── runAsync ─────────────────────────────────────────────────────────────────
 
-void Behaviour::submitAsync(std::function<void()> job, AsyncOptions opt) {
+void Behaviour::submitAsync(std::function<void()> job, std::function<void()> publish,
+                            AsyncOptions opt) {
 	Behaviour* self = this;
-	std::function<void()> done = [self] { self->notifyWake(); };
+	// Le résultat n'est visible qu'à la livraison : en simulation, à
+	// t + Δ, même si le behaviour se réveille plus tôt pour autre chose.
+	std::function<void()> done = [self, publish = std::move(publish)] {
+		publish();
+		self->notifyWake();
+	};
 	Executor* ex = this_agent ? this_agent->executor() : nullptr;
 	if (!ex) {   // hors exécuteur (tests manuels) : sur place
 		job();

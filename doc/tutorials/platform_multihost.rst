@@ -89,6 +89,15 @@ Le code est **identique** sur toutes les machines. Chaque agent lit
 ``/tmp/gagent.cfg`` via ``PlatformConfig`` pour savoir comment joindre
 l'AMS.
 
+.. note::
+
+   Cet exemple attend dans ``action()`` (``acl_receive`` avec délai, ou
+   ``sleep_for``). Il fonctionne en gAgent 2.0, mais il bloque le thread de
+   l'agent pendant l'attente, donc ses autres behaviours. Style recommandé :
+   ``receive()`` puis ``block()`` ; pour un calcul long, ``runAsync()`` ;
+   pour garder ce code tel quel, ``addThreadedBehaviour()``. Voir
+   :doc:`../pages/migration`.
+
 .. code-block:: cpp
 
    #include <gagent/core/AgentCore.hpp>

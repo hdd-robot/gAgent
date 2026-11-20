@@ -88,7 +88,8 @@ agent_stop
 agent_lifecycle
 ~~~~~~~~~~~~~~~
 
-Émis à chaque transition d'état dans ``control_Thread()``.
+Émis à chaque transition d'état, sur le thread d'agent (commande déposée
+par ``doSuspend()``, ``doWake()``… ou par le signal correspondant).
 
 .. code-block:: json
 
@@ -126,7 +127,15 @@ acl_send
 acl_recv
 ~~~~~~~~
 
-Émis dans ``AclMQ::acl_receive()`` après chaque réception réussie.
+Émis à chaque réception : par le lecteur ZeroMQ du processus
+(``ZmqReader``, ou ``acl_receive()`` hors agent), ou par ``SimTransport`` à
+l'instant virtuel de livraison. En simulation, chaque ligne porte aussi
+``vt_us`` (temps virtuel en µs).
+
+Événements ajoutés en 2.0 : ``acl_drop`` (perte simulée ou destinataire
+inconnu), ``acl_unclaimed`` (message réclamé par aucun behaviour),
+``async_start`` / ``async_end`` (``runAsync``), ``tick_overrun``,
+``sim_livelock``.
 
 .. code-block:: json
 

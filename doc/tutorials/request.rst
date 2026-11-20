@@ -181,6 +181,15 @@ Il suffit de surcharger **deux méthodes** dans ``RequestParticipant`` :
 - ``prepareAgree()`` — retourner ``true`` pour déclencher l'envoi automatique du ``AGREE``
 - ``handleRequest()`` — votre traitement (peut bloquer, le ``AGREE`` est déjà parti)
 
+.. note::
+
+   Cet exemple attend dans ``action()`` (``acl_receive`` avec délai, ou
+   ``sleep_for``). Il fonctionne en gAgent 2.0, mais il bloque le thread de
+   l'agent pendant l'attente, donc ses autres behaviours. Style recommandé :
+   ``receive()`` puis ``block()`` ; pour un calcul long, ``runAsync()`` ;
+   pour garder ce code tel quel, ``addThreadedBehaviour()``. Voir
+   :doc:`../pages/migration`.
+
 .. code-block:: cpp
 
    class ServiceLent : public RequestParticipant {

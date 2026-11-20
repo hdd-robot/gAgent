@@ -258,9 +258,11 @@ quel autre behaviour, mais délèguent leur exécution à des enfants.
 
 .. note::
 
-   Les sous-behaviours d'un composite s'exécutent dans le **même thread**
-   que le composite lui-même. Pour une vraie exécution en parallèle sur des
-   threads séparés, utilisez ``addBehaviour()`` directement dans ``setup()``.
+   Comme tous les behaviours de l'agent, les sous-behaviours d'un composite
+   s'exécutent sur le thread d'agent, à tour de rôle. Un composite est
+   bloqué quand ses enfants actifs le sont, et réveillé par le réveil de
+   l'un d'eux. Pour un calcul long, utilisez ``runAsync()`` ; pour du code
+   bloquant, ``addThreadedBehaviour()``.
 
 ``SequentialBehaviour`` — enchaîner des étapes dans l'ordre
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~

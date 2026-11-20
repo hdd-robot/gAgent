@@ -200,7 +200,9 @@ void ZmqReader::loop()
         if (rc > 0) {
             for (std::size_t i = 0; i < items.size(); ++i) {
                 if (!(items[i].revents & ZMQ_POLLIN)) continue;
-                for (;;) {
+                // Lot borné : sous un afflux, livrer régulièrement plutôt
+                // que de vider tout l'arriéré avant la première livraison.
+                for (int batch = 0; batch < 64; ++batch) {
                     zmq_msg_t zmsg;
                     zmq_msg_init(&zmsg);
                     int n = zmq_msg_recv(&zmsg, items[i].socket, ZMQ_DONTWAIT);

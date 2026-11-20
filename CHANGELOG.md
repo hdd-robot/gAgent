@@ -5,7 +5,50 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [2.0.0] - 2026-11-20
+
+Refonte du modèle d'exécution (behaviours coopératifs, un thread par agent
+dans un processus par agent), simulation reproductible, protocole Propose.
+Guide de migration : `doc/pages/migration.rst`.
+
+### Added — simulation (étape E3)
+
+- **`SimTransport`** (`include/gagent/messaging/SimTransport.hpp`) : délai
+  tiré d'une loi (`laws::constant`, `uniform`, `exponential`, `lognormal`,
+  `empirical`), perte indépendante par message, FIFO par lien, modèles par
+  lien (`setLink`), statistiques. Chaque lien a son flux aléatoire
+  (`Rng::derive(graine, "from->to")`) et tire toujours la perte puis le
+  délai. Traces `acl_send`, `acl_recv`, `acl_drop` (`sim_loss`,
+  `no_such_agent`).
+- **`SimExecutor` complet** : une file d'événements (instant, séquence) —
+  livraisons, fins de `runAsync`, actions planifiées ; `run()`,
+  `runUntil(t)`, `step()` ; `simTransport()` ; détection de boucle à
+  instant constant (`sim_livelock`). Les agents ajoutés sans transport
+  reçoivent le `SimTransport` ; les agents sans nom sont nommés
+  `agent-<i>`.
+- **Garantie de reproductibilité** : même graine et mêmes paramètres →
+  trace JSON Lines identique octet pour octet, dans un même processus ou
+  dans deux (`test_sim_determinism`), sur un même binaire et une même
+  plateforme.
+- **Protocole FIPA Propose** (`include/gagent/protocols/Propose.hpp`) :
+  `ProposeInitiator` / `ProposeResponder`, annulation (CANCEL → INFORM ou
+  FAILURE, réponses croisées signalées), décision différée (`Defer` puis
+  `respond()`).
+- Tests : `test_sim_transport`, `test_propose`, `test_sim_determinism`,
+  `test_sim_protocols` (jumeaux simulés de `test_request`,
+  `test_contract_net`, `test_subscribe_notify`).
+
+### Fixed — étape E3
+
+- **`runAsync` en simulation** : le résultat était lisible dès l'appel ;
+  il n'est désormais publié qu'à t + Δ (en temps réel : à la fin du
+  calcul).
+- **Lecteur ZeroMQ** : livraison par lots de 64 messages au plus, au lieu
+  de vider tout l'arriéré avant la première livraison.
+- **Conversation-id** : compteur propre à chaque agent (deux simulations
+  successives dans un processus produisaient des identifiants différents).
+- **`SimExecutor`** : son destructeur ne touche plus aux agents, qui
+  peuvent avoir été détruits avant lui.
 
 ### Changed — modèle d'exécution (étape E1)
 
