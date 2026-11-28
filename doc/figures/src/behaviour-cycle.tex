@@ -1,0 +1,13 @@
+\input{common}
+\begin{document}
+\begin{tikzpicture}[node distance=7mm and 12mm]
+  \node[box=plat] (s) {\texttt{onStart()}\\\footnotesize\tr{une fois}{once}};
+  \node[diamond, draw=llm, fill=llm!10, aspect=2.2, inner sep=1.5pt, line width=0.7pt, align=center, below=of s] (d) {\tr{terminé ?}{finished?}\\\texttt{done()}};
+  \node[box, right=of d] (a) {\texttt{action()}};
+  \node[box=plat, below=of d] (e) {\texttt{onEnd()}\\\footnotesize\tr{une fois}{once}};
+  \draw[arr] (s) -- (d);
+  \draw[arr] (d) -- node[lbl, above]{\tr{non}{no}} (a);
+  \draw[arr] (a.north) |- ($(s.east)+(0.6,-0.9)$) -| ($(d.north)+(0.35,0)$);
+  \draw[arr] (d) -- node[lbl, right]{\tr{oui}{yes}} (e);
+\end{tikzpicture}
+\end{document}

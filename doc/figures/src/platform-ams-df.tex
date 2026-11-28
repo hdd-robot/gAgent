@@ -1,0 +1,13 @@
+\input{common}
+\begin{document}
+\begin{tikzpicture}
+  \node[box=plat, minimum width=34mm] (ams) at (0,0) {\textbf{AMS}\\\footnotesize\tr{qui est vivant ?}{who is alive?}};
+  \node[box=plat, minimum width=34mm] (df) at (6,0) {\textbf{DF}\\\footnotesize\tr{qui fait quoi ?}{who does what?}};
+  \node[frame, fit=(ams)(df)] (p) {};
+  \node[title, anchor=south west, font=\small\ttfamily\bfseries] at (p.north west) {agentplatform};
+  \node[box] (a) at (0,-2.8) {Agent A};
+  \node[box] (b) at (6,-2.8) {Agent B};
+  \draw[arr] (a) -- node[lbl, align=center, font=\footnotesize]{\tr{enregistrement automatique}{automatic registration}\\\tr{(géré par AgentCore)}{(handled by AgentCore)}} (a |- p.south);
+  \draw[arr] (b) -- node[lbl, align=center, font=\footnotesize]{\texttt{registerService()}\\\tr{(dans \texttt{setup()})}{(in \texttt{setup()})}} (b |- p.south);
+\end{tikzpicture}
+\end{document}

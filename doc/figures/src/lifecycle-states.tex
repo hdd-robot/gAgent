@@ -1,0 +1,28 @@
+\input{common}
+\begin{document}
+\begin{tikzpicture}[st/.style={box=#1, minimum width=27mm, font=\small\bfseries},
+                    t/.style={lbl, font=\footnotesize\ttfamily}]
+  \node[st=plat] (U) at (0,0)      {UNKNOWN (0)};
+  \node[st=agent] (C) at (0,-1.3)  {CREATED (1)};
+  \node[st=agent] (I) at (0,-2.6)  {INITED (2)};
+  \node[st=ok, line width=1.3pt] (A) at (0,-5.2) {ACTIVE (3)};
+  \node[st=llm] (S) at (-5.5,-5.2) {SUSPENDED (4)};
+  \node[st=llm] (W) at (5.5,-5.2)  {WAITING (6)};
+  \node[st=env] (T) at (-5.5,-4.0) {TRANSIT (5)};
+  \node[st=ok]  (K) at (5.5,-2.6)  {WAKING (8)};
+  \draw[arr] (U) -- node[t, right=2pt]{\tr{constructeur}{constructor}} (C);
+  \draw[arr] (C) -- node[t, right=2pt]{init() / fork()} (I);
+  \draw[arr] (I) -- node[t, right=2pt, pos=0.15]{AMS::register()} (A);
+  \draw[arr] ([yshift=1.5mm]A.west) -- node[t, above]{doSuspend()} ([yshift=1.5mm]S.east);
+  \draw[arr] ([yshift=-1.5mm]S.east) -- node[t, below]{doActivate()} ([yshift=-1.5mm]A.west);
+  \draw[arr] (A) -- node[t, above]{doWait()} (W);
+  \draw[arr] (S.south) -- ++(0,-0.75) -| node[t, pos=0.25, above]{doWait()} (W.south);
+  \draw[arr] ([xshift=6mm]W.north) -- node[t, right=2pt]{doWake()} ([xshift=6mm]K.south);
+  \draw[arr] ([xshift=-6mm]K.south) -- ++(0,-1.0) -| node[t, pos=0.25, above]{\tr{(automatique)}{(automatic)}} ([xshift=6mm]A.north);
+  \draw[arr] ([xshift=-6mm]A.north) |- node[t, pos=0.75, above]{doMove()} ([yshift=1.5mm]T.east);
+  \draw[arr] ([yshift=-1.5mm]T.east) -| node[t, pos=0.3, below]{\tr{(arrivée)}{(arrival)}} ([xshift=-12mm]A.north);
+  \node[frame=plat, fit=(A)(S)(W)(T), inner sep=9pt, yshift=-3mm, minimum height=38mm] (F) {};
+  \node[st=ko, line width=1.3pt, below=16mm of A] (D) {DELETED (7)};
+  \draw[arr] (F.south -| D) -- node[t, right=4pt, pos=0.55, align=left]{doDelete() \tr{depuis ces états}{from these states}\\\tr{ou fin des behaviours (ACTIVE)}{or end of behaviours (ACTIVE)}} (D);
+\end{tikzpicture}
+\end{document}

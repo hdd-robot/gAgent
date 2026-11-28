@@ -10,7 +10,7 @@
 designed for **neuro-symbolic planning**: combining symbolic agents
 (PDDL, HTN) with generative agents (LLMs through `PythonBehaviour`).
 
-The detailed documentation and tutorials (`doc/`) are written in French.
+The detailed documentation and tutorials are available in English (`doc/en/`) and in French (`doc/`).
 
 ---
 
@@ -66,7 +66,13 @@ communication uses **ZeroMQ PUSH/PULL** (local IPC or TCP across a cluster).
 ## Dependencies
 
 ```bash
-sudo apt install build-essential cmake libboost-all-dev libconfig++-dev libzmq3-dev nlohmann-json3-dev
+sudo apt install build-essential cmake pkg-config flex bison libboost-all-dev libconfig++-dev libzmq3-dev nlohmann-json3-dev python3 python3-venv
+```
+
+Python side of LLM agents (optional):
+
+```bash
+pip install ./python               # or "./python[anthropic]", "./python[openai]"
 ```
 
 ## Build
@@ -82,7 +88,7 @@ Option `-DGAGENT_WITH_SPLANNER=ON` also builds `gagent_splanner`, the PDDL
 plan validator for LLM agents, using the S-Planner planner, which must be
 installed first (`cmake --install` in S-Planner, then
 `find_package(S-Planner)`). Step-by-step installation and examples:
-`doc/pages/planning.rst`; tutorial: `doc/tutorials/llm_planification.rst`.
+`doc/en/pages/planning.rst`; tutorial: `doc/en/tutorials/llm_planification.rst`.
 
 Start the platform (AMS + DF, optional in local mode):
 
@@ -490,7 +496,7 @@ authentication) beyond `localhost`; do not send sensitive data in the
 `:content` field, which travels in clear text.
 
 These limits are deliberate - gAgent is a research platform. Full details
-and example firewall rules: `doc/tutorials/platform_multihost.rst`, section
+and example firewall rules: `doc/en/tutorials/platform_multihost.rst`, section
 "Modèle de menace" (threat model).
 
 ---

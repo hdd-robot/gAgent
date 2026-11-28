@@ -11,25 +11,8 @@ exactement comme en local.
 Architecture
 ------------
 
-.. code-block:: text
-
-   Machine A - master (192.168.1.10)
-   +------------------------------------------+
-   |  agentplatform --master --ip 192.168.1.10 |
-   |  AMS TCP:40011   DF TCP:40012             |
-   |  SlaveRegistry (watchdog heartbeat)       |
-   |                                           |
-   |  AgentAlice  <--------------------------+ |
-   +-----------------------------------------+-+
-            ^ AMS lookup (tcp)               | ZMQ direct
-   Machine B - esclave (192.168.1.20)        |
-   +-----------------------------------------+-+
-   |  agentplatform --slave 192.168.1.10:40011 |
-   |  serveur contrôle TCP:40015              | |
-   |  heartbeat > master toutes les 5 s       | |
-   |                                          v |
-   |  AgentBob --------------------------------> |
-   +------------------------------------------+
+.. figure:: /figures/fr/multihost.svg
+   :align: center
 
 - Les agents s'enregistrent auprès du master AMS avec leur endpoint
   ZMQ TCP (``tcp://192.168.1.20:5xxxx``).
@@ -89,21 +72,11 @@ Le code est **identique** sur toutes les machines. Chaque agent lit
 ``/tmp/gagent.cfg`` via ``PlatformConfig`` pour savoir comment joindre
 l'AMS.
 
-.. note::
-
-   Cet exemple attend dans ``action()`` (``acl_receive`` avec délai, ou
-   ``sleep_for``). Il fonctionne en gAgent 2.0, mais il bloque le thread de
-   l'agent pendant l'attente, donc ses autres behaviours. Style recommandé :
-   ``receive()`` puis ``block()`` ; pour un calcul long, ``runAsync()`` ;
-   pour garder ce code tel quel, ``addThreadedBehaviour()``. Voir
-   :doc:`../pages/migration`.
-
 .. code-block:: cpp
 
    #include <gagent/core/AgentCore.hpp>
    #include <gagent/core/Agent.hpp>
    #include <gagent/core/Behaviour.hpp>
-   #include <gagent/messaging/AclMQ.hpp>
    #include <gagent/messaging/ACLMessage.hpp>
 
    using namespace gagent;
@@ -113,18 +86,21 @@ l'AMS.
 
    class ServeurBehaviour : public CyclicBehaviour {
    public:
-       ServeurBehaviour(Agent* ag) : CyclicBehaviour(ag) {}
+       explicit ServeurBehaviour(Agent* ag) : CyclicBehaviour(ag) { listen("serveur"); }
+
+       void onStart() override { claim(MessageTemplate::any()); }
 
        void action() override {
-           auto msg = acl_receive("serveur", 10000);
-           if (!msg) return;
+           auto msg = receive();
+           if (!msg) { block(); return; }        // attendre le prochain message
 
            std::cout << "[Serveur] reçu de " << msg->getSender().name
                      << " : " << msg->getContent() << std::endl;
 
            ACLMessage rep = msg->createReply(ACLMessage::Performative::INFORM);
+           rep.setSender(AgentIdentifier{"serveur"});
            rep.setContent("reponse : " + msg->getContent());
-           acl_send(msg->getSender().name, rep);
+           send(rep);
        }
    };
 
@@ -133,26 +109,38 @@ l'AMS.
        void setup() override {
            addBehaviour(new ServeurBehaviour(this));
        }
-       void takeDown() override { acl_unlink("serveur"); }
    };
 
    // -- Client (tourne sur n'importe quelle machine) ------------------------------
 
-   class ClientBehaviour : public OneShotBehaviour {
+   class ClientBehaviour : public Behaviour {
+       bool fini_ = false;
+       time::TimePoint limite_;
    public:
-       ClientBehaviour(Agent* ag) : OneShotBehaviour(ag) {}
+       explicit ClientBehaviour(Agent* ag) : Behaviour(ag) { listen("client"); }
 
-       void action() override {
+       void onStart() override {
+           claim(MessageTemplate::any());
            ACLMessage req(ACLMessage::Performative::REQUEST);
            req.setSender(AgentIdentifier{"client"});
+           req.addReceiver(AgentIdentifier{"serveur"});
            req.setContent("bonjour depuis " + std::string("cette machine"));
-
-           acl_send("serveur", req);   // trouve "serveur" via l'AMS
-
-           auto rep = acl_receive("client", 5000);
-           if (rep)
-               std::cout << "[Client] réponse : " << rep->getContent() << std::endl;
+           send(req);                            // trouve "serveur" via l'AMS
+           limite_ = now() + std::chrono::seconds(5);
        }
+
+       void action() override {
+           if (auto rep = receive()) {
+               std::cout << "[Client] réponse : " << rep->getContent() << std::endl;
+               fini_ = true;
+           } else if (now() >= limite_) {
+               fini_ = true;                     // pas de réponse en 5 s
+           } else {
+               blockUntil(limite_);
+           }
+       }
+
+       bool done() override { return fini_; }
    };
 
    class AgentClient : public Agent {
@@ -160,7 +148,6 @@ l'AMS.
        void setup() override {
            addBehaviour(new ClientBehaviour(this));
        }
-       void takeDown() override { acl_unlink("client"); }
    };
 
    int main() {
@@ -176,11 +163,12 @@ du client - les agents se trouvent automatiquement via l'AMS.
 Ce qui se passe en détail
 --------------------------
 
-1. ``AgentServeur::init()`` appelle ``acl_bind("serveur")`` :
+1. Le behaviour du serveur appelle ``listen("serveur")``, puis ``claim()``
+   dans ``onStart()``. gAgent ouvre alors la file "serveur" :
    - en mode cluster : lie un socket ZMQ sur ``tcp://*:5xxxx``
    - enregistre ``tcp://192.168.1.A:5xxxx`` auprès du master AMS
 
-2. ``AgentClient`` appelle ``acl_send("serveur", msg)`` :
+2. Le client appelle ``send(req)``, adressé à "serveur" :
    - interroge le master AMS : ``LOOKUP serveur``
    - récupère ``tcp://192.168.1.A:5xxxx``
    - se connecte **directement** (le master n'est pas dans le chemin)

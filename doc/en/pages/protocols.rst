@@ -1,0 +1,448 @@
+FIPA interaction protocols
+==========================
+
+FIPA interaction protocols define standard sequences of ACL exchanges
+between agents. They are implemented in ``include/gagent/protocols/`` as
+reusable ``Behaviour`` classes.
+
+Contract Net (FIPA SC00029H)
+----------------------------
+
+The **Contract Net Protocol** lets an agent (the initiator) delegate a
+task to the most suitable agent among several candidates (participants),
+through a bidding mechanism.
+
+.. figure:: /figures/seq-contract-net.svg
+   :align: center
+
+Include
+~~~~~~~
+
+.. code-block:: cpp
+
+   #include <gagent/protocols/ContractNet.hpp>
+   using namespace gagent::protocols;
+
+ContractNetInitiator
+~~~~~~~~~~~~~~~~~~~~
+
+Create a subclass and override the virtual methods:
+
+.. code-block:: cpp
+
+   class MyInitiator : public ContractNetInitiator {
+   public:
+       MyInitiator(Agent* ag,
+                   const std::string& my_name,
+                   const std::vector<AgentIdentifier>& participants)
+           : ContractNetInitiator(
+               ag,
+               my_name,
+               [](){
+                   ACLMessage cfp(ACLMessage::Performative::CFP);
+                   cfp.setContent("my task");
+                   cfp.setOntology("my-ontology");
+                   return cfp;
+               }(),
+               participants,
+               5000,   // proposal timeout (ms)
+               10000)  // result timeout (ms)
+       {}
+
+       // Selects the agents to accept among the received proposals
+       std::vector<std::string> selectProposals(
+               const std::vector<ACLMessage>& proposals) override
+       {
+           // Example: take the proposal with the lowest cost
+           std::string best;
+           int best_cost = INT_MAX;
+           for (auto& p : proposals) {
+               int cost = std::stoi(p.getContent());
+               if (cost < best_cost) { best_cost = cost; best = p.getSender().name; }
+           }
+           return { best };
+       }
+
+       void handleInform(const ACLMessage& result) override {
+           std::cout << "Result: " << result.getContent() << "\n";
+           this_agent->doDelete();
+       }
+
+       void handleRefuse(const ACLMessage& msg) override {
+           std::cout << msg.getSender().name << " refused\n";
+       }
+   };
+
+.. list-table::
+   :header-rows: 1
+   :widths: 35 65
+
+   * - Method to override
+     - Description
+   * - ``selectProposals(proposals)``
+     - **Required.** Returns the names of the agents to accept.
+   * - ``handleInform(msg)``
+     - Result received from the accepted participant.
+   * - ``handleFailure(msg)``
+     - Failure reported by the participant.
+   * - ``handleRefuse(msg)``
+     - Refusal from a participant.
+
+Constructor parameters:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 30 70
+
+   * - Parameter
+     - Description
+   * - ``my_name``
+     - Name of the initiator - determines the ``/acl_<my_name>`` queue
+   * - ``cfp``
+     - CFP message to send (content already set)
+   * - ``participants``
+     - List of receiving ``AgentIdentifier``
+   * - ``proposal_timeout_ms``
+     - Time allowed to receive all proposals (default: 5000 ms)
+   * - ``result_timeout_ms``
+     - Time allowed to receive the execution result (default: 10000 ms)
+
+ContractNetParticipant
+~~~~~~~~~~~~~~~~~~~~~~
+
+.. code-block:: cpp
+
+   class MyParticipant : public ContractNetParticipant {
+   public:
+       MyParticipant(Agent* ag, const std::string& my_name)
+           : ContractNetParticipant(ag, my_name) {}
+
+       // Evaluate the CFP and answer PROPOSE or REFUSE
+       ACLMessage prepareProposal(const ACLMessage& cfp) override {
+           if (overloaded_) {
+               ACLMessage r(ACLMessage::Performative::REFUSE);
+               r.setContent("overloaded");
+               return r;
+           }
+           ACLMessage prop(ACLMessage::Performative::PROPOSE);
+           prop.setContent(std::to_string(my_price_));
+           return prop;
+       }
+
+       // Execute the accepted task and report INFORM or FAILURE
+       ACLMessage executeTask(const ACLMessage& accept) override {
+           // ... execution ...
+           ACLMessage result(ACLMessage::Performative::INFORM);
+           result.setContent("done");
+           this_agent->doDelete();
+           return result;
+       }
+   };
+
+.. list-table::
+   :header-rows: 1
+   :widths: 35 65
+
+   * - Method to override
+     - Description
+   * - ``prepareProposal(cfp)``
+     - **Required.** Returns PROPOSE (offer) or REFUSE (reason).
+   * - ``executeTask(accept)``
+     - **Required.** Executes the task. Returns INFORM or FAILURE.
+
+The behaviour ends automatically (``done()`` = true) after:
+
+- sending a REFUSE
+- sending INFORM or FAILURE after an ACCEPT
+- receiving a REJECT_PROPOSAL
+
+Subscribe-Notify (FIPA SC00035H)
+--------------------------------
+
+The **Subscribe-Notify Protocol** lets an agent (the subscriber)
+subscribe to the notifications of a publisher agent. The publisher sends
+an ``INFORM`` to all its active subscribers at each state change.
+
+.. figure:: /figures/seq-subscribe.svg
+   :align: center
+
+Include
+~~~~~~~
+
+.. code-block:: cpp
+
+   #include <gagent/protocols/SubscribeNotify.hpp>
+   using namespace gagent::protocols;
+
+SubscribeInitiator
+~~~~~~~~~~~~~~~~~~
+
+.. code-block:: cpp
+
+   class MySubscriber : public SubscribeInitiator {
+   public:
+       MySubscriber(Agent* ag, const std::string& my_name,
+                    const std::string& publisher)
+           : SubscribeInitiator(
+               ag,
+               my_name,
+               publisher,
+               "temperature",  // topic / content of the SUBSCRIBE
+               "sensors",      // ontology (optional)
+               5000)           // AGREE timeout in ms (default: 5000)
+       {}
+
+       void handleNotify(const ACLMessage& msg) override {
+           std::cout << "Notification: " << msg.getContent() << "\n";
+       }
+
+       void handleRefuse(const ACLMessage& msg) override {
+           std::cout << "Refused: " << msg.getContent() << "\n";
+       }
+
+       // Return true to send CANCEL and unsubscribe
+       bool shouldCancel() override {
+           return notifications_received_ >= 10;
+       }
+   };
+
+.. list-table::
+   :header-rows: 1
+   :widths: 35 65
+
+   * - Method to override
+     - Description
+   * - ``handleNotify(msg)``
+     - Called for each ``INFORM`` received from the publisher (including
+       the last one after CANCEL).
+   * - ``handleRefuse(msg)``
+     - The publisher refused the subscription.
+   * - ``shouldCancel()``
+     - Called at each tick. Return ``true`` to send ``CANCEL`` and
+       finish.
+
+``done()`` returns ``true`` after receiving ``REFUSE`` or after the
+``CANCEL`` has been processed.
+
+SubscribeParticipant
+~~~~~~~~~~~~~~~~~~~~
+
+.. code-block:: cpp
+
+   class MyPublisher : public SubscribeParticipant {
+       int tick_ = 0;
+   public:
+       MyPublisher(Agent* ag, const std::string& my_name)
+           : SubscribeParticipant(ag, my_name, 200) {}  // poll_ms
+
+       bool handleSubscribe(const ACLMessage& sub) override {
+           // Accept or refuse the subscription
+           return true;
+       }
+
+       std::string handleCancel(const std::string& subscriber) override {
+           // Return the content of the last INFORM (empty = none)
+           return "end-of-subscription";
+       }
+
+       void action() override {
+           SubscribeParticipant::action();  // handles incoming SUBSCRIBE / CANCEL
+
+           // Publish periodically
+           if (++tick_ % 10 == 0) {
+               notify(std::to_string(temperature_));
+           }
+       }
+   };
+
+.. list-table::
+   :header-rows: 1
+   :widths: 35 65
+
+   * - Method to override
+     - Description
+   * - ``handleSubscribe(msg)``
+     - Return ``true`` to accept (``AGREE``), ``false`` to refuse
+       (``REFUSE``). Accepts everything by default.
+   * - ``handleCancel(subscriber)``
+     - Called when a subscriber unsubscribes. Return the content of the
+       last ``INFORM`` to send (empty = none).
+
+.. list-table::
+   :header-rows: 1
+   :widths: 35 65
+
+   * - Public method
+     - Description
+   * - ``notify(content, ontology="")``
+     - Sends an ``INFORM`` to **all** active subscribers.
+   * - ``notifyOne(subscriber, content, ontology="")``
+     - Sends an ``INFORM`` to **a single** subscriber.
+   * - ``subscriberCount()``
+     - Returns the number of active subscribers.
+
+``done()`` always returns ``false`` - the publisher runs forever.
+
+Complete example (Subscribe-Notify)
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+See ``tests/test_subscribe_notify.cpp`` - temperature sensor: the
+publisher emits every 200 ms, the subscriber cancels after 3
+notifications.
+
+.. code-block:: bash
+
+   cd build/tests
+   ./test_subscribe_notify
+
+Request (FIPA SC00026H)
+-----------------------
+
+The **Request Protocol** is the simplest FIPA protocol: an initiator
+sends a request to a participant, which executes it and returns the
+result.
+
+.. figure:: /figures/seq-request.svg
+   :align: center
+
+Include
+~~~~~~~
+
+.. code-block:: cpp
+
+   #include <gagent/protocols/Request.hpp>
+   using namespace gagent::protocols;
+
+RequestInitiator
+~~~~~~~~~~~~~~~~
+
+.. code-block:: cpp
+
+   class MyRequester : public RequestInitiator {
+   public:
+       MyRequester(Agent* ag, const std::string& my_name,
+                   const std::string& target)
+           : RequestInitiator(
+               ag,
+               my_name,
+               target,
+               "add(3,4)",   // request content
+               "math",       // ontology (optional)
+               10000)        // timeout in ms (default: 10000)
+       {}
+
+       void handleInform(const ACLMessage& msg) override {
+           std::cout << "Result: " << msg.getContent() << "\n";
+       }
+
+       void handleRefuse(const ACLMessage& msg) override {
+           std::cout << "Refused: " << msg.getContent() << "\n";
+       }
+
+       void handleTimeout() override {
+           std::cerr << "No answer!\n";
+       }
+   };
+
+.. list-table::
+   :header-rows: 1
+   :widths: 35 65
+
+   * - Method to override
+     - Description
+   * - ``handleInform(msg)``
+     - Request processed successfully.
+   * - ``handleRefuse(msg)``
+     - The participant refused.
+   * - ``handleFailure(msg)``
+     - The participant failed after accepting.
+   * - ``handleAgree(msg)``
+     - The participant accepted (long processing under way).
+   * - ``handleNotUnderstood(msg)``
+     - Request not understood.
+   * - ``handleTimeout()``
+     - No answer within the allowed time.
+
+``done()`` returns ``true`` as soon as an answer is received or on
+timeout.
+
+RequestParticipant
+~~~~~~~~~~~~~~~~~~
+
+.. code-block:: cpp
+
+   class MyServer : public RequestParticipant {
+   public:
+       MyServer(Agent* ag, const std::string& my_name)
+           : RequestParticipant(ag, my_name, 500) {}  // tick_ms
+
+       ACLMessage handleRequest(const ACLMessage& req) override {
+           // Process the request and return INFORM, REFUSE or FAILURE
+           ACLMessage reply = req.createReply(ACLMessage::Performative::INFORM);
+           reply.setSender(AgentIdentifier{my_name_});
+           reply.setContent("7");
+           return reply;
+       }
+   };
+
+.. list-table::
+   :header-rows: 1
+   :widths: 35 65
+
+   * - Method to override
+     - Description
+   * - ``handleRequest(req)``
+     - **Required.** Processes the request and returns the answer
+       (INFORM, REFUSE or FAILURE). Returns an empty INFORM by default.
+
+``done()`` always returns ``false`` - the participant runs forever and
+can process several successive requests.
+
+Complete example
+~~~~~~~~~~~~~~~~
+
+See ``tests/test_request.cpp`` - an agent computes 3+4 remotely.
+
+.. code-block:: bash
+
+   cd build/tests
+   ./test_request
+
+ACL messaging - AclMQ
+---------------------
+
+The low-level functions are available separately for direct use:
+
+.. note::
+
+   These low-level functions wait with a blocking call (``acl_receive``
+   with a timeout). They are meant for use outside an agent (tools, tests) or
+   in a ``ThreadedBehaviour``. In an ordinary behaviour, use ``listen()``,
+   ``receive()`` and ``block()``, which do not block the agent thread: see the
+   example in :doc:`messaging` and :doc:`migration`.
+
+.. code-block:: cpp
+
+   #include <gagent/messaging/AclMQ.hpp>
+   using namespace gagent::messaging;
+
+   // Send
+   acl_send("bob", msg);
+
+   // Receive with a timeout
+   auto opt = acl_receive("alice", 5000);  // ms
+   if (opt) { /* process *opt */ }
+
+   // Release the queue at the end of the agent (in takeDown())
+   acl_unlink("alice");
+
+Complete example (Contract Net)
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+See ``tests/test_contract_net.cpp`` - delivery auction with 3 carriers
+and selection of the cheapest one.
+
+.. code-block:: bash
+
+   cd build/tests
+   ./test_contract_net

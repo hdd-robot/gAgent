@@ -26,26 +26,8 @@ reçoit les événements de l'agent (messages ACL reçus, ticks
 périodiques) et retourne les actions à effectuer (envoyer un message,
 se supprimer, ne rien faire).
 
-.. code-block:: text
-
-   Monde extérieur
-        |  ACLMessage (REQUEST, INFORM, CFP.)
-        v
-   +-----------------------------------------+
-   |  Agent C++ (cycle de vie FIPA)          |
-   |  +-- enregistré dans AMS / DF           |
-   |  +-- reçoit / envoie des ACLMessage     |
-   |  +-- PythonBehaviour                    |
-   |           | stdin/stdout (JSON)          |
-   |           v                             |
-   |      Script Python                      |
-   |      +-- maintient l'historique         |
-   |      +-- appelle le LLM                 |
-   |      +-- retourne l'action              |
-   +-----------------------------------------+
-        |  ACLMessage (INFORM, REFUSE.)
-        v
-   Autres agents
+.. figure:: /figures/fr/llm-architecture.svg
+   :align: center
 
 Pourquoi cette architecture ?
 --------------------------------

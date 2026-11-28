@@ -5,12 +5,8 @@ La plateforme gAgent est un **daemon FIPA** composé de trois services
 regroupés dans un seul binaire (``gAgentPlatform``) lancé sous trois
 noms différents via des symlinks.
 
-.. code-block:: text
-
-   gAgentPlatform  (binaire)
-     +-- agentplatform  >  AMS + DF  (registre agents et services)
-     +-- agentmanager   >  CLI de gestion en temps réel
-     +-- agentmonitor   >  affichage des logs UDP des agents
+.. figure:: /figures/fr/platform-binaries.svg
+   :align: center
 
 
 Démarrage

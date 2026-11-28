@@ -84,17 +84,7 @@ Avec gAgent, chaque protocole est encapsulé dans un behaviour. Vous
 n'implémentez que **la logique métier** - ce qui est spécifique à votre
 application - et le framework gère le reste :
 
-.. code-block:: text
-
-   +-------------------------------------------------+
-   |  Votre logique métier                           |
-   |  (que proposer ? comment choisir ? quoi faire ?)|
-   +---------------+---------------------------------+
-                   | vous implémentez uniquement ces méthodes
-   +---------------v---------------------------------+
-   |  Behaviour gAgent (ContractNetInitiator, etc.)  |
-   |  (envoi des CFP, attente des réponses,          |
-   |   gestion des timeouts, accept/reject...)       |
-   +-------------------------------------------------+
+.. figure:: /figures/fr/protocol-layers.svg
+   :align: center
 
 Les trois tutoriels suivants présentent chaque protocole en détail.

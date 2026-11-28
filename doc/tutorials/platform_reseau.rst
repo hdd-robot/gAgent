@@ -138,90 +138,94 @@ dès qu'ils seront lancés.
 Créez un fichier ``ping_pong.cpp`` (le même binaire sera utilisé sur
 les deux machines) :
 
-.. note::
-
-   Cet exemple attend dans ``action()`` (``acl_receive`` avec délai, ou
-   ``sleep_for``). Il fonctionne en gAgent 2.0, mais il bloque le thread de
-   l'agent pendant l'attente, donc ses autres behaviours. Style recommandé :
-   ``receive()`` puis ``block()`` ; pour un calcul long, ``runAsync()`` ;
-   pour garder ce code tel quel, ``addThreadedBehaviour()``. Voir
-   :doc:`../pages/migration`.
-
 .. code-block:: cpp
 
    #include <gagent/core/AgentCore.hpp>
    #include <gagent/core/Agent.hpp>
    #include <gagent/core/Behaviour.hpp>
-   #include <gagent/messaging/AclMQ.hpp>
    #include <gagent/messaging/ACLMessage.hpp>
 
    #include <iostream>
    #include <string>
-   #include <cstdlib>   // getenv
 
    using namespace gagent;
    using namespace gagent::messaging;
 
    // -- Agent PONG - attend un PING, répond PONG -----------------------------
 
-   class PongBehaviour : public CyclicBehaviour {
+   class PongBehaviour : public Behaviour {
        int count_ = 0;
    public:
-       PongBehaviour(Agent* ag) : CyclicBehaviour(ag) {}
+       explicit PongBehaviour(Agent* ag) : Behaviour(ag) { listen("pong"); }
+
+       void onStart() override { claim(MessageTemplate::any()); }
 
        void action() override {
-           auto msg = acl_receive("pong", 10000);
-           if (!msg) return;
+           auto msg = receive();
+           if (!msg) { block(); return; }        // attendre le prochain PING
 
            std::cout << "[Pong] reçu de " << msg->getSender().name
                      << " : " << msg->getContent() << std::endl;
 
            ACLMessage rep = msg->createReply(ACLMessage::Performative::INFORM);
+           rep.setSender(AgentIdentifier{"pong"});
            rep.setContent("PONG " + std::to_string(++count_));
-           acl_send(msg->getSender().name, rep);
-
-           if (count_ >= 5) setDone(true);
+           send(rep);
        }
+
+       bool done() override { return count_ >= 5; }
    };
 
    class AgentPong : public Agent {
    public:
-       void setup()    override { addBehaviour(new PongBehaviour(this)); }
-       void onStart()  override { acl_bind("pong"); }
-       void takeDown() override { acl_unlink("pong"); }
+       void setup() override { addBehaviour(new PongBehaviour(this)); }
    };
 
    // -- Agent PING - envoie 5 PING et attend les PONG ------------------------
 
-   class PingBehaviour : public OneShotBehaviour {
+   class PingBehaviour : public Behaviour {
+       int  envoyes_ = 0;
+       bool attente_ = false;
+       time::TimePoint limite_;
    public:
-       PingBehaviour(Agent* ag) : OneShotBehaviour(ag) {}
+       explicit PingBehaviour(Agent* ag) : Behaviour(ag) { listen("ping"); }
+
+       void onStart() override { claim(MessageTemplate::any()); }
 
        void action() override {
-           for (int i = 1; i <= 5; ++i) {
-               ACLMessage msg(ACLMessage::Performative::REQUEST);
-               msg.setSender(AgentIdentifier{"ping"});
-               msg.addReceiver(AgentIdentifier{"pong"});
-               msg.setContent("PING " + std::to_string(i));
-
-               std::cout << "[Ping] envoi -> pong : PING " << i << std::endl;
-               acl_send("pong", msg);
-
-               auto rep = acl_receive("ping", 5000);
+           if (attente_) {
+               auto rep = receive();
+               if (!rep && now() < limite_) {     // pas encore de PONG
+                   blockUntil(limite_);
+                   return;
+               }
                if (rep)
-                   std::cout << "[Ping] reçu <- pong : "
-                             << rep->getContent() << std::endl;
+                   std::cout << "[Ping] reçu <- pong : " << rep->getContent() << std::endl;
                else
                    std::cout << "[Ping] timeout !" << std::endl;
+               attente_ = false;
            }
+           if (envoyes_ >= 5) return;
+
+           ++envoyes_;
+           ACLMessage msg(ACLMessage::Performative::REQUEST);
+           msg.setSender(AgentIdentifier{"ping"});
+           msg.addReceiver(AgentIdentifier{"pong"});
+           msg.setContent("PING " + std::to_string(envoyes_));
+
+           std::cout << "[Ping] envoi -> pong : PING " << envoyes_ << std::endl;
+           send(msg);
+           attente_ = true;
+           limite_  = now() + std::chrono::seconds(5);
+           blockUntil(limite_);
        }
+
+       bool done() override { return envoyes_ >= 5 && !attente_; }
    };
 
    class AgentPing : public Agent {
    public:
-       void setup()    override { addBehaviour(new PingBehaviour(this)); }
-       void onStart()  override { acl_bind("ping"); }
-       void takeDown() override { acl_unlink("ping"); }
+       void setup() override { addBehaviour(new PingBehaviour(this)); }
    };
 
    // -- main -----------------------------------------------------------------
@@ -239,7 +243,7 @@ les deux machines) :
            AgentPing ping;
            ping.init();
        } else {
-           std::cerr << "Usage : " << argv[0] << " ping|pong\\n";
+           std::cerr << "Usage : " << argv[0] << " ping|pong\n";
            return 1;
        }
 
@@ -338,21 +342,13 @@ Résultat attendu
 Ce qui se passe en coulisses
 ------------------------------
 
-.. code-block:: text
+.. figure:: /figures/fr/seq-pingpong.svg
+   :align: center
 
-   Machine A (ping)                 Master AMS                Machine B (pong)
-   -----------------               ---------------            -----------------
-   acl_bind("ping")  --REGISTER--> enregistre ping
-                                                              acl_bind("pong")
-                                   enregistre pong <-REGISTER--
-   acl_send("pong") --LOOKUP ----> renvoie tcp://192.168.1.20:58763
-                    <-------------
-   ZMQ PUSH connect tcp://192.168.1.20:58763 --------------> ZMQ PULL (pong)
-   (message direct, le master n'est plus dans le chemin)
-
-1. Chaque agent appelle ``acl_bind("nom")`` dans ``onStart()`` : cela lie
-   un socket ZMQ ``tcp://*:<port>`` et publie l'endpoint dans le master AMS.
-2. ``acl_send("pong", msg)`` interroge le master AMS une seule fois pour
+1. Chaque behaviour appelle ``listen("nom")`` puis ``claim()`` dans
+   ``onStart()`` : gAgent lie alors un socket ZMQ ``tcp://*:<port>`` et
+   publie l'endpoint dans le master AMS.
+2. ``send(msg)``, adressé à ``pong``, interroge le master AMS une seule fois pour
    obtenir l'endpoint TCP de ``pong``, puis se connecte directement.
 3. Le master n'est **jamais** dans le chemin des messages - il sert
    uniquement d'annuaire.

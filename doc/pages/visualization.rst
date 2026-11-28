@@ -4,18 +4,8 @@ Visualisation web - agentview
 ``agentview`` est un serveur HTTP minimal (zéro dépendance externe) qui expose
 une page de visualisation SVG temps réel de l'environnement gAgent.
 
-.. code-block:: text
-
-   +--------------------------------------------------+
-   |  Navigateur  GET /api/agents  ->  agentview       |
-   |     ^                              |               |
-   |  SVG rendu                   EnvClient             |
-   |     ^                        AMSClient             |
-   |  polling JS 500 ms               |                 |
-   +---------------------------------+-----------------+
-                                     v
-                        /tmp/gagent_env.sock  (Environnement)
-                        /tmp/gagent_ams.sock  (AMS)
+.. figure:: /figures/fr/visualization-flow.svg
+   :align: center
 
 
 Démarrage
@@ -139,24 +129,8 @@ Si ``shape`` est vide ou non reconnu, ``circle`` est utilisé par défaut.
 Interface utilisateur
 ---------------------
 
-.. code-block:: text
-
-   +- header ------------------------------------------+
-   | gAgent Visualization   3 agents    * live          |
-   +----------------------------------------------------+
-   +- canvas SVG ------------------+ +- sidebar -------+
-   |                               | | Agents visuels  |
-   |   *alice   #bob   *carol      | | * alice  ok     |
-   |                               | | # bob    wait   |
-   |                               | | * carol         |
-   |                               | +-----------------+
-   |                               | | AMS             |
-   |                               | | alice  active   |
-   |                               | | bob    suspended|
-   |                               | +-----------------+
-   |                               | | Rafraîchissement|
-   |                               | | --*--  500 ms   |
-   +-------------------------------+ +-----------------+
+.. figure:: /figures/fr/visualization-ui.svg
+   :align: center
 
 - Le canvas SVG s'adapte aux dimensions déclarées par ``Environnement``
   (``map_width`` x ``map_height``)

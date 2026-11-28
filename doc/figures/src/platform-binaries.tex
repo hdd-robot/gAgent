@@ -1,0 +1,16 @@
+\input{common}
+\begin{document}
+\begin{tikzpicture}
+  \node[box=plat, font=\small\ttfamily] (g) {gAgentPlatform\\\footnotesize\rmfamily\tr{(un binaire)}{(one binary)}};
+  \node[box, font=\ttfamily, right=22mm of g] (m) {agentmanager};
+  \node[box, font=\ttfamily, above=5mm of m] (p) {agentplatform};
+  \node[box, font=\ttfamily, below=5mm of m] (o) {agentmonitor};
+  \foreach \n/\t in {p/{AMS + DF (\tr{registre des agents et des services}{agent and service registry})},
+                     m/{\tr{CLI de gestion en temps réel}{real-time management CLI}},
+                     o/{\tr{affichage des logs UDP des agents}{display of the agents' UDP logs}}} {
+    \draw[arr] (g.east) -- (\n.west);
+    \node[note, anchor=west] at ($(\n.east)+(0.2,0)$) {\t};
+  }
+  \node[note, anchor=north] at ($(g.south)+(0,-0.15)$) {\tr{trois noms (liens symboliques)}{three names (symlinks)}};
+\end{tikzpicture}
+\end{document}

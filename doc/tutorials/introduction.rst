@@ -42,7 +42,7 @@ Les agents dans gAgent
 Dans gAgent, chaque agent est une entité qui :
 
 - tourne de façon **indépendante** dès son démarrage
-- exécute une ou plusieurs tâches (**behaviours**) en parallèle
+- exécute une ou plusieurs tâches (**behaviours**), à tour de rôle
 - communique avec les autres agents via des **messages FIPA ACL**
 
 Les agents peuvent être sur la **même machine** (communication par
@@ -50,14 +50,8 @@ canaux locaux) ou sur des **machines différentes** (communication par
 réseau). Du point de vue du code, cela ne change rien : on utilise
 toujours les mêmes fonctions ``acl_send()`` et ``acl_receive()``.
 
-.. code-block:: text
-
-   Machine A                         Machine B
-   +----------------------+          +----------------------+
-   |  Agent Alice         |          |  Agent Bob           |
-   |  Agent Carol         |<-------->|  Agent Dave          |
-   |                      |  réseau  |                      |
-   +----------------------+          +----------------------+
+.. figure:: /figures/fr/intro-two-machines.svg
+   :align: center
 
 La plateforme FIPA
 -------------------
@@ -70,20 +64,8 @@ La plateforme gAgent (``agentplatform``) est un service à lancer
 avant les agents. Elle fournit deux services fondamentaux : l'AMS et
 le DF.
 
-.. code-block:: text
-
-   +-----------------------------------------------------+
-   |                  gAgent Platform                    |
-   |                                                     |
-   |   +------------------+   +--------------------+    |
-   |   |  AMS             |   |  DF                |    |
-   |   |  (annuaire des   |   |  (annuaire des     |    |
-   |   |   agents)        |   |   services)        |    |
-   |   +------------------+   +--------------------+    |
-   |                                                     |
-   +-----------------------------------------------------+
-         ^           ^                 ^           ^
-      Agent A     Agent B          Agent C     Agent D
+.. figure:: /figures/fr/intro-platform.svg
+   :align: center
 
 L'AMS - qui sont les agents ?
 ------------------------------
@@ -205,17 +187,8 @@ Du côté du code, **rien ne change** : on utilise toujours
 ``acl_send("bob", message)`` exactement comme si bob était sur la même
 machine.
 
-.. code-block:: text
-
-   Machine A (192.168.1.10)          Machine B (192.168.1.42)
-   +----------------------+          +----------------------+
-   |  Agent Alice         |          |  Agent Bob           |
-   |                      |          |                      |
-   |  acl_send("bob", m)  |--------->|  acl_receive("bob")  |
-   |                      |  TCP     |                      |
-   +----------------------+          +----------------------+
-   Code identique sur les deux machines - seule la variable
-   d'environnement change.
+.. figure:: /figures/fr/intro-tcp.svg
+   :align: center
 
 Ce qu'il faut retenir
 ----------------------

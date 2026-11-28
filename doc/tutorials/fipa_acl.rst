@@ -338,48 +338,18 @@ réponses sont possibles, comment ça se termine.
 
 **Protocole Request** - le plus simple :
 
-.. code-block:: text
-
-   Alice                          Bob
-     |                             |
-     |---- REQUEST --------------->|
-     |                             |  (Bob traite la demande)
-     |<--- INFORM -----------------|  succès
-     |  ou REFUSE                  |  refus
-     |  ou FAILURE                 |  échec après acceptation
-     |  ou AGREE + INFORM          |  acceptation différée
+.. figure:: /figures/fr/seq-request.svg
+   :align: center
 
 **Protocole Contract Net** - la négociation :
 
-.. code-block:: text
-
-   Coordinateur          Agent A        Agent B        Agent C
-        |                   |              |              |
-        |---- CFP ---------->-------------->-------------->
-        |                   |              |              |
-        |<--- PROPOSE -------|              |              |
-        |<--- PROPOSE --------------------- |              |
-        |<--- REFUSE -------------------------------------- |
-        |                   |              |              |
-        |  (sélection du meilleur)
-        |                   |              |
-        |---- ACCEPT -------->              |
-        |---- REJECT ----------------------->
+.. figure:: /figures/fr/seq-contract-net.svg
+   :align: center
 
 **Protocole Subscribe-Notify** - l'abonnement :
 
-.. code-block:: text
-
-   Moniteur                       Capteur
-     |                              |
-     |---- SUBSCRIBE -------------->|
-     |<--- AGREE -------------------|  abonnement accepté
-     |                              |
-     |<--- INFORM ------------------|  notification 1
-     |<--- INFORM ------------------|  notification 2
-     |<--- INFORM ------------------|  notification 3
-     |                              |
-     |---- CANCEL ----------------->|  fin de l'abonnement
+.. figure:: /figures/fr/seq-subscribe.svg
+   :align: center
 
 Ce qu'il faut retenir
 ----------------------

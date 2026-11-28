@@ -28,25 +28,8 @@ C'est exactement le fonctionnement du Contract Net :
 Le déroulement complet
 -----------------------
 
-.. code-block:: text
-
-   Coordinateur       Candidat A      Candidat B      Candidat C
-        |                  |               |               |
-        |---- CFP --------->--------------->--------------->
-        |              "qui peut livrer Paris>Lyon ?"
-        |                  |               |               |
-        |<--- PROPOSE ------|               |               |  "120€"
-        |<--- PROPOSE ----------------------|               |  "95€"
-        |<--- REFUSE ---------------------------------------|  "indisponible"
-        |
-        |  [sélection : B est le moins cher]
-        |
-        |---- ACCEPT ----------------------->  "tu as le contrat"
-        |---- REJECT -------|                               |
-        |              "une meilleure offre a été retenue"
-        |                   |               |
-        |<--- INFORM -----------------------|  "livraison effectuée"
-        |
+.. figure:: /figures/fr/seq-contract-net.svg
+   :align: center
 
 Cas particuliers
 ~~~~~~~~~~~~~~~~~
@@ -55,25 +38,14 @@ Cas particuliers
 Le coordinateur ne sélectionne personne, il n'envoie aucun ACCEPT.
 La négociation se termine sans résultat.
 
-.. code-block:: text
-
-   Coordinateur       Candidat A      Candidat B
-        |                  |               |
-        |---- CFP --------->--------------->
-        |<--- REFUSE -------|               |
-        |<--- REFUSE -----------------------|
-        |
-        |  [aucune proposition > négociation terminée]
+.. figure:: /figures/fr/seq-contract-net-refuse.svg
+   :align: center
 
 **Le gagnant échoue dans l'exécution** - il avait promis mais n'a pas
 pu tenir.
 
-.. code-block:: text
-
-   Coordinateur       Candidat A
-        |                  |
-        |---- ACCEPT ------->
-        |<--- FAILURE ------|  "véhicule en panne"
+.. figure:: /figures/fr/seq-contract-net-failure.svg
+   :align: center
 
 **Plusieurs gagnants** - le coordinateur peut accepter plusieurs
 propositions à la fois si la tâche peut être répartie.
@@ -221,7 +193,7 @@ quelque chose a mal tourné.
 
        ACLMessage executeTask(const ACLMessage& accept) override {
            std::cout << nom_ << " : livraison en cours..." << std::endl;
-           sleep(2);  // simulation du travail
+           // ... livraison (un calcul long passerait par runAsync()) ...
 
            ACLMessage resultat(ACLMessage::Performative::INFORM);
            resultat.setContent("livraison effectuée");

@@ -12,15 +12,8 @@ est aiguillé, par l'échéance, par ``restart()`` ou par la fin d'un
 Hiérarchie
 ----------
 
-.. code-block:: text
-
-   Behaviour
-   +-- SimpleBehaviour
-   |   +-- OneShotBehaviour    action() appelé une fois, done() = true
-   |   +-- CyclicBehaviour     action() en boucle infinie, done() = false (final)
-   |   +-- WakerBehaviour      attend N ms puis appelle onWake()
-   |   +-- TickerBehaviour     appelle onTick() toutes les N ms
-   +-- (direct)                done() libre à surcharger > usage recommandé
+.. figure:: /figures/fr/behaviours-hierarchy.svg
+   :align: center
 
 Utilisation
 -----------
@@ -100,14 +93,8 @@ Les behaviours d'un agent tournent **à tour de rôle** sur le thread d'agent
 l'agent sans verrou. L'agent s'arrête quand tous ses behaviours sont
 terminés, ou sur ``doDelete()``.
 
-.. code-block:: text
-
-   processus de l'agent (fork)
-   +-- thread d'agent : behaviours A, B, C à tour de rôle
-   +-- thread gagent-reader : lecteur ZeroMQ unique (boîte aux lettres)
-   +-- thread gagent-signals : signaux SIG_AGENT_* (agentmanager)
-   +-- threads gagent-async : calculs runAsync (créés au premier appel)
-   +-- un thread par ThreadedBehaviour (code bloquant, option)
+.. figure:: /figures/fr/agent-threads.svg
+   :align: center
 
 Le parallélisme est **à la demande** : un calcul long passe par
 ``runAsync(f)`` (pool de workers, résultat livré sur le thread d'agent), un

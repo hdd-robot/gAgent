@@ -18,20 +18,8 @@ côté destination.
 Principe de fonctionnement
 ---------------------------
 
-::
-
-   Machine A (source)                  Machine B (destination)
-   ------------------                  -----------------------
-   Agent X actif                       AgentFactory::startMigrationServer()
-        |                                    |
-        |  doMove({"192.168.1.20"})           |
-        |-------- ARRIVE MonAgent X --------->|
-        |         id:x;pos_x:10;pos_y:5;      |
-        |                                     |  factory.create("MonAgent")
-        |                               <--- OK |  agent->setAgentName("X")
-        |                                     |  restoreAttributs(...)
-        |  deregister AMS/DF                  |  agent->init()
-        |  _exit(0)                           |
+.. figure:: /figures/fr/seq-migration.svg
+   :align: center
 
 Le port de migration est ``control_port + 1`` (défaut : **40016**).
 
@@ -172,7 +160,7 @@ L'agent démarre sur A, migre vers B après 3 itérations, puis termine.
            tours_++;
            this_agent->setAttribut("tours", std::to_string(tours_));
            std::cout << "[agent] Tour " << tours_ << "\n";
-           sleep(1);
+           block(std::chrono::seconds(1));
 
            if (tours_ == 3) {
                std::cout << "[agent] Migration vers B...\n";

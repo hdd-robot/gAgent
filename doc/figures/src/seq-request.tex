@@ -1,0 +1,17 @@
+\input{common}
+\begin{document}
+\begin{tikzpicture}
+  \node[actor] (I) at (0,0) {\tr{Initiateur}{Initiator}\\\footnotesize\texttt{RequestInitiator}};
+  \node[actor] (P) at (7,0) {Participant\\\footnotesize\texttt{RequestParticipant}};
+  \lifelines{6.6}{I,P}
+  \msg{I}{P}{1.2}{REQUEST}
+  \msg[ans]{P}{I}{2.2}{AGREE}
+  \side{P}{2.2}{\tr{facultatif : traitement long}{optional: long processing}}
+  \draw[plat!60, rounded corners=2pt] ($(I)+(-0.6,-2.75)$) rectangle ($(P)+(0.6,-6.2)$);
+  \node[font=\footnotesize\bfseries, text=plat, fill=white, inner sep=1pt, anchor=west] at ($(I)+(-0.5,-2.75)$) {\tr{une réponse parmi}{one answer among}};
+  \msg[ans]{P}{I}{3.4}{INFORM}            \side{P}{3.4}{\tr{succès}{success}}
+  \msg[ans]{P}{I}{4.3}{REFUSE}            \side{P}{4.3}{\tr{refus immédiat}{immediate refusal}}
+  \msg[ans]{P}{I}{5.1}{FAILURE}           \side{P}{5.1}{\tr{échec après AGREE}{failure after AGREE}}
+  \msg[ans]{P}{I}{5.9}{NOT\_UNDERSTOOD}   \side{P}{5.9}{\tr{non compris}{not understood}}
+\end{tikzpicture}
+\end{document}

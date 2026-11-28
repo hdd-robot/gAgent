@@ -1,0 +1,22 @@
+\input{common}
+\begin{document}
+\begin{tikzpicture}
+  \node[actor] (I) at (0,0) {\tr{Initiateur}{Initiator}\\\footnotesize\texttt{ContractNetInitiator}};
+  \node[actor] (A) at (5,0) {\tr{Participant A}{Participant A}};
+  \node[actor] (B) at (8.4,0) {\tr{Participant B}{Participant B}};
+  \node[actor] (C) at (11.8,0) {\tr{Participant C}{Participant C}};
+  \lifelines{8.4}{I,A,B,C}
+  \msg{I}{A}{1.0}{CFP}
+  \msg{I}{B}{1.5}{CFP}
+  \msg{I}{C}{2.0}{CFP}
+  \msg[ans]{A}{I}{3.0}{PROPOSE}
+  \msg[ans]{B}{I}{3.6}{PROPOSE}
+  \msg[ans]{C}{I}{4.2}{REFUSE}
+  \node[box=llm, font=\footnotesize\ttfamily, anchor=west] at ($(I)+(0.15,-5.05)$) {selectProposals()};
+  \msg{I}{B}{6.0}{ACCEPT\_PROPOSAL}
+  \msg{I}{A}{6.6}{REJECT\_PROPOSAL}
+  \msg[ans]{B}{I}{7.6}{INFORM / FAILURE}
+  \side{C}{4.2}{\tr{pas disponible}{not available}}
+  \side{B}{7.6}{\tr{résultat de la tâche}{result of the task}}
+\end{tikzpicture}
+\end{document}

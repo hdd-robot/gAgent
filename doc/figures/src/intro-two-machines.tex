@@ -1,0 +1,10 @@
+\input{common}
+\begin{document}
+\begin{tikzpicture}
+  \node[box] (al) at (0,0) {Agent Alice}; \node[box] (ca) at (0,-1.1) {Agent Carol};
+  \node[box] (bo) at (7,0) {Agent Bob};   \node[box] (da) at (7,-1.1) {Agent Dave};
+  \node[frame, fit=(al)(ca)] (A) {}; \node[title, anchor=south] at (A.north) {Machine A};
+  \node[frame, fit=(bo)(da)] (B) {}; \node[title, anchor=south] at (B.north) {Machine B};
+  \draw[darr] (A) -- node[lbl, above]{\tr{réseau}{network}} node[lbl, below, font=\footnotesize\ttfamily]{FIPA ACL} (B);
+\end{tikzpicture}
+\end{document}

@@ -1,0 +1,19 @@
+cff-version: 1.2.0
+message: "Si vous utilisez gAgent dans vos travaux, merci de le citer comme ci-dessous."
+title: "gAgent : plateforme multi-agents FIPA en C++17 pour la planification neuro-symbolique"
+type: software
+authors:
+  - family-names: Djerroud
+    given-names: Halim
+    affiliation: "Université Paris-Saclay, UVSQ, LISV"
+    # orcid: "https://orcid.org/0000-0000-0000-0000"
+version: 2.0.0
+date-released: 2026-11-28
+license: GPL-3.0-or-later
+repository-code: "https://codeberg.org/hdd-robot/gAgent"
+keywords:
+  - systèmes multi-agents
+  - FIPA ACL
+  - planification PDDL
+  - grands modèles de langage
+  - C++

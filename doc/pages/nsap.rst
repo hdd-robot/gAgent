@@ -7,15 +7,8 @@ l'état complet d'une simulation et d'y revenir à tout moment.
 C'est une pile **LIFO** (Last In, First Out) : le dernier état sauvegardé
 est le premier restauré.
 
-.. code-block:: text
-
-   Simulation  ->  push  ->  push  ->  push
-                  [S0]      [S1]      [S2]   <- sommet de pile
-                                      |
-                               pull --+   > restaure S2, retire de la pile
-                        pull --+          > restaure S1
-                  pull --+                > restaure S0
-                  pull                    -> pile vide, retourne -1
+.. figure:: /figures/fr/nsap-stack.svg
+   :align: center
 
 Cas d'usage
 -----------
@@ -215,18 +208,5 @@ Intégration avec la planification neuro-symbolique
 Les NSAP sont le mécanisme de **backtracking** naturel pour un planificateur
 HTN ou PDDL embarqué dans gAgent :
 
-.. code-block:: text
-
-   Planificateur HTN
-   |
-   +- decompose(tâche)  >  génère sous-tâches
-   |       |
-   |       +- push_nsap()           # point de choix
-   |       +- essaie méthode M1
-   |       |       |
-   |       |       +- succès  >  continue
-   |       |       +- échec   >  pull_nsap()  >  essaie M2
-   |       |
-   |       +- toutes méthodes échouées  >  pull_nsap()  >  échec global
-   |
-   +- solution trouvée  >  clear_nsap()  >  exécution
+.. figure:: /figures/fr/nsap-htn.svg
+   :align: center

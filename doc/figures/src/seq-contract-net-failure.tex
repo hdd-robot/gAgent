@@ -1,0 +1,11 @@
+\input{common}
+\begin{document}
+\begin{tikzpicture}
+  \node[actor] (I) at (0,0) {\tr{Coordinateur}{Coordinator}};
+  \node[actor] (A) at (6,0) {\tr{Candidat A}{Candidate A}};
+  \lifelines{2.6}{I,A}
+  \msg{I}{A}{1.0}{ACCEPT\_PROPOSAL}
+  \msg[ans]{A}{I}{2.0}{FAILURE}
+  \side{A}{2.0}{\tr{« véhicule en panne »}{``vehicle broken down''}}
+\end{tikzpicture}
+\end{document}

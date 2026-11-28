@@ -1,0 +1,14 @@
+\input{common}
+\begin{document}
+\begin{tikzpicture}[c/.style={box=plat, font=\footnotesize, align=left, minimum width=58mm}]
+  \node[c] (mp) at (0,0) {\texttt{agentplatform -{}-master -{}-ip 192.168.1.10}\\AMS TCP:40011 \quad DF TCP:40012\\\tr{SlaveRegistry (surveillance des heartbeats)}{SlaveRegistry (heartbeat watchdog)}};
+  \node[box] (al) at (0,-1.9) {AgentAlice};
+  \node[frame, fit=(mp)(al)] (A) {}; \node[title, anchor=south west] at (A.north west) {\tr{Machine A - master (192.168.1.10)}{Machine A - master (192.168.1.10)}};
+  \node[c] (sp) at (0,-5.9) {\texttt{agentplatform -{}-slave 192.168.1.10:40011}\\\tr{serveur de contrôle TCP:40015}{control server TCP:40015}};
+  \node[box] (bo) at (0,-7.6) {AgentBob};
+  \node[frame, fit=(sp)(bo)] (B) {}; \node[title, anchor=south west] at (B.north west) {\tr{Machine B - esclave (192.168.1.20)}{Machine B - slave (192.168.1.20)}};
+  \draw[arr] ([xshift=12mm]sp.north) -- node[lbl, right=2pt]{\tr{heartbeat toutes les 5 s}{heartbeat every 5 s}} ([xshift=12mm]mp.south);
+  \draw[arr] (bo.west) -- ++(-3.6,0) |- node[lbl, pos=0.25, left=2pt, align=right]{\tr{LOOKUP alice}{LOOKUP alice}\\(TCP)} (mp.west);
+  \draw[arr, line width=1.1pt, draw=agent] (bo.east) -- ++(3.6,0) |- node[lbl, pos=0.25, right=2pt, align=left]{\tr{message ACL}{ACL message}\\\tr{ZMQ direct}{direct ZMQ}} (al.east);
+\end{tikzpicture}
+\end{document}

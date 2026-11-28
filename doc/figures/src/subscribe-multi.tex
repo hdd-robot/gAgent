@@ -1,0 +1,17 @@
+\input{common}
+\begin{document}
+\begin{tikzpicture}
+  \node[actor] (A) at (0,0) {\tr{Abonné A}{Subscriber A}};
+  \node[actor] (B) at (3.4,0) {\tr{Abonné B}{Subscriber B}};
+  \node[actor] (C) at (6.8,0) {\tr{Abonné C}{Subscriber C}};
+  \node[actor=env] (P) at (11.4,0) {\tr{Éditeur}{Publisher}};
+  \lifelines{6.0}{A,B,C,P}
+  \msg{A}{P}{1.0}{SUBSCRIBE}
+  \msg{B}{P}{1.5}{SUBSCRIBE}
+  \msg{C}{P}{2.0}{SUBSCRIBE}
+  \node[box=env, font=\footnotesize, anchor=east] at ($(P)+(-0.15,-3.0)$) {\tr{événement}{event} : \texttt{notify(...)}};
+  \msg[ans]{P}{A}{4.0}{INFORM}
+  \msg[ans]{P}{B}{4.5}{INFORM}
+  \msg[ans]{P}{C}{5.0}{INFORM}
+\end{tikzpicture}
+\end{document}

@@ -1,0 +1,15 @@
+\input{common}
+\begin{document}
+\begin{tikzpicture}
+  \node[actor] (C) at (0,0) {Client};
+  \node[actor] (S) at (7,0) {\tr{ServiceLent}{SlowService}};
+  \lifelines{5.0}{C,S}
+  \msg{C}{S}{1.0}{REQUEST}
+  \side{S}{1.5}{\texttt{prepareAgree()} \tr{renvoie}{returns} \texttt{true}}
+  \msg[ans]{S}{C}{2.2}{AGREE}
+  \side{S}{2.2}{\tr{« reçu, je travaille »}{``got it, working on it''}}
+  \side{S}{3.2}{\texttt{handleRequest()} \tr{s'exécute (3 s)}{runs (3 s)}}
+  \msg[ans]{S}{C}{4.2}{INFORM}
+  \side{S}{4.2}{\tr{« traitement terminé »}{``processing finished''}}
+\end{tikzpicture}
+\end{document}

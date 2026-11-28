@@ -110,12 +110,12 @@ ajoutez des behaviours avec ``addBehaviour()``.
        void setup() override {
            addBehaviour(new TacheA(this));
            addBehaviour(new TacheB(this));
-           // TacheA et TacheB s'exécutent en parallèle
+           // TacheA et TacheB s'exécutent à tour de rôle
        }
    };
 
-Si vous ajoutez plusieurs behaviours, ils s'exécutent tous **en même
-temps**, chacun de façon indépendante.
+Si vous ajoutez plusieurs behaviours, ils s'exécutent **à tour de rôle**
+sur le thread de l'agent, chacun de façon indépendante (voir :doc:`behaviours`).
 
 ``action()`` et ``done()`` - le cycle d'un behaviour
 ------------------------------------------------------
@@ -124,13 +124,8 @@ Un behaviour est une tâche que l'agent répète en boucle. Le moteur
 appelle ``action()`` encore et encore, jusqu'à ce que ``done()``
 indique que c'est terminé.
 
-.. code-block:: text
-
-   +----------------------------------+
-   |  Est-ce terminé ? (done())       |
-   |    Non  >  exécuter (action()) --+
-   |    Oui  >  s'arrêter             |
-   +----------------------------------+
+.. figure:: /figures/fr/behaviour-cycle.svg
+   :align: center
 
 Vous avez aussi deux méthodes optionnelles pour préparer et nettoyer :
 
@@ -148,7 +143,7 @@ Vous avez aussi deux méthodes optionnelles pour préparer et nettoyer :
 
        void action() override {
            std::cout << "tick " << ++count_ << std::endl;
-           sleep(1);
+           block(std::chrono::seconds(1));
        }
 
        bool done() override {

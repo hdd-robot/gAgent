@@ -8,21 +8,8 @@ pour prendre des décisions basées sur des messages FIPA ACL.
 Architecture
 ------------
 
-.. code-block:: text
-
-   Agent C++ (cycle de vie FIPA)
-   +-- enregistré dans AMS / DF
-   +-- reçoit / envoie des ACLMessage
-   +-- gère suspend / wake / delete
-   |
-   +-- PythonBehaviour::action()
-           |  stdin / stdout  (JSON newline-delimited)
-           v
-       Script Python
-       +-- reçoit les événements (message, tick.)
-       +-- maintient l'historique de conversation
-       +-- appelle un LLM
-       +-- retourne des actions (send, delete, noop.)
+.. figure:: /figures/fr/llm-architecture.svg
+   :align: center
 
 Le processus Python est lancé par ``fork + exec`` au démarrage du behaviour.
 L'agent **n'attend pas** le script : un thread lit sa sortie et remet chaque

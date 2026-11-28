@@ -1,0 +1,8 @@
+\input{common}
+\begin{document}
+\begin{tikzpicture}
+  \node[box=llm, minimum width=86mm, minimum height=14mm] (u) {\textbf{\tr{Votre logique métier}{Your business logic}}\\\footnotesize\tr{que proposer ? comment choisir ? quoi faire ?}{what to propose? how to choose? what to do?}};
+  \node[box, minimum width=86mm, minimum height=14mm, below=12mm of u] (g) {\textbf{\tr{Behaviour gAgent}{gAgent behaviour}} \footnotesize(\texttt{ContractNetInitiator}, ...)\\\footnotesize\tr{envoi des CFP, attente des réponses, timeouts, accept/reject...}{sending CFPs, waiting for answers, timeouts, accept/reject...}};
+  \draw[darr] (u) -- node[lbl, right=3pt]{\tr{vous n'implémentez que ces méthodes}{you only implement these methods}} (g);
+\end{tikzpicture}
+\end{document}

@@ -1,0 +1,11 @@
+\input{common}
+\begin{document}
+\begin{tikzpicture}
+  \node[box, align=left] (al) at (0,0) {\textbf{Agent Alice}\\\footnotesize\texttt{acl\_send("bob", m)}};
+  \node[box, align=left] (bo) at (7.5,0) {\textbf{Agent Bob}\\\footnotesize\texttt{acl\_receive("bob")}};
+  \node[frame, fit=(al)] (A) {}; \node[title, anchor=south] at (A.north) {Machine A (192.168.1.10)};
+  \node[frame, fit=(bo)] (B) {}; \node[title, anchor=south] at (B.north) {Machine B (192.168.1.42)};
+  \draw[arr] (A) -- node[lbl, above]{TCP} (B);
+  \node[note, align=center, anchor=north] at ($(A.south)!0.5!(B.south)+(0,-0.25)$) {\tr{même code sur les deux machines : seule la variable d'environnement change}{same code on both machines: only the environment variable changes}};
+\end{tikzpicture}
+\end{document}

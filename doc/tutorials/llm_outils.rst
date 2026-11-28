@@ -8,18 +8,8 @@ message envoyé ne se rattrape pas.
 
 gAgent sépare donc trois rôles :
 
-.. code-block:: text
-
-   LLM : "je veux faire X"            (il propose)
-           |
-           v
-   Validateurs de l'agent : X est-il correct ?   (ils vérifient)
-           |
-      oui -+- non
-      |        |
-      v        v
-   l'agent     rien n'est fait ; le LLM reçoit la raison
-   exécute X   et peut proposer autre chose
+.. figure:: /figures/fr/guard-loop.svg
+   :align: center
 
 Ce tutoriel construit pas à pas un **coordinateur** piloté par un LLM, qui
 confie des tâches à des exécutants. Il dispose d'un outil ``assign`` ; un

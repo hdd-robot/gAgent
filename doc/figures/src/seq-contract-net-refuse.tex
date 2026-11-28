@@ -1,0 +1,14 @@
+\input{common}
+\begin{document}
+\begin{tikzpicture}
+  \node[actor] (I) at (0,0) {\tr{Coordinateur}{Coordinator}};
+  \node[actor] (A) at (5,0) {\tr{Candidat A}{Candidate A}};
+  \node[actor] (B) at (8.4,0) {\tr{Candidat B}{Candidate B}};
+  \lifelines{4.2}{I,A,B}
+  \msg{I}{A}{1.0}{CFP}
+  \msg{I}{B}{1.5}{CFP}
+  \msg[ans]{A}{I}{2.5}{REFUSE}
+  \msg[ans]{B}{I}{3.1}{REFUSE}
+  \node[note, anchor=west] at ($(I)+(0.2,-3.85)$) {\tr{aucune proposition : la négociation se termine sans résultat}{no proposal: the negotiation ends without a result}};
+\end{tikzpicture}
+\end{document}

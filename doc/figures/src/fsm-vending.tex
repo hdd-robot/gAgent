@@ -1,0 +1,20 @@
+\input{common}
+\begin{document}
+\begin{tikzpicture}[st/.style={box=#1, minimum width=26mm, font=\small\bfseries},
+                    t/.style={lbl, font=\footnotesize}]
+  \fill[plat] (-2.2,0) circle (0.12);
+  \node[st=agent] (W) at (0,0) {\tr{ATTENTE}{WAITING}};
+  \node[st=agent] (S) at (5,0) {SELECTION};
+  \node[st=agent] (V) at (10,0) {\tr{VÉRIFICATION}{CHECK}};
+  \node[st=ok, double, double distance=1.2pt] (D) at (15,0) {DISTRIBUTION\\\footnotesize\tr{(dernier état)}{(last state)}};
+  \node[st=ko] (A) at (7.5,-2.4) {\tr{ANNULATION}{CANCELLED}};
+  \draw[arr] (-2.08,0) -- (W);
+  \draw[arr] (W) -- node[t, above]{\tr{0 : pièce insérée}{0: coin inserted}} (S);
+  \draw[arr] (S) -- node[t, above]{\tr{0 : produit choisi}{0: product chosen}} (V);
+  \draw[arr] (V) -- node[t, above]{\tr{0 : en stock}{0: in stock}} (D);
+  \draw[arr] (S) -- node[t, left=3pt]{\tr{1 : annulé}{1: cancelled}} (A);
+  \draw[arr] (V) -- node[t, right=3pt]{\tr{1 : rupture}{1: out of stock}} (A);
+  \draw[arr] (A) -| node[t, pos=0.25, below]{\tr{0 (défaut)}{0 (default)}} (W);
+  \node[note, anchor=north west] at (-2.3,-3.3) {\tr{étiquettes : valeur renvoyée par \texttt{exitValue()}}{labels: value returned by \texttt{exitValue()}}};
+\end{tikzpicture}
+\end{document}

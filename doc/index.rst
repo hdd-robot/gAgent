@@ -38,7 +38,6 @@ symboliques (HTN/PDDL) et d'agents neuraux (LLM).
    api/core
    api/messaging
    api/env
-   api/comm
    api/utils
 
 .. toctree::

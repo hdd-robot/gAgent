@@ -1,205 +1,141 @@
-# Contributing to gAgent
+# Contribuer à gAgent
 
-Thank you for your interest in contributing to gAgent! This document provides guidelines and instructions for contributing.
+Merci de votre intérêt pour gAgent. Ce document dit comment signaler un
+problème, demander de l'aide et proposer une modification.
 
-## Code of Conduct
+Le dépôt de référence est sur Codeberg :
+<https://codeberg.org/hdd-robot/gAgent>. Les tickets, les demandes de
+fusion (pull requests) et les discussions s'y font. Les tickets se
+lisent sans compte ; il faut un compte Codeberg (gratuit) pour en ouvrir.
 
-- Be respectful and inclusive
-- Focus on constructive feedback
-- Help create a welcoming environment for all contributors
+## Signaler un bug
 
-## Getting Started
+Ouvrez un ticket : <https://codeberg.org/hdd-robot/gAgent/issues>.
+Cherchez d'abord si le problème est déjà signalé. Un bon ticket donne :
 
-1. Fork the repository
-2. Clone your fork: `git clone https://github.com/YOUR_USERNAME/gAgent.git`
-3. Create a feature branch: `git checkout -b feature/your-feature-name`
-4. Make your changes
-5. Test your changes
-6. Commit with clear messages
-7. Push to your fork
-8. Create a Pull Request
+- la version de gAgent (`git describe --tags`, ou la version du CHANGELOG) ;
+- le système, le compilateur et la version de CMake ;
+- les commandes lancées et ce qui s'est passé (message d'erreur complet,
+  sortie de `ctest --output-on-failure`) ;
+- si possible, un petit programme qui reproduit le problème. Un
+  programme qui tourne en simulation (`SimTransport`) ou avec
+  `MockTransport` est l'idéal : il se rejoue à l'identique.
 
-## Development Setup
+Pour une faille de sécurité (en particulier en mode cluster), écrivez
+plutôt directement au mainteneur, sans ticket public.
 
-### Prerequisites
+## Demander de l'aide
+
+Ouvrez un ticket avec l'étiquette « question ». Lisez d'abord la
+documentation (`doc/`, construite avec Sphinx) : le guide de démarrage
+`QUICKSTART.md`, les tutoriels et le guide de migration vers la
+version 2 (`doc/pages/migration.rst`).
+
+## Proposer une modification
+
+1. Pour un changement important (nouvelle fonction, changement d'API),
+   ouvrez d'abord un ticket pour en discuter.
+2. Faites un fork sur Codeberg, puis clonez-le :
+   `git clone https://codeberg.org/VOTRE_COMPTE/gAgent.git`
+3. Créez une branche : `git checkout -b ma-modification`
+4. Modifiez le code, ajoutez un test, mettez à jour la documentation
+   et la section `[Unreleased]` du `CHANGELOG.md`.
+5. Vérifiez que tout compile sans avertissement et que tous les tests
+   passent (voir plus bas).
+6. Poussez la branche et ouvrez une demande de fusion vers `master`.
+
+L'intégration continue (Woodpecker, `.woodpecker/ci.yaml`) compile le
+projet et lance tous les tests sur chaque demande de fusion. Elle doit
+être verte avant la fusion.
+
+## Préparer l'environnement
+
+### Dépendances
 
 ```bash
-# Ubuntu/Debian
-sudo apt-get install build-essential cmake qtbase5-dev libboost-all-dev libconfig++-dev nlohmann-json3-dev
-
-# Fedora/RHEL
-sudo dnf install gcc-c++ cmake qt5-qtbase-devel boost-devel libconfig-devel json-devel
+# Ubuntu / Debian
+sudo apt install build-essential cmake pkg-config flex bison \
+    libboost-all-dev libconfig++-dev libzmq3-dev nlohmann-json3-dev \
+    python3 python3-venv
 ```
 
-### Building
+Les bibliothèques tierces sont installées par le système et trouvées par
+CMake (`find_package`) ; elles ne sont jamais copiées dans le dépôt.
+
+Le module optionnel `gagent_splanner` (validation de plans PDDL) demande
+en plus S-Planner installé, et l'option `-DGAGENT_WITH_SPLANNER=ON`.
+
+### Compiler et tester
 
 ```bash
-mkdir build && cd build
-cmake .. -DCMAKE_BUILD_TYPE=Debug
-make -j$(nproc)
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug
+cmake --build build -j"$(nproc)"
+ctest --test-dir build --output-on-failure
 ```
 
 ### Sanitizers
 
 ```bash
-cmake .. -DCMAKE_BUILD_TYPE=Debug -DGAGENT_SANITIZE=thread      # ou address, undefined, address,undefined
-make -j$(nproc)
-setarch -R ctest --output-on-failure   # ThreadSanitizer : désactiver l'ASLR sur les noyaux récents
+cmake -S . -B build-tsan -DCMAKE_BUILD_TYPE=Debug -DGAGENT_SANITIZE=thread   # ou address, undefined, address,undefined
+cmake --build build-tsan -j"$(nproc)"
+cd build-tsan && setarch -R ctest --output-on-failure   # ThreadSanitizer : désactiver l'ASLR sur les noyaux récents
 ```
 
-## Coding Standards
+### Paquet Python
 
-### C++ Guidelines
-
-- **Standard**: C++17 or later
-- **Formatting**: Use `.clang-format` (run `clang-format -i file.cpp`)
-- **Naming**:
-  - Classes: `PascalCase`
-  - Functions/methods: `camelCase`
-  - Variables: `snake_case` for locals, `camelCase` for members
-  - Constants: `UPPER_SNAKE_CASE`
-  - Namespaces: lowercase
-
-### Best Practices
-
-1. **Memory Management**
-   - Use smart pointers (`std::unique_ptr`, `std::shared_ptr`)
-   - Avoid raw `new`/`delete`
-   - Follow RAII principles
-
-2. **Error Handling**
-   - Use exceptions for exceptional cases
-   - Return `std::optional` for nullable returns
-   - Document error conditions
-
-3. **Thread Safety**
-   - Document thread-safety guarantees
-   - Use `std::mutex`, `std::lock_guard`
-   - Avoid shared mutable state
-
-4. **Documentation**
-   - Use Doxygen comments for public APIs
-   - Include examples in documentation
-   - Keep comments up-to-date
-
-### Example Code Style
-
-```cpp
-/**
- * @brief Brief description of the class
- * 
- * Detailed description of what this class does,
- * its purpose, and how to use it.
- */
-class MyAgent : public Agent {
-public:
-    /**
-     * @brief Constructor
-     * @param name Agent name
-     */
-    explicit MyAgent(const std::string& name);
-    
-    /**
-     * @brief Initialize the agent
-     * @return true if initialization succeeds
-     */
-    bool initialize();
-    
-private:
-    std::string agent_name_;
-    std::unique_ptr<Behaviour> behaviour_;
-};
-```
-
-## Testing
-
-### Writing Tests
-
-- Place tests in `test_agent/` directory
-- Use descriptive test names
-- Test both success and failure cases
-- Aim for high code coverage
-
-### Running Tests
+Le côté Python des agents LLM (`python/gagent_py`) s'installe avec pip :
 
 ```bash
-cd build
-ctest --output-on-failure
+pip install ./python               # ou "./python[anthropic]", "./python[openai]"
 ```
 
-## Pull Request Process
+## Règles d'écriture du code
 
-1. **Before Submitting**
-   - Ensure code compiles without warnings
-   - Run all tests
-   - Update documentation if needed
-   - Format code with clang-format
+- **C++17**, mis en forme avec `.clang-format` (`clang-format -i fichier.cpp`).
+- **Noms** : classes en `PascalCase`, fonctions et méthodes en
+  `camelCase`, variables locales en `snake_case`, constantes en
+  `UPPER_SNAKE_CASE`, espaces de noms en minuscules.
+- **Mémoire** : pointeurs intelligents et RAII, pas de `new` / `delete` nus.
+- **Erreurs** : exceptions pour les cas exceptionnels, `std::optional`
+  pour une valeur qui peut manquer ; documenter les erreurs possibles.
+- **Concurrence** : un `action()` de behaviour ne doit jamais bloquer
+  l'agent (voir `doc/pages/behaviours.rst`) ; un calcul long passe par
+  `runAsync`. Documenter ce qui est sûr entre threads.
+- **Documentation** : commentaires Doxygen pour toute l'API publique.
 
-2. **PR Description**
-   - Describe what changes were made
-   - Explain why the changes are needed
-   - Reference related issues
+## Tests
 
-3. **Review Process**
-   - Address reviewer feedback
-   - Keep commits clean and logical
-   - Rebase on master if needed
+- Un test par fichier dans `tests/`, déclaré dans `tests/CMakeLists.txt`
+  avec `add_gagent_test`.
+- Préférer `MockTransport` ou la simulation (`SimTransport`, horloge
+  simulée) aux vrais processus : le test est rapide et reproductible.
+- Tester aussi les cas d'échec (message refusé, délai dépassé, agent absent).
+- Aucun test ne doit appeler un vrai LLM ni demander une clé d'API :
+  utiliser le fournisseur `echo`, un faux client ou le rejeu
+  (`replay_path`).
 
-## Commit Messages
+## Messages de commit
 
-Follow conventional commits format:
+Une seule ligne, en français, qui dit ce que fait le commit (par
+exemple : « Protocole Propose : délai de réponse configurable »).
 
-```
-type(scope): subject
+## Fonctionnement du projet
 
-body
+gAgent est développé au LISV (UVSQ, Université Paris-Saclay) et maintenu
+par Halim Djerroud. Le mainteneur relit les tickets et les demandes de
+fusion et décide de leur intégration. La réponse vient en général sous
+deux semaines ; ce délai n'est pas garanti. Les versions suivent le
+versionnage sémantique (`MAJEUR.MINEUR.CORRECTIF`) et sont décrites dans
+`CHANGELOG.md`.
 
-footer
-```
+## Code de conduite
 
-**Types**: feat, fix, docs, style, refactor, test, chore
+Soyez respectueux et bienveillants. Les critiques portent sur le code,
+jamais sur les personnes. Le mainteneur peut fermer une discussion ou
+bloquer un compte qui ne respecte pas cette règle.
 
-**Examples**:
-```
-feat(agent): add support for delayed behaviors
+## Licence
 
-fix(messaging): resolve race condition in message queue
-
-docs(readme): update installation instructions
-```
-
-## Areas for Contribution
-
-### High Priority
-
-- [ ] Migrate to smart pointers
-- [ ] Add comprehensive unit tests
-- [ ] Improve error handling
-- [ ] Add logging framework
-- [ ] Thread safety improvements
-
-### Medium Priority
-
-- [ ] Performance optimizations
-- [ ] Extended FIPA-ACL support
-- [ ] Better documentation
-- [ ] More example agents
-- [ ] Docker support
-
-### Good First Issues
-
-- Documentation improvements
-- Code formatting fixes
-- Adding code comments
-- Simple bug fixes
-- Test additions
-
-## Questions?
-
-- Open an issue for bugs or feature requests
-- Use GitHub Discussions for questions
-- Check existing issues before creating new ones
-
-## License
-
-By contributing, you agree that your contributions will be licensed under the GNU General Public License, version 3 or any later version (GPL-3.0-or-later).
+En contribuant, vous acceptez que votre contribution soit publiée sous la
+licence GNU GPL version 3 ou ultérieure (GPL-3.0-or-later), comme le reste
+du projet.

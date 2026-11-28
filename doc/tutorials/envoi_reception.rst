@@ -208,7 +208,9 @@ Exemple complet - deux agents qui se parlent
 ---------------------------------------------
 
 Voici un exemple minimal : Alice envoie un message à Bob, Bob lui
-répond, Alice affiche la réponse.
+répond, Alice affiche la réponse. Dans un behaviour, on ne bloque pas sur
+``acl_receive()`` : on lit avec ``receive()``, et s'il n'y a rien, on
+rend la main avec ``block()`` (réveil à l'arrivée d'un message).
 
 .. code-block:: cpp
 
@@ -217,7 +219,6 @@ répond, Alice affiche la réponse.
    #include <gagent/core/AgentCore.hpp>
    #include <gagent/messaging/ACLMessage.hpp>
    #include <gagent/messaging/AgentIdentifier.hpp>
-   #include <gagent/messaging/AclMQ.hpp>
    #include <iostream>
 
    using namespace gagent;
@@ -227,24 +228,23 @@ répond, Alice affiche la réponse.
 
    class BobBehaviour : public Behaviour {
    public:
-       BobBehaviour(Agent* ag) : Behaviour(ag) {}
+       explicit BobBehaviour(Agent* ag) : Behaviour(ag) { listen("bob"); }
 
        void onStart() override {
-           acl_bind("bob");
+           claim(MessageTemplate::any());   // ouvre la boîte de réception "bob"
        }
 
        void action() override {
-           auto opt = acl_receive("bob", 5000);
-           if (!opt) return;
+           auto question = receive();        // ne bloque jamais
+           if (!question) { block(); return; }   // rien : attendre le prochain message
 
-           const ACLMessage& question = *opt;
-           std::cout << "[Bob] Reçu de " << question.getSender().name
-                     << " : " << question.getContent() << std::endl;
+           std::cout << "[Bob] Reçu de " << question->getSender().name
+                     << " : " << question->getContent() << std::endl;
 
-           ACLMessage reponse = question.createReply(ACLMessage::Performative::INFORM);
+           ACLMessage reponse = question->createReply(ACLMessage::Performative::INFORM);
            reponse.setSender (AgentIdentifier{"bob"});
            reponse.setContent("42");
-           acl_send(question.getSender().name, reponse);
+           send(reponse);
        }
 
        bool done() override { return false; }   // tourne en continu
@@ -260,35 +260,39 @@ répond, Alice affiche la réponse.
    // -- Alice : envoie une question et attend la réponse ---------------------
 
    class AliceBehaviour : public Behaviour {
-       bool done_ = false;
+       bool fini_ = false;
+       time::TimePoint limite_;
    public:
-       AliceBehaviour(Agent* ag) : Behaviour(ag) {}
+       explicit AliceBehaviour(Agent* ag) : Behaviour(ag) { listen("alice"); }
 
        void onStart() override {
-           acl_bind("alice");
-       }
+           claim(MessageTemplate::any());
 
-       void action() override {
            // Envoyer la question
            ACLMessage question(ACLMessage::Performative::REQUEST);
            question.setSender  (AgentIdentifier{"alice"});
            question.addReceiver(AgentIdentifier{"bob"});
            question.setContent ("quelle est la réponse à tout ?");
            question.setConversationId("conv-001");
-           acl_send("bob", question);
+           send(question);
 
-           // Attendre la réponse (5 secondes max)
-           auto opt = acl_receive("alice", 5000);
-           if (!opt) {
-               std::cout << "[Alice] Pas de réponse." << std::endl;
-           } else {
-               std::cout << "[Alice] Réponse de " << opt->getSender().name
-                         << " : " << opt->getContent() << std::endl;
-           }
-           done_ = true;
+           limite_ = now() + std::chrono::seconds(5);   // 5 secondes au plus
        }
 
-       bool done() override { return done_; }
+       void action() override {
+           if (auto rep = receive()) {
+               std::cout << "[Alice] Réponse de " << rep->getSender().name
+                         << " : " << rep->getContent() << std::endl;
+               fini_ = true;
+           } else if (now() >= limite_) {
+               std::cout << "[Alice] Pas de réponse." << std::endl;
+               fini_ = true;
+           } else {
+               blockUntil(limite_);          // réveil sur message ou à l'échéance
+           }
+       }
+
+       bool done() override { return fini_; }
    };
 
    class AliceAgent : public Agent {
@@ -337,3 +341,6 @@ Résumé des fonctions
      - Attend un message, retourne vide si timeout
    * - ``msg.createReply(performative)``
      - Crée une réponse en reprenant les champs de conversation
+   * - ``listen()``, ``claim()``, ``receive()``, ``block()``
+     - Dans un behaviour : recevoir sans bloquer le thread de l'agent
+       (exemple complet ci-dessus)

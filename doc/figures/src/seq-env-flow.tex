@@ -1,0 +1,15 @@
+\input{common}
+\begin{document}
+\begin{tikzpicture}
+  \node[actor] (A) at (0,0) {Agent};
+  \node[actor=env] (E) at (5.5,0) {\tr{Environnement}{Environment}};
+  \node[actor=plat] (V) at (11,0) {agentview};
+  \lifelines{5.2}{A,E,V}
+  \side{A}{0.9}{\texttt{setAttribut(...)}}
+  \msg{A}{E}{1.7}{attributUpdated()}
+  \side{E}{2.5}{\texttt{make\_agent()}\\\tr{reconstruit la vue}{rebuilds the view}}
+  \msg{V}{E}{3.6}{GET\_AGENTS}
+  \msg[ans]{E}{V}{4.4}{JSON}
+  \side{V}{4.9}{\tr{affiche la carte}{draws the map}}
+\end{tikzpicture}
+\end{document}

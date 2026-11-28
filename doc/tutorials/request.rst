@@ -13,16 +13,8 @@ formule sa demande, le prestataire peut accepter et livrer, refuser, ou
 signaler un problème. Le protocole Request formalise exactement ce
 scénario.
 
-.. code-block:: text
-
-   Demandeur                        Exécuteur
-       |                                |
-       |-------- REQUEST --------------->|  "fais ceci"
-       |                                |
-       |<------- INFORM -----------------|  succès, voici le résultat
-       |   ou    REFUSE                  |  refus, voici pourquoi
-       |   ou    AGREE + INFORM          |  accepté, résultat à venir
-       |   ou    AGREE + FAILURE         |  accepté, mais échec en cours d'exécution
+.. figure:: /figures/fr/seq-request.svg
+   :align: center
 
 Le cas le plus fréquent est **REQUEST -> INFORM** : la demande aboutit
 directement. Les autres cas permettent de gérer les situations plus
@@ -179,16 +171,12 @@ l'``INFORM`` une fois le travail terminé (FIPA SC00026H §3.4).
 Il suffit de surcharger **deux méthodes** dans ``RequestParticipant`` :
 
 - ``prepareAgree()`` - retourner ``true`` pour déclencher l'envoi automatique du ``AGREE``
-- ``handleRequest()`` - votre traitement (peut bloquer, le ``AGREE`` est déjà parti)
+- ``handleRequest()`` - votre traitement (le ``AGREE`` est déjà parti)
 
-.. note::
-
-   Cet exemple attend dans ``action()`` (``acl_receive`` avec délai, ou
-   ``sleep_for``). Il fonctionne en gAgent 2.0, mais il bloque le thread de
-   l'agent pendant l'attente, donc ses autres behaviours. Style recommandé :
-   ``receive()`` puis ``block()`` ; pour un calcul long, ``runAsync()`` ;
-   pour garder ce code tel quel, ``addThreadedBehaviour()``. Voir
-   :doc:`../pages/migration`.
+``handleRequest()`` s'exécute sur le thread de l'agent. Un traitement qui
+attend ou qui calcule longtemps bloquerait les autres behaviours de
+l'agent : on ajoute donc ce participant avec ``addThreadedBehaviour()``,
+qui lui donne son propre thread.
 
 .. code-block:: cpp
 
@@ -213,6 +201,14 @@ Il suffit de surcharger **deux méthodes** dans ``RequestParticipant`` :
        }
    };
 
+   class AgentServiceLent : public Agent {
+   public:
+       void setup() override {
+           // son propre thread : l'attente ne bloque pas les autres behaviours
+           addThreadedBehaviour(new ServiceLent(this));
+       }
+   };
+
 Côté demandeur, ``handleAgree()`` est appelé dès réception du ``AGREE`` :
 
 .. code-block:: cpp
@@ -233,14 +229,8 @@ Côté demandeur, ``handleAgree()`` est appelé dès réception du ``AGREE`` :
 
 Le flux complet est alors :
 
-.. code-block:: text
-
-   Client                    ServiceLent
-     |---- REQUEST -------------->|
-     |                            |  prepareAgree() retourne true
-     |<--- AGREE -----------------|  "j'ai reçu, je travaille"
-     |                            |  handleRequest() s'exécute (3s)
-     |<--- INFORM ----------------|  "traitement terminé"
+.. figure:: /figures/fr/seq-request-agree.svg
+   :align: center
 
 .. note::
 

@@ -1,0 +1,59 @@
+% Préambule commun des figures de la documentation gAgent.
+% Chaque figure src/<nom>.tex est compilée deux fois (fr et en) par le
+% Makefile : \tr{texte français}{English text} choisit la langue.
+\documentclass[tikz,border=6pt]{standalone}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage[scaled=0.92]{helvet}
+\usepackage[scaled=0.86]{beramono}
+\renewcommand{\familydefault}{\sfdefault}
+\usetikzlibrary{arrows.meta,positioning,fit,calc,shapes.geometric,shapes.misc,shapes.symbols,backgrounds}
+
+\providecommand{\figlang}{fr}
+\makeatletter
+\def\tr@fr#1#2{#1}
+\def\tr@en#1#2{#2}
+\newcommand{\tr}[2]{\csname tr@\figlang\endcsname{#1}{#2}}
+\makeatother
+
+% Palette (lisible sur fond clair)
+\definecolor{agent}{HTML}{2F6DB5}
+\definecolor{plat}{HTML}{5B6770}
+\definecolor{llm}{HTML}{C8641E}
+\definecolor{ok}{HTML}{2E8B57}
+\definecolor{ko}{HTML}{B03A2E}
+\definecolor{env}{HTML}{7A4FA3}
+
+\tikzset{
+  every node/.style={font=\small},
+  box/.style={draw=#1, fill=#1!10, rounded corners=3pt, align=center,
+              inner sep=5pt, minimum height=8mm, line width=0.7pt},
+  box/.default=agent,
+  frame/.style={draw=#1, rounded corners=5pt, line width=0.7pt, dashed,
+                inner sep=8pt},
+  frame/.default=plat,
+  title/.style={font=\small\bfseries, text=#1},
+  title/.default=plat,
+  arr/.style={-{Stealth[length=2.4mm]}, line width=0.7pt},
+  darr/.style={{Stealth[length=2.4mm]}-{Stealth[length=2.4mm]}, line width=0.7pt},
+  lbl/.style={font=\footnotesize, fill=white, inner sep=1.5pt},
+  code/.style={font=\footnotesize\ttfamily},
+  % diagrammes de séquence
+  actor/.style={draw=#1, fill=#1!10, rounded corners=3pt, minimum width=24mm,
+                minimum height=8mm, align=center, line width=0.7pt},
+  actor/.default=agent,
+  lifeline/.style={draw=plat!70, dashed, line width=0.6pt},
+  msg/.style={-{Stealth[length=2.4mm]}, line width=0.7pt},
+  ans/.style={-{Stealth[length=2.4mm]}, line width=0.7pt, densely dashed},
+  mlbl/.style={font=\footnotesize\ttfamily, fill=white, inner sep=1pt},
+  note/.style={font=\footnotesize\itshape, text=plat, align=left},
+}
+
+% \msg[style]{de}{vers}{y}{étiquette} : flèche horizontale à la profondeur y
+\newcommand{\msg}[5][msg]{%
+  \draw[#1] ($(#2)+(0,-#4)$) -- node[mlbl, above=1pt] {#5} ($(#3)+(0,-#4)$);}
+% \lifelines{y}{liste d'acteurs}
+\newcommand{\lifelines}[2]{%
+  \foreach \a in {#2} { \draw[lifeline] (\a.south) -- ($(\a)+(0,-#1)$); }}
+% \side{acteur}{y}{texte} : note à droite d'une ligne de vie
+\newcommand{\side}[3]{\node[note, anchor=west] at ($(#1)+(0.25,-#2)$) {#3};}

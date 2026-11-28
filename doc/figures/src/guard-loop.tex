@@ -1,0 +1,13 @@
+\input{common}
+\begin{document}
+\begin{tikzpicture}[node distance=8mm and 14mm]
+  \node[box=llm, minimum width=36mm] (l) {\textbf{LLM}\\\tr{« je veux faire X »}{``I want to do X''}\\\footnotesize\tr{(il propose)}{(it proposes)}};
+  \node[diamond, draw=agent, fill=agent!10, aspect=2.4, inner sep=1pt, line width=0.7pt, below=of l, align=center] (v) {\tr{validateurs}{validators}\\\tr{X est correct ?}{is X correct?}};
+  \node[box=ok, below left=10mm and 4mm of v, minimum width=36mm] (e) {\tr{l'agent exécute X}{the agent executes X}};
+  \node[box=ko, below right=10mm and 4mm of v, minimum width=44mm] (r) {\tr{rien n'est fait}{nothing is done}\\\footnotesize\tr{le LLM reçoit la raison}{the LLM receives the reason}};
+  \draw[arr] (l) -- node[lbl, right]{\texttt{call}} (v);
+  \draw[arr] (v) -| node[lbl, pos=0.25, above]{\tr{oui}{yes}} (e);
+  \draw[arr] (v) -| node[lbl, pos=0.25, above]{\tr{non}{no}} (r);
+  \draw[arr] (r.east) -- ++(0.6,0) |- node[lbl, pos=0.75, above]{\tr{proposer autre chose}{propose something else}} (l.east);
+\end{tikzpicture}
+\end{document}

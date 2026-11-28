@@ -1,0 +1,14 @@
+\input{common}
+\begin{document}
+\begin{tikzpicture}
+  \node[box=plat, minimum width=30mm] (n) at (0,0) {\tr{Navigateur}{Browser}\\\footnotesize\tr{rendu SVG}{SVG rendering}};
+  \node[box, minimum width=34mm] (v) at (6,0) {\textbf{agentview}\\\footnotesize HTTP :8080};
+  \node[box=env, minimum width=34mm, font=\footnotesize] (e) at (3.2,-2.6) {\tr{Environnement}{Environment}\\\texttt{/tmp/gagent\_env.sock}};
+  \node[box=plat, minimum width=34mm, font=\footnotesize] (a) at (8.8,-2.6) {AMS\\\texttt{/tmp/gagent\_ams.sock}};
+  \draw[arr] ([yshift=2mm]n.east) -- node[lbl, above]{GET /api/agents} ([yshift=2mm]v.west);
+  \draw[arr] ([yshift=-2mm]v.west) -- node[lbl, below]{JSON} ([yshift=-2mm]n.east);
+  \draw[arr] (v) -- node[lbl, left=2pt, font=\footnotesize\ttfamily]{EnvClient} (e);
+  \draw[arr] (v) -- node[lbl, right=2pt, font=\footnotesize\ttfamily]{AMSClient} (a);
+  \node[note, anchor=north] at ($(n.south)+(0,-0.2)$) {\tr{interrogation JS toutes les 500 ms}{JS polling every 500 ms}};
+\end{tikzpicture}
+\end{document}

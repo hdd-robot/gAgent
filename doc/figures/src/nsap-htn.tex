@@ -1,0 +1,19 @@
+\input{common}
+\begin{document}
+\begin{tikzpicture}[node distance=7mm and 10mm, b/.style={box=#1, font=\footnotesize, minimum width=30mm}]
+  \node[b=agent] (d) {\texttt{decompose(\tr{tâche}{task})}\\\tr{génère les sous-tâches}{generates the subtasks}};
+  \node[b=env, below=of d] (p) {\texttt{push\_nsap()}\\\tr{point de choix}{choice point}};
+  \node[b=agent, below=of p] (m) {\tr{essaie la méthode}{try method} M\(_i\)};
+  \node[diamond, draw=llm, fill=llm!10, aspect=2, inner sep=1pt, line width=0.7pt, below=of m, font=\footnotesize] (q) {\tr{succès ?}{success?}};
+  \node[b=ok, right=of q] (c) {\tr{continuer}{continue}};
+  \node[b=env, left=of q] (r) {\texttt{pull\_nsap()}\\\tr{essaie}{try} M\(_{i+1}\)};
+  \node[b=ko, below=of r] (f) {\tr{toutes échouées :}{all failed:}\\\texttt{pull\_nsap()}, \tr{échec}{failure}};
+  \node[b=ok, below=of c] (x) {\tr{solution trouvée :}{solution found:}\\\texttt{clear\_nsap()}, \tr{exécution}{execution}};
+  \draw[arr] (d) -- (p); \draw[arr] (p) -- (m); \draw[arr] (m) -- (q);
+  \draw[arr] (q) -- node[lbl, above]{\tr{oui}{yes}} (c);
+  \draw[arr] (q) -- node[lbl, above]{\tr{non}{no}} (r);
+  \draw[arr] (r.north) |- (m.west);
+  \draw[arr] (r) -- (f);
+  \draw[arr] (c) -- (x);
+\end{tikzpicture}
+\end{document}

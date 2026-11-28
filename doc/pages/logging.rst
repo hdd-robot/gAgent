@@ -3,13 +3,19 @@ Logging structuré (JSON Lines)
 
 gAgent dispose de deux systèmes de logs indépendants et complémentaires :
 
-+------------------+----------------------------+-----------------------------+
-| Mode             | Activation                 | Format                      |
-+==================+============================+=============================+
-| **Texte**        | toujours actif (stdout)    | ``YYYY-MM-DD HH:MM:SS [LVL] msg`` |
-+------------------+----------------------------+-----------------------------+
-| **JSON Lines**   | variable ``GAGENT_LOG``    | un objet JSON par ligne     |
-+------------------+----------------------------+-----------------------------+
+.. list-table::
+   :header-rows: 1
+   :widths: 18 32 50
+
+   * - Mode
+     - Activation
+     - Format
+   * - **Texte**
+     - toujours actif (stdout)
+     - ``YYYY-MM-DD HH:MM:SS [LVL] msg``
+   * - **JSON Lines**
+     - variable ``GAGENT_LOG``
+     - un objet JSON par ligne
 
 Le mode JSON Lines est conçu pour l'ingestion dans des outils comme
 **ELK** (Elasticsearch/Kibana) ou **Grafana/Loki**.

@@ -1,0 +1,19 @@
+\input{common}
+\begin{document}
+\begin{tikzpicture}
+  \node[actor] (S) at (0,0) {\tr{Abonné}{Subscriber}\\\footnotesize\texttt{SubscribeInitiator}};
+  \node[actor] (P) at (7,0) {\tr{Éditeur}{Publisher}\\\footnotesize\texttt{SubscribeParticipant}};
+  \lifelines{7.4}{S,P}
+  \msg{S}{P}{1.2}{SUBSCRIBE}
+  \msg[ans]{P}{S}{2.1}{AGREE}
+  \side{P}{2.1}{\tr{(ou REFUSE : fin)}{(or REFUSE: end)}}
+  \node[box=env, font=\footnotesize, anchor=east] at ($(P)+(-0.15,-3.0)$) {\tr{événement}{event}};
+  \msg[ans]{P}{S}{3.8}{INFORM}
+  \msg[ans]{P}{S}{4.5}{INFORM}
+  \side{P}{4.15}{\tr{notifications répétées\\(\texttt{notify()})}{repeated notifications\\(\texttt{notify()})}}
+  \msg{S}{P}{5.6}{CANCEL}
+  \side{P}{5.6}{\tr{désabonnement (facultatif)}{unsubscribe (optional)}}
+  \msg[ans]{P}{S}{6.6}{INFORM}
+  \side{P}{6.6}{\tr{confirmation finale (facultative)}{final confirmation (optional)}}
+\end{tikzpicture}
+\end{document}

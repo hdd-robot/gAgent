@@ -1,0 +1,33 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "gagent-py"
+version = "2.0.0"
+description = "Côté Python des agents LLM de gAgent : protocole PythonBehaviour et fournisseurs LLM (Anthropic, OpenAI, Ollama)"
+readme = "README.md"
+requires-python = ">=3.8"
+license = {text = "GPL-3.0-or-later"}
+authors = [{name = "Halim Djerroud"}]
+keywords = ["multi-agent", "FIPA", "LLM", "gAgent"]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "License :: OSI Approved :: GNU General Public License v3 or later (GPLv3+)",
+    "Operating System :: POSIX :: Linux",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+]
+# Aucune dépendance obligatoire : le fournisseur "echo" marche sans rien.
+dependencies = []
+
+[project.optional-dependencies]
+anthropic = ["anthropic"]
+openai = ["openai"]          # sert aussi pour "ollama" (API compatible)
+tous = ["anthropic", "openai"]
+
+[project.urls]
+Accueil = "https://codeberg.org/hdd-robot/gAgent"
+Tickets = "https://codeberg.org/hdd-robot/gAgent/issues"
+
+[tool.setuptools]
+packages = ["gagent_py"]

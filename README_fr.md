@@ -65,7 +65,13 @@ cluster).
 ## Dépendances
 
 ```bash
-sudo apt install build-essential cmake libboost-all-dev libconfig++-dev libzmq3-dev nlohmann-json3-dev
+sudo apt install build-essential cmake pkg-config flex bison libboost-all-dev libconfig++-dev libzmq3-dev nlohmann-json3-dev python3 python3-venv
+```
+
+Côté Python des agents LLM (facultatif) :
+
+```bash
+pip install ./python               # ou "./python[anthropic]", "./python[openai]"
 ```
 
 ## Build

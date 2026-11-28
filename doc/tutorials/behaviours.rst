@@ -2,7 +2,7 @@
 ==================
 
 Un behaviour est une **tâche** que vous confiez à un agent. L'agent peut
-en avoir plusieurs, qui s'exécutent toutes en même temps, de façon
+en avoir plusieurs, qui s'exécutent à tour de rôle, chacune de façon
 indépendante.
 
 Ce tutoriel présente les différents types de behaviours disponibles et
@@ -48,7 +48,7 @@ Vue d'ensemble des types
    * - ``SequentialBehaviour``
      - Enchaîner plusieurs sous-behaviours dans l'ordre
    * - ``ParallelBehaviour``
-     - Exécuter plusieurs sous-behaviours en même temps
+     - Faire avancer plusieurs sous-behaviours à chaque tour
    * - ``FSMBehaviour``
      - Machine à états finis - un état = un behaviour
 
@@ -71,13 +71,21 @@ ce que fait l'agent, et ``done()`` pour dire quand il doit s'arrêter.
 
        void action() override {
            std::cout << "Compteur : " << ++count_ << std::endl;
-           sleep(1);
+           block(std::chrono::seconds(1));
        }
 
        bool done() override {
            return count_ >= 10;
        }
    };
+
+.. note::
+
+   ``block(d)`` rend la main au thread de l'agent : la prochaine
+   ``action()`` a lieu au plus tard ``d`` plus tard (plus tôt si un message
+   arrive pour ce behaviour). N'appelez jamais ``sleep()`` dans
+   ``action()`` : les behaviours d'un agent s'exécutent à tour de rôle sur
+   un seul thread, et une attente les bloquerait tous.
 
 Vous pouvez aussi utiliser ``onStart()`` et ``onEnd()`` pour exécuter du
 code une seule fois au début et à la fin :
@@ -95,7 +103,7 @@ code une seule fois au début et à la fin :
 
        void action() override {
            std::cout << "Travail en cours... (" << ++count_ << ")" << std::endl;
-           sleep(1);
+           block(std::chrono::seconds(1));
        }
 
        bool done() override {
@@ -157,7 +165,7 @@ messages entrants, maintenir un état actif en permanence.
            if (temperature > 80.0f) {
                std::cout << "ALERTE : température critique !" << std::endl;
            }
-           sleep(5);  // vérifie toutes les 5 secondes
+           block(std::chrono::seconds(5));  // revérifie dans 5 secondes
        }
    };
 
@@ -222,9 +230,9 @@ Combiner plusieurs behaviours
 ------------------------------
 
 Un agent peut avoir autant de behaviours que nécessaire. Ils s'exécutent
-tous **en même temps**, chacun de façon indépendante.
+**à tour de rôle** sur le thread de l'agent, chacun de façon indépendante.
 
-**Exemple - un agent de supervision avec trois tâches simultanées :**
+**Exemple - un agent de supervision avec trois tâches :**
 
 .. code-block:: cpp
 
@@ -242,7 +250,7 @@ tous **en même temps**, chacun de façon indépendante.
        }
    };
 
-Les trois tâches tournent en parallèle dès que l'agent démarre.
+Les trois tâches démarrent avec l'agent et s'exécutent à tour de rôle.
 L'agent s'arrête lorsque tous ses behaviours sont terminés - ici,
 ``SurveillanceBehaviour`` et ``PublicationEtat`` étant cycliques,
 l'agent tourne jusqu'à Ctrl+C.
@@ -289,7 +297,7 @@ le suivant démarre.
        EtapeTraitement(Agent* ag) : Behaviour(ag) {}
        void action() override {
            std::cout << "Étape 2 : traitement " << ++steps_ << "/3" << std::endl;
-           sleep(1);
+           block(std::chrono::seconds(1));
        }
        bool done() override { return steps_ >= 3; }
    };
@@ -335,7 +343,7 @@ de fin est configurable :
 
        void action() override {
            std::cout << nom_ << " : lecture " << ++lectures_ << std::endl;
-           sleep(1);
+           block(std::chrono::seconds(1));
        }
        bool done() override { return lectures_ >= 5; }
    };
@@ -371,7 +379,7 @@ Chaque état est un behaviour. Quand un état est terminé, sa méthode
 
        void action() override {
            std::cout << "Feu : " << couleur_ << std::endl;
-           sleep(2);
+           block(std::chrono::seconds(2));
        }
        int exitValue() override { return exit_val_; }
    };
@@ -416,25 +424,8 @@ Le graphe ci-dessous montre les états et les transitions conditionnelles.
 Les labels sur les flèches correspondent aux valeurs retournées par
 ``exitValue()``.
 
-.. graphviz::
-
-   digraph distributeur {
-       rankdir=LR;
-       node [shape=rectangle, style=rounded, fontname="sans-serif"];
-       edge [fontname="sans-serif", fontsize=10];
-
-       start  [shape=point, width=0.2];
-       DIST   [label="DISTRIBUTION\n(last)", shape=doublecircle];
-       ANNUL  [label="ANNULATION\n(last)",   shape=doublecircle];
-
-       start       -> ATTENTE;
-       ATTENTE     -> SELECTION    [label=" 0 : monnaie insérée"];
-       SELECTION   -> VERIFICATION [label=" 0 : produit choisi"];
-       SELECTION   -> ANNULATION   [label=" 1 : annulé"];
-       VERIFICATION -> DISTRIBUTION [label=" 0 : en stock"];
-       VERIFICATION -> ANNULATION  [label=" 1 : rupture"];
-       ANNULATION  -> ATTENTE      [label=" 0 (défaut)"];
-   }
+.. figure:: /figures/fr/fsm-vending.svg
+   :align: center
 
 Correspondance graphe -> code :
 
@@ -452,7 +443,7 @@ Correspondance graphe -> code :
            std::cout << "[distributeur] En attente d'une pièce...\n";
            ticks_ = 0;
        }
-       void action() override { sleep(1); ticks_++; }
+       void action() override { ticks_++; block(std::chrono::seconds(1)); }
        bool done()   override { return ticks_ >= 2; }    // 2s = pièce insérée
        int  exitValue() override { return 0; }
    };
@@ -467,7 +458,7 @@ Correspondance graphe -> code :
            std::cout << "[distributeur] Sélection du produit...\n";
            choix_ = 0;
        }
-       void action() override { sleep(1); choix_++; }
+       void action() override { choix_++; block(std::chrono::seconds(1)); }
        bool done()   override { return choix_ >= 1; }
        // 0 = produit choisi, 1 = annulé (simulé selon la parité)
        int  exitValue() override { return (choix_ % 2 == 0) ? 1 : 0; }

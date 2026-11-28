@@ -1,0 +1,20 @@
+\input{common}
+\begin{document}
+\begin{tikzpicture}[c/.style={box, font=\footnotesize\ttfamily, minimum height=7mm},
+   d/.style={font=\footnotesize, text=plat, align=left, anchor=west}]
+  \node[c] (B) at (0,0) {Behaviour};
+  \node[c] (S) at (-2.4,-1.4) {SimpleBehaviour};
+  \node[c=llm, draw=llm, fill=llm!10] (U) at (3.2,-1.4) {\tr{votre classe}{your class}};
+  \node[d, right=2pt of U] {\tr{\texttt{done()} libre :\\usage recommandé}{free \texttt{done()}:\\recommended use}};
+  \foreach \n/\l/\t [count=\i] in {O/OneShotBehaviour/{\tr{\texttt{action()} une fois}{\texttt{action()} once}},
+                                   Y/CyclicBehaviour/{\tr{boucle infinie (\texttt{done()} final)}{endless loop (final \texttt{done()})}},
+                                   W/WakerBehaviour/{\tr{attend N ms puis \texttt{onWake()}}{waits N ms, then \texttt{onWake()}}},
+                                   T/TickerBehaviour/{\tr{\texttt{onTick()} toutes les N ms}{\texttt{onTick()} every N ms}}} {
+    \node[c, anchor=west] (\n) at (-1.4,-1.5-\i*0.95) {\l};
+    \node[d] at ($(\n.east)+(0.2,0)$) {\t};
+    \draw[arr] (\n.west) -| (S.south);
+  }
+  \draw[arr] (S.north) |- (B.west);
+  \draw[arr] (U.north) |- (B.east);
+\end{tikzpicture}
+\end{document}

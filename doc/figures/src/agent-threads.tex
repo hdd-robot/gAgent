@@ -1,0 +1,16 @@
+\input{common}
+\begin{document}
+\begin{tikzpicture}[th/.style={box=#1, minimum width=44mm, align=left, font=\footnotesize}]
+  \node[th=agent, line width=1.2pt] (a) at (0,0) {\textbf{\tr{thread d'agent}{agent thread}}\\\tr{behaviours A, B, C à tour de rôle}{behaviours A, B, C one at a time}};
+  \node[th=plat] (r) at (-5.4,1.3) {\textbf{gagent-reader}\\\tr{lecteur ZeroMQ unique}{single ZeroMQ reader}};
+  \node[th=plat] (s) at (-5.4,-1.3) {\textbf{gagent-signals}\\\tr{signaux}{signals} \texttt{SIG\_AGENT\_*}};
+  \node[th=llm] (y) at (5.4,1.3) {\textbf{gagent-async}\\\tr{calculs}{computations} \texttt{runAsync}};
+  \node[th=env, dashed] (t) at (5.4,-1.3) {\textbf{ThreadedBehaviour}\\\tr{code bloquant (option)}{blocking code (optional)}};
+  \draw[arr] (r) -- node[lbl, above, sloped]{\tr{boîtes aux lettres}{mailboxes}} (a);
+  \draw[arr] (s) -- node[lbl, below, sloped]{\texttt{post()}} (a);
+  \draw[darr] (a) -- node[lbl, above, sloped]{\tr{résultat}{result}} (y);
+  \draw[darr] (a) -- (t);
+  \node[frame, fit=(a)(r)(s)(y)(t), inner sep=10pt] (f) {};
+  \node[title, anchor=south west] at (f.north west) {\tr{processus de l'agent (fork)}{agent process (fork)}};
+\end{tikzpicture}
+\end{document}

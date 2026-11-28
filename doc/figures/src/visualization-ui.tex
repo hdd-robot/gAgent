@@ -1,0 +1,27 @@
+\input{common}
+\begin{document}
+\begin{tikzpicture}[x=1cm,y=1cm]
+  % fenêtre
+  \draw[plat, fill=plat!8, rounded corners=3pt, line width=0.7pt] (0,0) rectangle (12,-0.8);
+  \node[anchor=west, font=\small\bfseries] at (0.25,-0.4) {gAgent Visualization};
+  \node[anchor=west, font=\footnotesize] at (5.2,-0.4) {3 agents};
+  \fill[ok] (7.3,-0.4) circle (0.09); \node[anchor=west, font=\footnotesize] at (7.4,-0.4) {live};
+  % canvas
+  \draw[plat, fill=white, line width=0.7pt] (0,-1.0) rectangle (8,-6.0);
+  \node[anchor=north west, note] at (0.1,-1.05) {\tr{canevas SVG}{SVG canvas} (\texttt{map\_width} x \texttt{map\_height})};
+  \fill[agent] (1.8,-3.0) circle (0.28); \node[font=\footnotesize] at (1.8,-3.55) {alice};
+  \fill[ko] (3.9,-4.2) rectangle ++(0.5,0.5); \node[font=\footnotesize] at (4.15,-4.45) {bob};
+  \fill[ok] (6.1,-2.4) -- ++(0.3,-0.55) -- ++(-0.6,0) -- cycle; \node[font=\footnotesize] at (6.1,-3.2) {carol};
+  % barre latérale
+  \draw[plat, fill=plat!5, line width=0.7pt] (8.2,-1.0) rectangle (12,-2.7);
+  \node[anchor=north west, font=\footnotesize\bfseries] at (8.3,-1.05) {\tr{Agents visuels}{Visual agents}};
+  \node[anchor=north west, font=\footnotesize, align=left] at (8.3,-1.45) {alice \quad ok\\bob \quad wait\\carol};
+  \draw[plat, fill=plat!5, line width=0.7pt] (8.2,-2.9) rectangle (12,-4.4);
+  \node[anchor=north west, font=\footnotesize\bfseries] at (8.3,-2.95) {AMS};
+  \node[anchor=north west, font=\footnotesize, align=left] at (8.3,-3.35) {alice \quad active\\bob \quad suspended};
+  \draw[plat, fill=plat!5, line width=0.7pt] (8.2,-4.6) rectangle (12,-6.0);
+  \node[anchor=north west, font=\footnotesize\bfseries] at (8.3,-4.65) {\tr{Rafraîchissement}{Refresh rate}};
+  \draw[plat, line width=1pt] (8.5,-5.5) -- (11,-5.5); \fill[agent] (9.4,-5.5) circle (0.1);
+  \node[font=\footnotesize, anchor=west] at (11.05,-5.5) {500 ms};
+\end{tikzpicture}
+\end{document}

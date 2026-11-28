@@ -27,7 +27,7 @@ soit par un signal externe depuis un autre processus.
      - ``init()`` a été appelé. Le processus enfant a été créé (``fork()``), les threads internes démarrent. L'agent n'est pas encore enregistré auprès de l'AMS.
    * - ``AGENT_ACTIVE``
      - 3
-     - L'agent est enregistré auprès de l'AMS. Tous ses ``Behaviour`` s'exécutent en parallèle. C'est l'état de travail normal.
+     - L'agent est enregistré auprès de l'AMS. Ses ``Behaviour`` s'exécutent à tour de rôle sur le thread de l'agent. C'est l'état de travail normal.
    * - ``AGENT_SUSPENDED``
      - 4
      - Tous les behaviours sont figés. L'agent reste en mémoire mais n'exécute rien. Il peut être réactivé via ``doActivate()``.
@@ -47,43 +47,8 @@ soit par un signal externe depuis un autre processus.
 Diagramme d'états
 -----------------
 
-.. graphviz::
-
-   digraph agent_lifecycle {
-       rankdir=TB;
-       node [shape=roundrectangle, style=filled, fontname="Helvetica", fontsize=11];
-       edge [fontname="Helvetica", fontsize=10];
-
-       UNKNOWN   [label="UNKNOWN\n(0)",   fillcolor="#e0e0e0"];
-       CREATED   [label="CREATED\n(1)",   fillcolor="#cce5ff"];
-       INITED    [label="INITED\n(2)",    fillcolor="#cce5ff"];
-       ACTIVE    [label="ACTIVE\n(3)",    fillcolor="#c3e6cb", shape=doublecircle];
-       SUSPENDED [label="SUSPENDED\n(4)", fillcolor="#fff3cd"];
-       TRANSIT   [label="TRANSIT\n(5)",   fillcolor="#ffeeba"];
-       WAITING   [label="WAITING\n(6)",   fillcolor="#fff3cd"];
-       WAKING    [label="WAKING\n(8)",    fillcolor="#d4edda"];
-       DELETED   [label="DELETED\n(7)",   fillcolor="#f8d7da", shape=doublecircle];
-
-       UNKNOWN   -> CREATED   [label="constructeur"];
-       CREATED   -> INITED    [label="init() / fork()"];
-       INITED    -> ACTIVE    [label="AMS::register()"];
-
-       ACTIVE    -> SUSPENDED [label="doSuspend()"];
-       SUSPENDED -> ACTIVE    [label="doActivate()"];
-
-       ACTIVE    -> WAITING   [label="doWait()"];
-       SUSPENDED -> WAITING   [label="doWait()"];
-       WAITING   -> WAKING    [label="doWake()"];
-       WAKING    -> ACTIVE    [label="(automatique)"];
-
-       ACTIVE    -> TRANSIT   [label="doMove()"];
-       TRANSIT   -> ACTIVE    [label="(arrivée)"];
-
-       ACTIVE    -> DELETED   [label="doDelete()\nou fin behaviours"];
-       SUSPENDED -> DELETED   [label="doDelete()"];
-       WAITING   -> DELETED   [label="doDelete()"];
-       TRANSIT   -> DELETED   [label="doDelete()"];
-   }
+.. figure:: /figures/fr/lifecycle-states.svg
+   :align: center
 
 Transitions et méthodes
 -----------------------

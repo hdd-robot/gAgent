@@ -1,0 +1,14 @@
+\input{common}
+\begin{document}
+\begin{tikzpicture}
+  \node[actor] (A) at (0,0) {\tr{Machine A (source)}{Machine A (source)}\\\footnotesize\tr{agent X actif}{agent X active}};
+  \node[actor] (B) at (7.5,0) {\tr{Machine B (destination)}{Machine B (destination)}\\\footnotesize\texttt{startMigrationServer()}};
+  \lifelines{6.4}{A,B}
+  \side{A}{0.9}{\texttt{doMove(\{"192.168.1.20"\})}}
+  \msg{A}{B}{1.8}{ARRIVE MyAgent X  id:x;pos\_x:10;...}
+  \side{B}{2.6}{\texttt{factory.create("MyAgent")}\\\texttt{setAgentName("X")}\\\texttt{restoreAttributs(...)}\\\texttt{init()}}
+  \msg[ans]{B}{A}{4.2}{OK}
+  \side{A}{5.2}{\tr{désenregistrement AMS/DF}{AMS/DF deregistration}\\\texttt{\_exit(0)}}
+  \node[note, anchor=north] at ($(A)!0.5!(B)+(0,-6.5)$) {\tr{port de migration : \texttt{control\_port + 1} (40016)}{migration port: \texttt{control\_port + 1} (40016)}};
+\end{tikzpicture}
+\end{document}

@@ -8,26 +8,8 @@ pour concevoir des agents robustes.
 Les états d'un agent
 ---------------------
 
-.. code-block:: text
-
-   +---------+   init()    +--------+  doActivate()  +--------+
-   | CREATED |------------>| INITED |--------------->| ACTIVE |
-   +---------+             +--------+                +----+---+
-                                                          |
-                    +-------------------------------------+
-                    |                                     |
-               doSuspend()                           doWait()
-                    |                                     |
-                    v                                     v
-             +-----------+                         +---------+
-             | SUSPENDED |                         | WAITING |
-             +-----+-----+                         +----+----+
-                   |  doWake()                          |  doWake()
-                   +--------------+    +----------------+
-                                  v    v
-                               +--------+  doDelete()  +---------+
-                               | ACTIVE |------------->| DELETED |
-                               +--------+              +---------+
+.. figure:: /figures/fr/lifecycle-states.svg
+   :align: center
 
 .. list-table::
    :widths: 20 80
@@ -144,7 +126,7 @@ envoyer un message de réveil.
            if (!fichier_disponible_) {
                std::cout << "[Coord] en attente du fichier...\n";
                this_agent->doWait();
-               // L'exécution reprend ici quand doWake() est appelé
+               return;   // plus aucune action() avant le prochain doWake()
            }
            std::cout << "[Coord] fichier disponible, traitement\n";
            fichier_disponible_ = false; // réinitialiser pour prochaine fois

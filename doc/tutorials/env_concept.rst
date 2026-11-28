@@ -64,23 +64,8 @@ purement messagerie, sans environnement. Mais si votre application
 nécessite un espace partagé - positions, capteurs, visualisation en
 temps réel - l'environnement est disponible nativement.
 
-.. code-block:: text
-
-   Sans environnement (SMA messagerie) :
-
-       Agent A ---- ACLMessage ----> Agent B
-       Agent B ---- ACLMessage ----> Agent C
-
-   Avec environnement (SMA situé) :
-
-       +-----------------------------------------+
-       |             Environnement               |
-       |                                         |
-       |    Agent A *      * Agent B             |
-       |         (x=10,y=5)  (x=80,y=30)        |
-       |                  * Agent C              |
-       |               (x=45,y=60)               |
-       +-----------------------------------------+
+.. figure:: /figures/fr/env-situated.svg
+   :align: center
 
 Dans le SMA situé, les agents ont une **position** dans l'espace. Ils
 peuvent se déplacer, interagir avec leur voisinage, et leur état est

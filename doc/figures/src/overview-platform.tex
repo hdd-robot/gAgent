@@ -1,0 +1,14 @@
+\input{common}
+\begin{document}
+\begin{tikzpicture}
+  \node[box, minimum width=30mm] (a) at (0,0) {\textbf{Alice}\\\footnotesize(Agent)};
+  \node[box, minimum width=30mm] (b) at (6.5,0) {\textbf{Bob}\\\footnotesize(PlannerAgent)};
+  \node[box=llm, minimum width=30mm] (p) at (6.5,-2.2) {\tr{Planificateur}{Planner}\\\footnotesize HTN / PDDL};
+  \draw[arr] ([yshift=2mm]a.east) -- node[lbl, above]{REQUEST} ([yshift=2mm]b.west);
+  \draw[arr] ([yshift=-2mm]b.west) -- node[lbl, below]{INFORM} ([yshift=-2mm]a.west -| a.east);
+  \draw[darr] (b) -- (p);
+  \node[frame, fit=(a)(b)(p), inner sep=10pt] (f) {};
+  \node[title, anchor=south west] at (f.north west) {\tr{plateforme gAgent}{gAgent platform}};
+  \node[note, anchor=north west] at ($(a.south west)+(0,-0.5)$) {\tr{messages FIPA ACL}{FIPA ACL messages}};
+\end{tikzpicture}
+\end{document}

@@ -11,7 +11,6 @@ Structure du projet
    |   +-- core/                # Agent, Behaviour, AgentCore, AgentID.
    |   +-- messaging/           # ACLMessage, AgentIdentifier
    |   +-- env/                 # Environnement, VisualAgent
-   |   +-- comm/                # CommunicationManager
    |   +-- platform/            # AMSClient, DFClient, EnvClient, PlatformConfig
    |   +-- utils/               # Logger, ErrorHandler, udp_client_server
    |
@@ -20,7 +19,6 @@ Structure du projet
    |   +-- messaging/           # fipa_acl.l, fipa_acl.y, FipaAclDriver
    |   +-- env/
    |   +-- platform/            # AMSClient, DFClient, EnvClient
-   |   +-- comm/
    |   +-- utils/
    |
    +-- platform/                # Daemon FIPA (BUILD_PLATFORM=ON)

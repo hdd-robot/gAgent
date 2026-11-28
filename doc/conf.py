@@ -1,12 +1,13 @@
 # Configuration Sphinx pour gAgent
 import os
+import shutil
 import subprocess
 
 # -- Informations projet -------------------------------------------------------
 
 project   = 'gAgent'
-copyright = '2025, HD - Université Paris 8'
-author    = 'HD'
+copyright = '2025-2026, Halim Djerroud - LISV, UVSQ, Université Paris-Saclay'
+author    = 'Halim Djerroud'
 release   = '2.0.0'
 version   = '2.0'
 
@@ -18,8 +19,14 @@ extensions = [
     'sphinx.ext.githubpages',
     'sphinx.ext.todo',
     'sphinx.ext.graphviz',
-    'breathe',
 ]
+
+# Référence API : Doxygen + Breathe (facultatif pour construire le reste).
+try:
+    import breathe  # noqa: F401
+    extensions.append('breathe')
+except ImportError:
+    print('attention : breathe absent, la référence API sera vide')
 
 # -- Breathe (pont Doxygen -> Sphinx) ------------------------------------------
 
@@ -32,7 +39,7 @@ breathe_default_members = ('members', 'undoc-members')
 # -- Options générales ---------------------------------------------------------
 
 templates_path   = ['_templates']
-exclude_patterns = ['_build', 'Thumbs.db', '.DS_Store']
+exclude_patterns = ['_build', 'Thumbs.db', '.DS_Store', 'en', 'figures/src']
 language         = 'fr'
 todo_include_todos = True
 
@@ -58,7 +65,7 @@ html_context = {
 def run_doxygen(app):
     doxy_dir  = os.path.join(os.path.dirname(__file__), '..')
     doxy_file = os.path.join(doxy_dir, 'Doxyfile.sphinx')
-    if os.path.exists(doxy_file):
+    if os.path.exists(doxy_file) and shutil.which('doxygen'):
         subprocess.run(['doxygen', doxy_file], cwd=doxy_dir, check=True)
 
 def setup(app):

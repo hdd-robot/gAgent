@@ -1,0 +1,21 @@
+\input{common}
+\begin{document}
+\begin{tikzpicture}[i/.style={font=\footnotesize, align=left}]
+  \node[box=plat, minimum width=30mm] (o) at (0,0) {\tr{autres agents}{other agents}};
+  \node[box, minimum width=56mm, align=left, anchor=north] (c) at (0,-1.6) {\textbf{\tr{Agent C++}{C++ agent}} \footnotesize(\tr{cycle de vie FIPA}{FIPA life cycle})\\[2pt]
+     \footnotesize\tr{enregistré dans l'AMS et le DF}{registered in the AMS and the DF}\\
+     \footnotesize\tr{reçoit et envoie les \texttt{ACLMessage}}{receives and sends \texttt{ACLMessage}}\\
+     \footnotesize\tr{outils et garde-fou (validateurs)}{tools and guard (validators)}};
+  \node[box, font=\footnotesize\ttfamily, below=2mm of c] (pb) {PythonBehaviour};
+  \node[box=llm, minimum width=56mm, align=left, below=14mm of pb] (s) {\textbf{\tr{Script Python}{Python script}} \footnotesize(\texttt{gagent\_py})\\[2pt]
+     \footnotesize\tr{reçoit les événements (message, tick, résultat d'outil)}{receives events (message, tick, tool result)}\\
+     \footnotesize\tr{garde l'historique, appelle le LLM}{keeps the history, calls the LLM}\\
+     \footnotesize\tr{renvoie des actions (send, call, delete...)}{returns actions (send, call, delete...)}};
+  \node[cloud, draw=llm, fill=llm!6, cloud puffs=11, aspect=2.2, inner sep=0pt, right=12mm of s, align=center, font=\footnotesize] (l) {LLM\\Claude, OpenAI,\\Ollama...};
+  \draw[darr] (o) -- node[lbl, right=3pt]{\tr{messages ACL}{ACL messages}} (c);
+  \draw[arr] ([xshift=-5mm]pb.south) -- node[lbl, left=3pt]{\tr{événements (JSON, stdin)}{events (JSON, stdin)}} ([xshift=-5mm]s.north -| pb.south);
+  \draw[arr] ([xshift=5mm]s.north -| pb.south) -- node[lbl, right=3pt]{\tr{actions (JSON, stdout)}{actions (JSON, stdout)}} ([xshift=5mm]pb.south);
+  \draw[darr] (s) -- node[lbl, above]{API} (l);
+  \node[frame=agent, fit=(c)(pb), inner sep=5pt] {};
+\end{tikzpicture}
+\end{document}

@@ -1,0 +1,354 @@
+gAgent platform
+===============
+
+The gAgent platform is a **FIPA daemon** made of three services grouped
+in a single binary (``gAgentPlatform``), started under three different
+names through symlinks.
+
+.. figure:: /figures/platform-binaries.svg
+   :align: center
+
+
+Starting
+--------
+
+Start the platform **before** the agents:
+
+.. code-block:: bash
+
+   # Dedicated terminal (or in the background with &)
+   ./agentplatform
+
+   # Output:
+   # [Platform] AMS + DF démarrés
+   # [AMS] socket Unix prêt : /tmp/gagent_ams.sock
+   # [DF]  socket Unix prêt : /tmp/gagent_df.sock
+   # [Platform] en attente (Ctrl+C pour arrêter)...
+
+Stop it cleanly with ``Ctrl+C`` or ``kill <pid>``.
+
+Network configuration
+~~~~~~~~~~~~~~~~~~~~~
+
+The ``config.cfg`` file (in the current directory) overrides the
+default values:
+
+.. code-block:: text
+
+   plt_address = "127.0.0.1";   # AMS + DF
+   plt_port    = "40011";
+   mng_address = "127.0.0.1";   # agentmanager (reserved, Phase 2)
+   mng_port    = "40012";
+   mon_address = "127.0.0.1";   # agentmonitor UDP
+   mon_port    = "40013";
+
+The Unix socket paths can be overridden with environment variables:
+
+.. code-block:: bash
+
+   export GAGENT_AMS_SOCK=/run/gagent/ams.sock
+   export GAGENT_DF_SOCK=/run/gagent/df.sock
+   ./agentplatform
+
+Interactive commands
+~~~~~~~~~~~~~~~~~~~~
+
+In the terminal where ``agentplatform`` runs, you can type:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 15 85
+
+   * - Command
+     - Effect
+   * - ``dump``
+     - Prints the content of the AMS and the DF
+   * - ``quit``
+     - Stops the platform cleanly
+
+
+AMS - Agent Management System
+-----------------------------
+
+The AMS is the **central registry** of the platform. Each agent must
+register with it before it can communicate. Registration is automatic
+in ``Agent::_init()``.
+
+Protocol (Unix socket ``/tmp/gagent_ams.sock``)
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. code-block:: text
+
+   -> REGISTER <name> <pid> <mq_address>
+   <- OK  |  ERROR already_registered
+
+   -> DEREGISTER <name>
+   <- OK  |  ERROR not_found
+
+   -> LOOKUP <name>
+   <- OK <name> <pid> <mq_address> <state>  |  ERROR not_found
+
+   -> SETSTATE <name> <state>
+   <- OK  |  ERROR not_found
+
+   -> LIST
+   <- OK <n>
+   <- <name> <pid> <mq_address> <state>
+   <- ...
+
+Valid states: ``active`` | ``suspended`` | ``waiting`` | ``deleted``
+
+Python example (test/script)
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. code-block:: python
+
+   import socket
+
+   def ams(cmd):
+       s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+       s.connect('/tmp/gagent_ams.sock')
+       s.sendall((cmd + '\n').encode())
+       data = b''
+       s.settimeout(0.5)
+       try:
+           while True:
+               chunk = s.recv(256)
+               if not chunk: break
+               data += chunk
+       except: pass
+       s.close()
+       return data.decode().strip()
+
+   print(ams('LIST'))
+   print(ams('LOOKUP alice'))
+   print(ams('SETSTATE alice suspended'))
+
+
+DF - Directory Facilitator
+--------------------------
+
+The DF is the **service directory**. An agent publishes the services it
+offers there; other agents can discover them by type or ontology.
+
+Protocol (Unix socket ``/tmp/gagent_df.sock``)
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. code-block:: text
+
+   -> REGISTER <agent> <type> <svc_name> <language> <ontology> <protocol> <ownership>
+   <- OK
+
+   -> DEREGISTER <agent>
+   <- OK
+
+   -> SEARCH <type>
+   <- OK <n>
+   <- <agent> <type> <svc_name> <language> <ontology> <protocol> <ownership>
+   <- ...
+
+   -> SEARCH_ONT <type> <ontology>
+   <- OK <n>
+   <- ...
+
+   -> SEARCH *
+   <- OK <n>          # wildcard: returns every registered service
+   <- ...
+
+Use ``-`` for empty optional fields (ownership, protocol...).
+
+C++ integration (agent side)
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. code-block:: cpp
+
+   #include <gagent/platform/DFClient.hpp>
+
+   // In setup():
+   gagent::platform::DFClient df;
+   df.registerService(
+       agentId.getAgentName(),   // agent name
+       "planning",               // service type
+       "my-planner",             // service name
+       "fipa-sl",                // language
+       "logistics"               // ontology
+   );
+
+   // From any agent, look for a planner:
+   auto services = df.search("planning");
+   auto services = df.search("planning", "logistics");  // + ontology filter
+
+
+agentmanager - management CLI
+-----------------------------
+
+``agentmanager`` connects to the AMS and the DF to list and control
+agents in real time.
+
+Command reference
+~~~~~~~~~~~~~~~~~
+
+.. code-block:: bash
+
+   agentmanager help                          # this help
+
+   # Inspection
+   agentmanager list                          # lists the agents (AMS)
+   agentmanager watch                         # live, refreshed every 1 s
+   agentmanager watch 500                     # refreshed every 500 ms
+   agentmanager df search <type>              # looks for a service by type
+   agentmanager df search <type> <ontology>   # + ontology filter
+
+   # Control
+   agentmanager kill    <name>                # deletes the agent
+   agentmanager suspend <name>                # suspends (behaviours frozen)
+   agentmanager wake    <name>                # wakes up
+
+Output of ``agentmanager list``
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. code-block:: text
+
+   [AMS] 3 agent(s)
+   NOM                 PID     ADRESSE MQ        ÉTAT
+   ----------------------------------------------------------
+   alice               4521    /acl_alice        active       <- green
+   bob                 4522    /acl_bob          active       <- green
+   carol               4523    /acl_carol        suspended    <- yellow
+
+States are coloured: green (active), yellow (suspended), cyan
+(waiting), red (deleted). The column headers are printed in French
+(``NOM`` = name, ``ADRESSE`` = address, ``ÉTAT`` = state).
+
+``watch`` mode
+~~~~~~~~~~~~~~
+
+``agentmanager watch`` refreshes the screen continuously; it is handy in
+a corner of tmux during a simulation:
+
+.. code-block:: text
+
+   gAgent - 14:32:07  (Ctrl+C pour quitter)
+
+   Agents (3)
+   NOM                 PID     ADRESSE MQ        ÉTAT
+   ----------------------------------------------------------
+   alice               4521    /acl_alice        active
+   bob                 4522    /acl_bob          suspended
+   carol               4523    /acl_carol        waiting
+
+   Services DF (2)
+   AGENT               TYPE            SERVICE             LANGAGE     ONTOLOGIE
+   ------------------------------------------------------------------------------
+   alice               planning        my-planner          fipa-sl     logistics
+   bob                 translation     translator          fipa-sl     nlp
+
+Controlling agents
+~~~~~~~~~~~~~~~~~~
+
+``kill``, ``suspend`` and ``wake`` get the agent PID from the AMS, then
+send the matching POSIX RT signal:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 20 25 55
+
+   * - Command
+     - Signal
+     - Effect
+   * - ``kill``
+     - ``SIG_AGENT_DELETE`` (SIGRTMIN+2)
+     - AMS/DF deregistration + ``_exit(0)``
+   * - ``suspend``
+     - ``SIG_AGENT_SUSPEND`` (SIGRTMIN+4)
+     - All behaviours freeze
+   * - ``wake``
+     - ``SIG_AGENT_WAKE`` (SIGRTMIN+5)
+     - Behaviours resume
+
+
+agentmonitor - UDP logs
+-----------------------
+
+``agentmonitor`` listens on UDP port 40013 and prints the messages sent
+by ``sendMsgMonitor()`` from each agent.
+
+.. code-block:: bash
+
+   ./agentmonitor [--ip 127.0.0.1] [--port 40013]
+
+.. code-block:: text
+
+   [Monitor] écoute sur 127.0.0.1:40013
+   00000001 : alice -> Start agent PID : 4521
+   00000002 : bob -> Start agent PID : 4522
+   00000003 : alice -> my log message
+   00000004 : alice -> Stop agent PID : 4521
+
+From agent code:
+
+.. code-block:: cpp
+
+   sendMsgMonitor("computation finished in 42ms");
+   // -> "00000005 : alice -> computation finished in 42ms"
+
+
+Environment socket
+------------------
+
+In addition to the AMS and the DF, the ``Environnement`` exposes its
+visual agents through a separate Unix socket (``/tmp/gagent_env.sock``).
+
+This socket is started automatically by
+``AgentCore::initEnvironnementSystem()`` in the child process.
+
+Protocol (Unix socket ``/tmp/gagent_env.sock``)
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. code-block:: text
+
+   -> GET_AGENTS
+   <- {"width":600,"height":300,"agents":[{"id":"...","name":"...","x":0.0,...}]}
+
+   -> GET_NSAP
+   <- {"count":1,"snaps":[{"seq":0,"timestamp":"2026-03-23T14:00:00.000"}]}
+
+C++ integration
+~~~~~~~~~~~~~~~
+
+.. code-block:: cpp
+
+   #include <gagent/platform/EnvClient.hpp>
+
+   gagent::platform::EnvClient env;
+   std::string json_agents = env.getAgents();
+   std::string json_nsap   = env.getNsap();
+
+The ``GAGENT_ENV_SOCK`` environment variable overrides the path.
+
+Web visualization
+~~~~~~~~~~~~~~~~~
+
+``agentview`` queries this socket to build the SVG page.
+See :doc:`visualization` for the full documentation.
+
+
+Degraded mode
+-------------
+
+If ``agentplatform`` is not running, agents still work:
+
+- Behaviours run normally
+- ``agentStatus`` stays ``AGENT_INITED`` (no move to ``AGENT_ACTIVE``)
+- ``AMSClient`` and ``DFClient`` return silently, without a fatal error
+- A warning is printed on ``stderr``:
+
+.. code-block:: text
+
+   [AMSClient] plateforme non disponible, agent alice non enregistré
+
+Discovery functions (``lookup``, ``df.search``) return empty results.
+
+Likewise, if the Environnement is not running, ``EnvClient::getAgents()``
+returns an empty string and ``agentview`` shows the empty canvas with
+the ``env offline`` status.

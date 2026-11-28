@@ -1,0 +1,17 @@
+\input{common}
+\begin{document}
+\begin{tikzpicture}[s/.style={box=env, minimum width=22mm, minimum height=8mm, font=\ttfamily}]
+  \node[s] (s0) at (0,0) {S0};
+  \node[s] (s1) at (0,0.95) {S1};
+  \node[s] (s2) at (0,1.9) {S2};
+  \node[note, anchor=west] at ($(s2.east)+(0.2,0)$) {\tr{sommet de la pile}{top of the stack}};
+  \draw[line width=0.9pt, plat] ($(s0.south west)+(-0.15,-0.1)$) -- ++(0,3.05);
+  \draw[line width=0.9pt, plat] ($(s0.south east)+(0.15,-0.1)$) -- ++(0,3.05);
+  \draw[line width=0.9pt, plat] ($(s0.south west)+(-0.15,-0.1)$) -- ($(s0.south east)+(0.15,-0.1)$);
+  \node[box=plat, align=left, anchor=east] (p) at (-2.2,1) {\texttt{push\_nsap()}\\\footnotesize\tr{empile l'état courant}{pushes the current state}};
+  \node[box=ok, align=left, anchor=west] (q) at (4.0,0.4) {\texttt{pull\_nsap()}\\\footnotesize\tr{restaure le sommet et le retire}{restores the top and removes it}\\\footnotesize\tr{pile vide : renvoie $-1$}{empty stack: returns $-1$}};
+  \draw[arr] (p.north) to[out=70,in=100] ($(s2.north)+(-0.35,0.12)$);
+  \draw[arr] ($(s2.north)+(0.35,0.12)$) to[out=80,in=110] (q.north);
+  \node[note, anchor=north] at ($(s0.south)+(0,-0.3)$) {LIFO};
+\end{tikzpicture}
+\end{document}

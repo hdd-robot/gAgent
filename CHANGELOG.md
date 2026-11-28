@@ -7,6 +7,49 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added - pratiques du projet
+
+- Intégration continue sur Codeberg (`.woodpecker/ci.yaml`) : compilation
+  sous Ubuntu 22.04, tous les tests CTest, installation du paquet Python.
+- Paquet Python installable : `python/pyproject.toml` (`pip install ./python`,
+  extras `anthropic`, `openai`, `tous`).
+- `CITATION.cff` pour citer gAgent.
+
+### Added - documentation en anglais
+
+- `doc/en/` : traduction anglaise complète de la documentation (guide,
+  tutoriels, référence API), même arborescence que `doc/` ; `make html`
+  dans `doc/en/`. Le README anglais renvoie vers ces pages.
+
+### Changed - documentation
+
+- `CONTRIBUTING.md` réécrit en français : signaler un bug, demander de
+  l'aide, proposer une modification sur Codeberg, fonctionnement du projet.
+- Dépendances complétées dans les README (`pkg-config`, `flex`, `bison`,
+  `python3-venv`).
+- `pages/logging` : tableau des deux modes de log réparé (il ne
+  s'affichait pas).
+- Dessins de la documentation en TikZ (30 figures : diagrammes de
+  séquence des protocoles, cycle de vie, architecture, plateforme...) à la
+  place des dessins en caractères et des graphes Graphviz. Une source par
+  figure dans `doc/figures/src/`, avec les étiquettes dans les deux langues
+  (`\tr{fr}{en}`) ; `make` dans `doc/figures/` produit les SVG versionnés
+  (`doc/figures/fr/`, `doc/en/figures/`). Construire la doc ne demande pas
+  LaTeX.
+- Exemples de la documentation mis au modèle d'exécution 2.0 (français et
+  anglais) : plus de `sleep()` ni d'attente `acl_receive()` dans
+  `action()`, mais `block(d)`, `listen()` / `claim()` / `receive()` /
+  `blockUntil()` (échanges Alice/Bob, messagerie, ping/pong, multi-machine,
+  testeur de l'agent LLM) ; le service lent du protocole Request passe par
+  `addThreadedBehaviour()`. Les textes qui disaient les behaviours
+  « en parallèle » disent « à tour de rôle ». Exemples complets vérifiés
+  à la compilation ; le testeur LLM utilisait un `done_` inexistant.
+- Référence API : page `api/comm` retirée (le module `gagent/comm` n'existe
+  plus), ainsi que ses mentions dans la vue d'ensemble et l'architecture.
+  Copyright et auteur de la doc française mis à jour.
+- `doc/conf.py` : `breathe` et `doxygen` facultatifs (la doc se construit
+  sans la référence API) ; `doc/en/` exclu de la doc française.
+
 ## [2.0.0] - 2026-11-28
 
 Refonte du modèle d'exécution (behaviours coopératifs, un thread par agent

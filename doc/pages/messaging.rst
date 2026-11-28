@@ -30,16 +30,15 @@ de reconnexion.
 Helpers de messagerie
 ---------------------
 
-Pour l'échange de messages ACL dans tes behaviours :
+Fonctions bas niveau de messagerie :
 
 .. note::
 
-   Cet exemple attend dans ``action()`` (``acl_receive`` avec délai, ou
-   ``sleep_for``). Il fonctionne en gAgent 2.0, mais il bloque le thread de
-   l'agent pendant l'attente, donc ses autres behaviours. Style recommandé :
-   ``receive()`` puis ``block()`` ; pour un calcul long, ``runAsync()`` ;
-   pour garder ce code tel quel, ``addThreadedBehaviour()``. Voir
-   :doc:`migration`.
+   Ces fonctions bas niveau attendent de façon bloquante (``acl_receive``
+   avec délai). Elles servent hors d'un agent (outils, tests) ou dans un
+   ``ThreadedBehaviour``. Dans un behaviour ordinaire, on utilise
+   ``listen()``, ``receive()`` et ``block()``, qui ne bloquent pas le thread
+   de l'agent : voir l'exemple plus bas et :doc:`migration`.
 
 .. code-block:: cpp
 
@@ -91,19 +90,22 @@ Pattern général d'un agent communicant
    class ReceiverBehaviour : public Behaviour {
        int count_ = 0;
    public:
+       explicit ReceiverBehaviour(Agent* ag) : Behaviour(ag) {
+           listen("receiver");                    // file de réception
+       }
+
        void onStart() override {
-           acl_bind("receiver");   // lie le socket PULL
+           claim(MessageTemplate::any());         // tous les messages de la file
        }
 
        void action() override {
-           auto opt = acl_receive("receiver", 5000);
-           if (!opt) return;
-           const ACLMessage& msg = *opt;
+           auto msg = receive();                  // ne bloque jamais
+           if (!msg) { block(); return; }         // rien : attendre le prochain message
 
-           ACLMessage reply = msg.createReply(ACLMessage::Performative::INFORM);
+           ACLMessage reply = msg->createReply(ACLMessage::Performative::INFORM);
            reply.setSender (AgentIdentifier{"receiver"});
            reply.setContent("ma réponse");
-           acl_send(msg.getSender().name, reply);
+           send(reply);                           // vers l'expéditeur
            ++count_;
        }
 
@@ -111,22 +113,35 @@ Pattern général d'un agent communicant
    };
 
    class SenderBehaviour : public Behaviour {
-       int count_ = 0;
+       int  count_   = 0;
+       bool waiting_ = false;
+       time::TimePoint deadline_;
    public:
-       void onStart() override {
-           acl_bind("sender");
-       }
+       explicit SenderBehaviour(Agent* ag) : Behaviour(ag) { listen("sender"); }
+
+       void onStart() override { claim(MessageTemplate::any()); }
 
        void action() override {
+           if (waiting_) {
+               auto rep = receive();
+               if (!rep && now() < deadline_) {   // pas encore de réponse
+                   blockUntil(deadline_);
+                   return;
+               }
+               waiting_ = false;                  // réponse reçue, ou délai dépassé
+               ++count_;
+           }
+           if (count_ >= 5) return;
+
            ACLMessage req(ACLMessage::Performative::REQUEST);
            req.setSender  (AgentIdentifier{"sender"});
            req.addReceiver(AgentIdentifier{"receiver"});
            req.setContent ("ma requête");
            req.setConversationId("conv-" + std::to_string(count_));
-           acl_send("receiver", req);
-
-           auto opt = acl_receive("sender", 5000);
-           if (opt) ++count_;
+           send(req);
+           waiting_  = true;
+           deadline_ = now() + std::chrono::seconds(5);   // 5 s au plus
+           blockUntil(deadline_);
        }
 
        bool done() override { return count_ >= 5; }

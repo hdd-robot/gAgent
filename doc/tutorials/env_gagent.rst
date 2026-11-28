@@ -182,14 +182,5 @@ automatiquement - elle exécute ``init_env()``, ``link_attribut()``, puis
 Résumé du flux
 ---------------
 
-.. code-block:: text
-
-   Agent                 Environnement              agentview
-     |                       |                          |
-     |  setAttribut(...)      |                          |
-     |  attributUpdated() --->|                          |
-     |                        |  make_agent()            |
-     |                        |  (reconstruit la vue)    |
-     |                        |<---- GET_AGENTS ---------|
-     |                        |----- JSON -------------->|
-     |                        |                    affiche la carte
+.. figure:: /figures/fr/seq-env-flow.svg
+   :align: center

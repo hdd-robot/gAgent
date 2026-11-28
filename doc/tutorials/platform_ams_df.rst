@@ -13,20 +13,8 @@ s'identifier :
   annonce ce qu'il sait faire ; les autres peuvent chercher "qui sait
   faire X ?".
 
-.. code-block:: text
-
-   +-----------------------------------------------------+
-   |                  agentplatform                      |
-   |                                                     |
-   |   +----------+              +------------------+    |
-   |   |   AMS    |              |       DF         |    |
-   |   | qui vit? |              | qui fait quoi ?  |    |
-   |   +----------+              +------------------+    |
-   +-----------------------------------------------------+
-         ^  enregistrement automatique       ^
-         |  (géré par AgentCore)             |  registerService()
-         |                                   |  (dans setup())
-      Agent A                             Agent B
+.. figure:: /figures/fr/platform-ams-df.svg
+   :align: center
 
 L'AMS est géré automatiquement par gAgent - vos agents s'y enregistrent
 et s'en désenregistrent sans que vous n'ayez à le faire manuellement.

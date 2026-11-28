@@ -1,0 +1,21 @@
+\input{common}
+\begin{document}
+\begin{tikzpicture}
+  % sans environnement
+  \node[box] (a) at (0,0) {Agent A};
+  \node[box] (b) at (3.2,0) {Agent B};
+  \node[box] (c) at (6.4,0) {Agent C};
+  \draw[arr] (a) -- node[lbl, above=2pt, font=\footnotesize\ttfamily]{ACLMessage} (b);
+  \draw[arr] (b) -- node[lbl, above=2pt, font=\footnotesize\ttfamily]{ACLMessage} (c);
+  \node[title, anchor=south west] at (-0.7,0.8) {\tr{Sans environnement (SMA messagerie)}{Without an environment (messaging MAS)}};
+  % avec environnement
+  \begin{scope}[yshift=-2.2cm]
+    \draw[env, fill=env!5, rounded corners=4pt, line width=0.7pt] (-0.7,0) rectangle (7.1,-3.4);
+    \node[title=env, anchor=south west] at (-0.7,0.05) {\tr{Avec environnement (SMA situé)}{With an environment (situated MAS)}};
+    \foreach \n/\x/\y/\l in {A/0.6/-0.9/{x=10, y=5}, B/5.4/-1.1/{x=80, y=30}, C/2.9/-2.6/{x=45, y=60}} {
+      \fill[agent] (\x,\y) circle (0.16);
+      \node[font=\footnotesize, anchor=west] at (\x+0.22,\y) {Agent \n\ \texttt{(\l)}};
+    }
+  \end{scope}
+\end{tikzpicture}
+\end{document}

@@ -18,20 +18,8 @@ Un agent **abonné** (subscriber) dit à un agent **éditeur** (publisher)
 alors des notifications automatiques à tous ses abonnés, à chaque
 événement.
 
-.. code-block:: text
-
-   Abonné (Subscriber)              Éditeur (Publisher)
-           |                               |
-           |------ SUBSCRIBE -------------->|  "abonne-moi"
-           |<----- AGREE -------------------|  "abonnement accepté"
-           |                               |
-           |                          [événement]
-           |<----- INFORM ------------------|  notification 1
-           |<----- INFORM ------------------|  notification 2
-           |<----- INFORM ------------------|  notification 3
-           |                               |
-           |------ CANCEL ----------------->|  "je me désabonne"
-           |<----- INFORM ------------------|  dernier message (optionnel)
+.. figure:: /figures/fr/seq-subscribe.svg
+   :align: center
 
 Ce qui distingue ce protocole des autres : **la conversation ne se
 termine pas après un seul échange**. L'éditeur continue d'envoyer des
@@ -43,17 +31,8 @@ Plusieurs abonnés simultanés
 Un éditeur peut avoir plusieurs abonnés en même temps. Chaque appel à
 ``notify()`` envoie une notification à tous les abonnés actifs.
 
-.. code-block:: text
-
-   Abonné A -----SUBSCRIBE------>
-   Abonné B -----SUBSCRIBE------> Éditeur
-   Abonné C -----SUBSCRIBE------>
-                                  |
-                             [événement]
-                                  |
-                    <--INFORM---- | > A
-                    <--INFORM---- | > B
-                    <--INFORM---- | > C
+.. figure:: /figures/fr/subscribe-multi.svg
+   :align: center
 
 Les deux rôles
 ---------------
@@ -210,7 +189,7 @@ un abonnement, puis appelez ``notify()`` quand l'état change.
                notify(std::to_string(valeur_));
            }
 
-           sleep(1);
+           block(std::chrono::seconds(1));
        }
    };
 
@@ -269,7 +248,7 @@ Exemple complet
                temp_++;
                notify(std::to_string(temp_));
            }
-           sleep(1);
+           block(std::chrono::seconds(1));
        }
    };
 

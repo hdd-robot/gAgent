@@ -51,6 +51,7 @@ Premier agent
    #include <gagent/core/Behaviour.hpp>
    #include <gagent/core/AgentCore.hpp>
    #include <gagent/env/Environnement.hpp>
+   #include <chrono>
    #include <iostream>
 
    using namespace gagent;
@@ -63,7 +64,8 @@ Premier agent
 
        void action() override {
            std::cout << "Hello from agent! (" << ++count_ << "/3)\n";
-           sleep(1);
+           // rend la main ; prochaine action dans 1 s
+           block(std::chrono::seconds(1));
        }
 
        bool done() override { return count_ >= 3; }

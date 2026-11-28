@@ -12,19 +12,8 @@ Le projet vise la **planification neuro-symbolique** : combiner la rigueur des
 planificateurs symboliques (HTN, PDDL) avec la flexibilité des modèles de
 langage (LLM), via des agents qui communiquent en FIPA ACL.
 
-.. code-block:: text
-
-   +--------------------------------------------------+
-   |                   gAgent Platform                |
-   |                                                  |
-   |   +---------+  ACL/FIPA  +-----------------+    |
-   |   |  Alice  | ---------> |      Bob        |    |
-   |   | (Agent) | <--------- | (PlannerAgent)  |    |
-   |   +---------+  REQUEST/  +--------+--------+    |
-   |                 INFORM            |              |
-   |                              HTN/PDDL            |
-   |                              Planner             |
-   +--------------------------------------------------+
+.. figure:: /figures/fr/overview-platform.svg
+   :align: center
 
 Architecture technique
 ----------------------
@@ -48,8 +37,6 @@ Modules
      - Parser FIPA ACL Flex/Bison, sérialisation ``ACLMessage``
    * - ``gagent/env``
      - Environnement partagé entre agents (``Environnement``)
-   * - ``gagent/comm``
-     - Gestionnaire de communication réseau (``CommunicationManager``)
    * - ``gagent/utils``
      - Utilitaires (``Logger``, ``ErrorHandler``, UDP)
 

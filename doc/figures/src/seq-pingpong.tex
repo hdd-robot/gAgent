@@ -1,0 +1,18 @@
+\input{common}
+\begin{document}
+\begin{tikzpicture}
+  \node[actor] (A) at (0,0) {\tr{Machine A}{Machine A}\\\footnotesize ping};
+  \node[actor=plat] (M) at (6,0) {Master AMS};
+  \node[actor] (B) at (12,0) {\tr{Machine B}{Machine B}\\\footnotesize pong};
+  \lifelines{6.6}{A,M,B}
+  \msg{A}{M}{1.0}{REGISTER ping}
+  \side{A}{0.45}{\texttt{listen("ping")}}
+  \msg{B}{M}{1.8}{REGISTER pong}
+  \side{B}{1.25}{\texttt{listen("pong")}}
+  \side{A}{2.55}{\texttt{send(msg)} \tr{vers pong}{to pong}}
+  \msg{A}{M}{3.1}{LOOKUP pong}
+  \msg[ans]{M}{A}{3.9}{tcp://192.168.1.20:58763}
+  \msg[msg, line width=1.1pt, draw=agent]{A}{B}{5.2}{ZMQ PUSH \(\rightarrow\) PULL}
+  \node[note, anchor=north] at ($(M)+(0,-5.35)$) {\tr{message direct : le master n'est plus dans le chemin}{direct message: the master is no longer on the path}};
+\end{tikzpicture}
+\end{document}

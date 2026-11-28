@@ -85,15 +85,6 @@ Exemple complet
 Deux agents : ``LLMAgent`` répond aux questions via un LLM,
 ``TesterAgent`` lui envoie trois questions et affiche les réponses.
 
-.. note::
-
-   Cet exemple attend dans ``action()`` (``acl_receive`` avec délai, ou
-   ``sleep_for``). Il fonctionne en gAgent 2.0, mais il bloque le thread de
-   l'agent pendant l'attente, donc ses autres behaviours. Style recommandé :
-   ``receive()`` puis ``block()`` ; pour un calcul long, ``runAsync()`` ;
-   pour garder ce code tel quel, ``addThreadedBehaviour()``. Voir
-   :doc:`../pages/migration`.
-
 .. code-block:: cpp
 
    #include <gagent/core/AgentCore.hpp>
@@ -145,20 +136,25 @@ Deux agents : ``LLMAgent`` répond aux questions via un LLM,
        };
        int  idx_     = 0;
        bool waiting_ = false;
+       bool fini_   = false;
+       time::TimePoint limite_;
 
    public:
-       explicit TesterBehaviour(Agent* ag) : Behaviour(ag) {}
+       explicit TesterBehaviour(Agent* ag) : Behaviour(ag) { listen("tester"); }
+
+       void onStart() override { claim(MessageTemplate::any()); }
 
        void action() override {
            if (waiting_) {
-               // Attendre la réponse (timeout 6 s)
-               auto rep = acl_receive("tester", 6000);
-               if (rep && rep->getPerformative() == ACLMessage::Performative::INFORM) {
-                   std::cout << "[Tester] réponse : "
-                             << rep->getContent() << std::endl;
-               } else {
-                   std::cout << "[Tester] timeout ou erreur" << std::endl;
+               auto rep = receive();
+               if (!rep && now() < limite_) {    // attendre la réponse (6 s au plus)
+                   blockUntil(limite_);
+                   return;
                }
+               if (rep && rep->getPerformative() == ACLMessage::Performative::INFORM)
+                   std::cout << "[Tester] réponse : " << rep->getContent() << std::endl;
+               else
+                   std::cout << "[Tester] timeout ou erreur" << std::endl;
                waiting_ = false;
                idx_++;
            }
@@ -167,25 +163,28 @@ Deux agents : ``LLMAgent`` répond aux questions via un LLM,
                // Toutes les questions posées -> arrêter le LLMAgent
                ACLMessage cancel(ACLMessage::Performative::CANCEL);
                cancel.setSender(AgentIdentifier{"tester"});
-               acl_send("llm-agent", cancel);
-               done_ = true;
+               cancel.addReceiver(AgentIdentifier{"llm-agent"});
+               send(cancel);
+               fini_ = true;
                return;
            }
 
-           std::this_thread::sleep_for(std::chrono::milliseconds(500));
-
            ACLMessage req(ACLMessage::Performative::REQUEST);
            req.setSender(AgentIdentifier{"tester"});
+           req.addReceiver(AgentIdentifier{"llm-agent"});
            req.setContent(questions_[idx_]);
            req.setConversationId("q-" + std::to_string(idx_));
 
            std::cout << "[Tester] question " << idx_ + 1
                      << " : " << questions_[idx_] << std::endl;
 
-           acl_send("llm-agent", req);
+           send(req);
            waiting_ = true;
+           limite_  = now() + std::chrono::seconds(6);
+           blockUntil(limite_);
        }
 
+       bool done() override { return fini_; }
        void onEnd() override { this_agent->doDelete(); }
    };
 
@@ -194,7 +193,6 @@ Deux agents : ``LLMAgent`` répond aux questions via un LLM,
        void setup() override {
            addBehaviour(new TesterBehaviour(this));
        }
-       void takeDown() override { acl_unlink("tester"); }
    };
 
    // -- main ---------------------------------------------------------------------

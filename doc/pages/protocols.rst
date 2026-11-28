@@ -12,22 +12,8 @@ Le **Contract Net Protocol** permet à un agent (initiateur) de déléguer une
 tâche à l'agent le plus qualifié parmi plusieurs candidats (participants),
 via un mécanisme d'enchère.
 
-.. code-block:: text
-
-   Initiateur          Participants
-       |                    |
-       |-- CFP ------------>|  "qui peut faire X ?"
-       |                    |
-       |<-- PROPOSE --------|  offre avec contenu libre (ex: coût, délai)
-       |<-- REFUSE ---------|  refus (participant surchargé, hors périmètre.)
-       |
-       |  [selectProposals() - choisit le(s) gagnant(s)]
-       |
-       |-- ACCEPT_PROPOSAL >|  au(x) gagnant(s)
-       |-- REJECT_PROPOSAL >|  aux autres
-       |
-       |<-- INFORM ---------|  résultat de l'exécution
-       |<-- FAILURE ---------|  (si la tâche a échoué)
+.. figure:: /figures/fr/seq-contract-net.svg
+   :align: center
 
 Inclusion
 ~~~~~~~~~
@@ -177,21 +163,8 @@ Le **Subscribe-Notify Protocol** permet à un agent (subscriber) de s'abonner
 aux notifications d'un agent publisher. Le publisher envoie des ``INFORM`` à
 chaque changement d'état à tous ses subscribers actifs.
 
-.. code-block:: text
-
-   Subscriber          Publisher
-       |                   |
-       |-- SUBSCRIBE ------>|   "notifie-moi quand X change"
-       |                   |
-       |<-- AGREE ----------|   accepté
-       |   (ou REFUSE)      |   refusé > done
-       |                   |
-       |             [événement]
-       |<-- INFORM ---------|   notification (répétée)
-       |<-- INFORM ---------|
-       |                   |
-       |-- CANCEL ---------->|   se désabonner (optionnel)
-       |<-- INFORM ---------|   confirmation finale (optionnel)
+.. figure:: /figures/fr/seq-subscribe.svg
+   :align: center
 
 Inclusion
 ~~~~~~~~~
@@ -327,18 +300,8 @@ Request (FIPA SC00026H)
 Le **Request Protocol** est le protocole FIPA le plus simple : un initiateur
 envoie une demande à un participant qui l'exécute et retourne le résultat.
 
-.. code-block:: text
-
-   Initiateur          Participant
-       |                   |
-       |-- REQUEST -------->|
-       |                   |
-       |<-- AGREE ----------|  (optionnel - si traitement long)
-       |                   |
-       |<-- INFORM ---------|  succès
-       |<-- REFUSE ---------|  refus immédiat
-       |<-- FAILURE ---------|  échec après AGREE
-       |<-- NOT_UNDERSTOOD --|
+.. figure:: /figures/fr/seq-request.svg
+   :align: center
 
 Inclusion
 ~~~~~~~~~
@@ -449,12 +412,11 @@ Les fonctions bas niveau sont disponibles séparément pour un usage direct :
 
 .. note::
 
-   Cet exemple attend dans ``action()`` (``acl_receive`` avec délai, ou
-   ``sleep_for``). Il fonctionne en gAgent 2.0, mais il bloque le thread de
-   l'agent pendant l'attente, donc ses autres behaviours. Style recommandé :
-   ``receive()`` puis ``block()`` ; pour un calcul long, ``runAsync()`` ;
-   pour garder ce code tel quel, ``addThreadedBehaviour()``. Voir
-   :doc:`migration`.
+   Ces fonctions bas niveau attendent de façon bloquante (``acl_receive``
+   avec délai). Elles servent hors d'un agent (outils, tests) ou dans un
+   ``ThreadedBehaviour``. Dans un behaviour ordinaire, on utilise
+   ``listen()``, ``receive()`` et ``block()``, qui ne bloquent pas le thread
+   de l'agent : voir l'exemple de :doc:`messaging` et :doc:`migration`.
 
 .. code-block:: cpp
 
