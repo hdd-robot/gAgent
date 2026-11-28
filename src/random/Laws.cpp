@@ -1,5 +1,5 @@
 /*
- * Laws.cpp — Lois de durée (voir include/gagent/random/Laws.hpp)
+ * Laws.cpp - Lois de durée (voir include/gagent/random/Laws.hpp)
  */
 
 #include <gagent/random/Laws.hpp>

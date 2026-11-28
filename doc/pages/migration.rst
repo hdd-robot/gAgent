@@ -14,7 +14,7 @@ Ce qui ne change pas
 - ``agentmanager``, les signaux ``SIG_AGENT_*``, l'AMS, le DF, la migration
   (``doMove``).
 - L'API publique des protocoles Request, Contract Net et Subscribe-Notify
-  (constructeurs, callbacks ``handleInform``, ``prepareProposal``…).
+  (constructeurs, callbacks ``handleInform``, ``prepareProposal``...).
 - Le format FIPA ACL des messages et le format des lignes JSON (de
   nouveaux événements s'ajoutent).
 
@@ -34,8 +34,8 @@ les behaviours de l'agent à tour de rôle : ``action()`` ne doit plus bloquer.
    * - 1.x
      - 2.0
    * - ``auto m = acl_receive("bob", 5000);`` dans ``action()``
-     - ``listen("bob");`` + ``claim(…)`` une fois, puis
-       ``if (auto m = receive()) {…} else block();``
+     - ``listen("bob");`` + ``claim(...)`` une fois, puis
+       ``if (auto m = receive()) {...} else block();``
    * - ``std::this_thread::sleep_for(d);``
      - ``block(d);`` (réveil à l'échéance) ou ``WakerBehaviour``
    * - boucle d'attente active sur une condition
@@ -54,9 +54,9 @@ les behaviours de l'agent à tour de rôle : ``action()`` ne doit plus bloquer.
    // 2.0 : même comportement qu'avant, dans son propre thread
    addThreadedBehaviour(new MonAncienBehaviour(this));
 
-Un ancien behaviour **non** enveloppé fonctionne encore — ``acl_receive()``
+Un ancien behaviour **non** enveloppé fonctionne encore - ``acl_receive()``
 et ``transport().receive()`` lisent la file par défaut de la boîte aux
-lettres de l'agent —, mais il bloque les autres behaviours de l'agent
+lettres de l'agent -, mais il bloque les autres behaviours de l'agent
 pendant son attente. C'est sans conséquence pour un agent à un seul
 behaviour. ``PythonBehaviour`` est enveloppé automatiquement.
 
@@ -84,7 +84,7 @@ Behaviours fournis
        1 ms d'attente active chacun : ordre de grandeur identique, sans
        consommer de CPU).
    * - ``TickerBehaviour(ag, p)``
-     - échéancier absolu (début + k × p), sans dérive ; un tick en retard
+     - échéancier absolu (début + k x p), sans dérive ; un tick en retard
        d'une période ou plus est sauté et tracé (``tick_overrun``).
    * - ``CyclicBehaviour``
      - inchangé ; s'il n'a rien à faire, appeler ``block()`` pour ne pas
@@ -155,7 +155,7 @@ Nouveautés
 ----------
 
 - **Simulation reproductible** : ``SimExecutor`` et ``SimTransport`` (temps
-  virtuel, délais, pertes, graine ; même graine → même trace) — tutoriel
+  virtuel, délais, pertes, graine ; même graine -> même trace) - tutoriel
   :doc:`../tutorials/simulation`.
 - ``runAsync`` pour les calculs longs, ``ThreadedBehaviour`` pour le code
   bloquant.
@@ -167,7 +167,7 @@ Nouveautés
 - **Agents LLM** : ``LlmAgent`` (agent LLM par héritage), outils
   (``tools::ToolRegistry``) et garde-fou (``IActionValidator``), fournisseurs
   ``gagent_py.llm`` (Anthropic, OpenAI, Ollama), enregistrement et rejeu des
-  échanges — :doc:`python_agent`, tutoriel :doc:`../tutorials/llm_outils`.
+  échanges - :doc:`python_agent`, tutoriel :doc:`../tutorials/llm_outils`.
   Événements de log : ``tool_call``, ``tool_result``, ``action_validated``,
   ``action_rejected`` ; dans ``llm_request``, ``llm_timeout`` et
   ``llm_replay_miss``, le type de requête est dans ``kind``.

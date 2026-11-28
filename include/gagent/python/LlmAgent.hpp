@@ -1,5 +1,5 @@
 /*
- * LlmAgent.hpp — Agent dont les décisions viennent d'un LLM
+ * LlmAgent.hpp - Agent dont les décisions viennent d'un LLM
  *
  * Un LlmAgent est un agent gAgent comme les autres ; il assemble pour
  * l'utilisateur les pièces d'un agent LLM :
@@ -67,7 +67,7 @@ public:
     PythonBehaviour* llm() const { return llm_.get(); }
 
 protected:
-    /** Obligatoire : script, interpréteur, prompt, modèle, délais, cassette… */
+    /** Obligatoire : script, interpréteur, prompt, modèle, délais, cassette... */
     virtual void configure(PythonConfig& cfg) = 0;
 
     /** Outils proposés au LLM (facultatif). */

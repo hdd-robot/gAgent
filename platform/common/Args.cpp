@@ -28,7 +28,7 @@ int Args::argsUsageAgentManager(int argc, char** argv, Args* args)
 
 int Args::argsUsageAgentPlatform(int argc, char** argv, Args* args)
 {
-    po::options_description desc("agentplatform — options");
+    po::options_description desc("agentplatform - options");
     desc.add_options()
         ("help",
             "Affiche l'aide")

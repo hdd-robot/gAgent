@@ -1,5 +1,5 @@
 /*
- * Laws.hpp — Lois de durée pour la simulation (délais de message, temps de calcul)
+ * Laws.hpp - Lois de durée pour la simulation (délais de message, temps de calcul)
  *
  * Chaque tirage est arrondi à la microseconde et borné à >= 0 : le reste de
  * la simulation travaille en temps entier.

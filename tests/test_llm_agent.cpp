@@ -1,5 +1,5 @@
 /*
- * test_llm_agent.cpp — LlmAgent : un agent LLM par héritage (E7b)
+ * test_llm_agent.cpp - LlmAgent : un agent LLM par héritage (E7b)
  *
  * Coordinateur hérite de LlmAgent : script (configure), outils
  * (declareTools), garde-fou (declareValidators) et un behaviour C++ en plus
@@ -49,7 +49,7 @@ static void check(bool cond, const std::string& label)
     cond ? g_ok++ : g_fail++;
 }
 
-/** Behaviour C++ ordinaire : répond « pong » aux QUERY-REF. */
+/** Behaviour C++ ordinaire : répond 'pong' aux QUERY-REF. */
 class Pong : public Behaviour {
 public:
     Pong(Agent* ag, const std::string& name) : Behaviour(ag), name_(name) { listen(name); }
@@ -138,7 +138,7 @@ const std::vector<std::string> ASSIGNS = {
     R"({"tool":"assign","args":{"task":"t3"}})",
 };
 
-// ── 1-2. Mode réel ──────────────────────────────────────────────────────────
+// -- 1-2. Mode réel ----------------------------------------------------------
 
 static void real_mode(const std::string& cassette)
 {
@@ -176,7 +176,7 @@ static void real_mode(const std::string& cassette)
     c.doDelete();
     th.join();
     // Sans fork, l'exécuteur est détruit avant l'agent : arrêter le script
-    // d'abord (comme « delete py » dans les autres tests), pour que son
+    // d'abord (comme 'delete py' dans les autres tests), pour que son
     // thread lecteur ne remette plus rien à un agent sans exécuteur.
     if (c.llm()) c.llm()->onEnd();
 
@@ -193,7 +193,7 @@ static void real_mode(const std::string& cassette)
     check(replies[5] == "pong", "QUERY-REF : traité par le behaviour C++ de setupBehaviours, pas par le LLM");
 }
 
-// ── 5. De bout en bout avec gagent_py.llm ───────────────────────────────────
+// -- 5. De bout en bout avec gagent_py.llm -----------------------------------
 
 static void end_to_end()
 {
@@ -229,7 +229,7 @@ static void end_to_end()
           "troisième : le garde-fou refuse, le LLM reçoit l'erreur : " + replies[2]);
 }
 
-// ── 3. Simulation (rejeu) ───────────────────────────────────────────────────
+// -- 3. Simulation (rejeu) ---------------------------------------------------
 
 class Asker : public Behaviour {
 public:
@@ -284,7 +284,7 @@ static void sim_mode(const std::string& cassette)
     check(confiees == 2, "outils et validateur s'exécutent vraiment au rejeu");
 }
 
-// ── 4. Outils au mauvais endroit ───────────────────────────────────────────
+// -- 4. Outils au mauvais endroit -------------------------------------------
 
 class Maladroit : public LlmAgent {
 protected:

@@ -67,7 +67,7 @@ Pour l'échange de messages ACL dans tes behaviours :
    ``acl_receive()``. Cela garantit que le socket PULL est lié avant que
    l'autre agent n'essaie de s'y connecter.
 
-Exemple complet : REQUEST ↔ INFORM
+Exemple complet : REQUEST <-> INFORM
 ------------------------------------
 
 Voir ``tests/two_agents_acl.cpp`` pour un exemple fonctionnel.
@@ -76,12 +76,12 @@ Alice envoie 3 requêtes à Bob qui répond à chaque fois :
 
 .. code-block:: text
 
-   [Alice → Bob] REQUEST : "cycle 1"
-   [Bob → Alice] INFORM  : "ok:1"
-   [Alice → Bob] REQUEST : "cycle 2"
-   [Bob → Alice] INFORM  : "ok:2"
-   [Alice → Bob] REQUEST : "cycle 3"
-   [Bob → Alice] INFORM  : "ok:3"
+   [Alice -> Bob] REQUEST : "cycle 1"
+   [Bob -> Alice] INFORM  : "ok:1"
+   [Alice -> Bob] REQUEST : "cycle 2"
+   [Bob -> Alice] INFORM  : "ok:2"
+   [Alice -> Bob] REQUEST : "cycle 3"
+   [Bob -> Alice] INFORM  : "ok:3"
 
 Pattern général d'un agent communicant
 ---------------------------------------
@@ -141,10 +141,10 @@ lancer l'agent destinataire :
 
 .. code-block:: bash
 
-   # Machine B — agent "bob" écoute sur TCP
+   # Machine B - agent "bob" écoute sur TCP
    GAGENT_ENDPOINT_BOB=tcp://0.0.0.0:5555 ./mon_app
 
-   # Machine A — alice envoie à bob sur la machine B
+   # Machine A - alice envoie à bob sur la machine B
    GAGENT_ENDPOINT_BOB=tcp://192.168.1.42:5555 ./mon_app_alice
 
 .. note::

@@ -1,5 +1,5 @@
 /*
- * socket_utils.hpp — utilitaires bas niveau pour les sockets AMS/DF
+ * socket_utils.hpp - utilitaires bas niveau pour les sockets AMS/DF
  */
 
 #ifndef GAGENT_PLATFORM_SOCKET_UTILS_HPP_

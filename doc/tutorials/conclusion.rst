@@ -52,26 +52,26 @@ que vous pouvez compiler et lancer directement :
 
 .. code-block:: bash
 
-   # Visualisation — 5 agents avec des mouvements distincts
+   # Visualisation - 5 agents avec des mouvements distincts
    ./build/examples/demo_visualization
 
-   # Agent LLM — questions/réponses via OpenAI ou Ollama
+   # Agent LLM - questions/réponses via OpenAI ou Ollama
    OPENAI_API_KEY=sk-... ./build/examples/llm_agent
 
 Quelques idées de projets
 --------------------------
 
-- **Simulation de fourmis** — environnement 2D, phéromones comme
+- **Simulation de fourmis** - environnement 2D, phéromones comme
   état partagé, comportement émergent de recherche de nourriture.
 
-- **Réseau de capteurs intelligent** — agents capteurs publient des
+- **Réseau de capteurs intelligent** - agents capteurs publient des
   mesures via Subscribe-Notify, agent agrégateur calcule des statistiques,
   agent alarme déclenche des alertes via Request.
 
-- **Planificateur multi-robot** — Contract Net pour l'attribution de
+- **Planificateur multi-robot** - Contract Net pour l'attribution de
   tâches, AMS/DF pour la découverte dynamique des robots disponibles.
 
-- **Assistant LLM collaboratif** — plusieurs agents LLM avec des
+- **Assistant LLM collaboratif** - plusieurs agents LLM avec des
   spécialisations différentes (expert domaine, modérateur, synthétiseur)
   qui collaborent pour répondre à une question complexe.
 

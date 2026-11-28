@@ -31,7 +31,7 @@ def tool_result(call_id, ok=True, content=None, error=""):
                                  "content": content, "error": error})
 
 
-# ── Faux clients ─────────────────────────────────────────────────────────────
+# -- Faux clients -------------------------------------------------------------
 
 class FakeAnthropic:
     """Rejoue des réponses écrites d'avance ; garde les requêtes reçues."""
@@ -75,7 +75,7 @@ def o_tools(*calls):
               tool_calls=[NS(id=i, function=NS(name=n, arguments=x)) for i, n, x in calls])
 
 
-# ── Tests ────────────────────────────────────────────────────────────────────
+# -- Tests --------------------------------------------------------------------
 
 class Anthropic(unittest.TestCase):
     def test_texte_seul(self):

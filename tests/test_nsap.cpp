@@ -5,13 +5,13 @@
  *
  * Scénario :
  *   t0 : agent1 à (10, 20)
- *   push → snap #0
+ *   push -> snap #0
  *   t1 : agent1 bouge à (50, 80), agent2 apparaît
- *   push → snap #1
- *   pull → retour à t1 (agent1 en 50,80 ; agent2 présent)
- *   pull → retour à t0 (agent1 en 10,20 ; agent2 absent)
- *   pull → pile vide → retourne -1
- *   clear_nsap → pile vidée
+ *   push -> snap #1
+ *   pull -> retour à t1 (agent1 en 50,80 ; agent2 présent)
+ *   pull -> retour à t0 (agent1 en 10,20 ; agent2 absent)
+ *   pull -> pile vide -> retourne -1
+ *   clear_nsap -> pile vidée
  */
 
 #include <iostream>
@@ -68,24 +68,24 @@ int main()
     reader.detach();
     wait();
 
-    // ── t0 : agent1 à (10, 20) ───────────────────────────────────────────
-    std::cout << "── t0 : agent1 à (10, 20)\n";
+    // -- t0 : agent1 à (10, 20) -------------------------------------------
+    std::cout << "-- t0 : agent1 à (10, 20)\n";
     mq_inject("id:agent1;name:agent1;x:10;y:20;");
     wait();
 
     env.make_agent();
     assert(env.list_visual_agents.size() == 1);
     assert(find(env, "agent1")->pos_x == 10.0f);
-    std::cout << "  agent1.x = " << find(env, "agent1")->pos_x << " ✓\n";
+    std::cout << "  agent1.x = " << find(env, "agent1")->pos_x << " OK\n";
 
     // push #0
     int r = env.push_nsap();
     assert(r == 1);
     assert(env.get_nsaps()->size() == 1);
-    std::cout << "  push #0 → pile = " << r << " ✓\n\n";
+    std::cout << "  push #0 -> pile = " << r << " OK\n\n";
 
-    // ── t1 : agent1 → (50, 80), agent2 apparaît ─────────────────────────
-    std::cout << "── t1 : agent1→(50,80), agent2 apparaît\n";
+    // -- t1 : agent1 > (50, 80), agent2 apparaît -------------------------
+    std::cout << "-- t1 : agent1>(50,80), agent2 apparaît\n";
     mq_inject("id:agent1;name:agent1;x:50;y:80;");
     mq_inject("id:agent2;name:agent2;x:100;y:100;");
     wait();
@@ -94,50 +94,50 @@ int main()
     assert(env.list_visual_agents.size() == 2);
     assert(find(env, "agent1")->pos_x == 50.0f);
     assert(find(env, "agent2") != nullptr);
-    std::cout << "  2 agents ✓, agent1.x = 50 ✓\n";
+    std::cout << "  2 agents OK, agent1.x = 50 OK\n";
 
     // push #1
     r = env.push_nsap();
     assert(r == 2);
     assert(env.get_nsaps()->size() == 2);
-    std::cout << "  push #1 → pile = " << r << " ✓\n\n";
+    std::cout << "  push #1 -> pile = " << r << " OK\n\n";
 
-    // ── pull → retour t1 ─────────────────────────────────────────────────
-    std::cout << "── pull → retour t1\n";
+    // -- pull > retour t1 -------------------------------------------------
+    std::cout << "-- pull > retour t1\n";
     r = env.pull_nsap();
     assert(r == 1);
     env.make_agent();
     assert(env.list_visual_agents.size() == 2);
     assert(find(env, "agent1")->pos_x == 50.0f);
     assert(find(env, "agent2") != nullptr);
-    std::cout << "  agent1.x = 50 ✓, agent2 présent ✓\n\n";
+    std::cout << "  agent1.x = 50 OK, agent2 présent OK\n\n";
 
-    // ── pull → retour t0 ─────────────────────────────────────────────────
-    std::cout << "── pull → retour t0\n";
+    // -- pull > retour t0 -------------------------------------------------
+    std::cout << "-- pull > retour t0\n";
     r = env.pull_nsap();
     assert(r == 0);
     env.make_agent();
     assert(env.list_visual_agents.size() == 1);
     assert(find(env, "agent1")->pos_x == 10.0f);
     assert(find(env, "agent2") == nullptr);
-    std::cout << "  agent1.x = 10 ✓, agent2 absent ✓\n\n";
+    std::cout << "  agent1.x = 10 OK, agent2 absent OK\n\n";
 
-    // ── pull sur pile vide → -1 ───────────────────────────────────────────
-    std::cout << "── pull sur pile vide\n";
+    // -- pull sur pile vide > -1 -------------------------------------------
+    std::cout << "-- pull sur pile vide\n";
     r = env.pull_nsap();
     assert(r == -1);
-    std::cout << "  retourne -1 ✓\n\n";
+    std::cout << "  retourne -1 OK\n\n";
 
-    // ── clear_nsap ────────────────────────────────────────────────────────
-    std::cout << "── clear_nsap\n";
+    // -- clear_nsap --------------------------------------------------------
+    std::cout << "-- clear_nsap\n";
     env.push_nsap();
     env.push_nsap();
     assert(env.get_nsaps()->size() == 2);
     env.clear_nsap();
     assert(env.get_nsaps()->empty());
-    std::cout << "  pile vidée ✓\n\n";
+    std::cout << "  pile vidée OK\n\n";
 
-    std::cout << "=== Tous les tests NSAP passent ✓ ===\n";
+    std::cout << "=== Tous les tests NSAP passent OK ===\n";
 
     mq_unlink("/envqueuemsg");
     return 0;

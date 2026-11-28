@@ -21,8 +21,8 @@ using tok = gagent::FipaAclParser;
 %}
 
 %option noyywrap nounput noinput batch
-/* Symboles globaux préfixés (fipa_acl_text, fipa_acl__scan_string…) au lieu
- * de yytext, yy_scan_string… : pas de conflit avec un autre lexeur Flex lié
+/* Symboles globaux préfixés (fipa_acl_text, fipa_acl__scan_string...) au lieu
+ * de yytext, yy_scan_string... : pas de conflit avec un autre lexeur Flex lié
  * dans le même programme (par exemple celui de S-Planner). */
 %option prefix="fipa_acl_"
 

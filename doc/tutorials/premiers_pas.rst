@@ -1,4 +1,4 @@
-1 — Premiers pas
+1 - Premiers pas
 =================
 
 Ce tutoriel part de zéro : vous n'avez pas encore compilé gAgent et vous voulez
@@ -12,7 +12,7 @@ Prérequis système
    sudo apt install cmake g++ libboost-all-dev libconfig++-dev \
                     flex bison libzmq3-dev nlohmann-json3-dev
 
-Étape 1 — Compiler gAgent
+Étape 1 - Compiler gAgent
 --------------------------
 
 Clonez le dépôt et lancez le build :
@@ -35,22 +35,22 @@ Vous obtenez le répertoire ``dist/`` à la racine du projet :
 .. code-block:: text
 
    dist/
-   ├── src/               ← template de démarrage
-   ├── include/gagent/    ← headers publics
-   ├── lib/libgagent.so
-   └── bin/
-       ├── agentplatform
-       ├── agentmanager
-       ├── agentmonitor
-       └── agentview
+   +-- src/               < template de démarrage
+   +-- include/gagent/    < headers publics
+   +-- lib/libgagent.so
+   +-- bin/
+       +-- agentplatform
+       +-- agentmanager
+       +-- agentmonitor
+       +-- agentview
 
 .. note::
 
    Si vous avez déjà un ``dist/`` fourni (archive, release), passez directement
-   à l'étape 2 — pas besoin de recompiler.
+   à l'étape 2 - pas besoin de recompiler.
 
-Étape 2 — Copier le template dans votre projet
----------------------------------------------
+Étape 2 - Copier le template dans votre projet
+----------------------------------------------
 
 ``dist/src/`` contient un projet prêt à l'emploi.
 Copiez-le là où vous voulez travailler :
@@ -65,12 +65,12 @@ Le contenu :
 .. code-block:: text
 
    hello/
-   ├── CMakeLists.txt   ← trouve gAgent automatiquement
-   ├── main.cpp         ← un agent qui dit Hello toutes les secondes
-   └── README.md
+   +-- CMakeLists.txt   < trouve gAgent automatiquement
+   +-- main.cpp         < un agent qui dit Hello toutes les secondes
+   +-- README.md
 
-Étape 3 — Compiler votre agent
------------------------------
+Étape 3 - Compiler votre agent
+------------------------------
 
 .. code-block:: bash
 
@@ -85,7 +85,7 @@ Si vous avez déplacé ``dist/`` ailleurs, précisez son chemin :
 
    cmake .. -DCMAKE_PREFIX_PATH=/chemin/vers/dist
 
-Étape 4 — Lancer
+Étape 4 - Lancer
 -----------------
 
 La bibliothèque ``libgagent.so`` se trouve dans ``dist/lib/``.
@@ -112,10 +112,10 @@ Résultat attendu :
 
    .. code-block:: bash
 
-      # Option A — export dans le shell courant
+      # Option A - export dans le shell courant
       export LD_LIBRARY_PATH=/chemin/vers/dist/lib:$LD_LIBRARY_PATH
 
-      # Option B — installation système (nécessite sudo)
+      # Option B - installation système (nécessite sudo)
       echo "/chemin/vers/dist/lib" | sudo tee /etc/ld.so.conf.d/gagent.conf
       sudo ldconfig
 

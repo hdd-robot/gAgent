@@ -1,5 +1,5 @@
 /*
- * Args.hpp — Parsing des arguments CLI et configuration réseau
+ * Args.hpp - Parsing des arguments CLI et configuration réseau
  */
 
 #ifndef GAGENT_PLATFORM_ARGS_HPP_

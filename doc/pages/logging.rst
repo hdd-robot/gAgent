@@ -89,7 +89,7 @@ agent_lifecycle
 ~~~~~~~~~~~~~~~
 
 Émis à chaque transition d'état, sur le thread d'agent (commande déposée
-par ``doSuspend()``, ``doWake()``… ou par le signal correspondant).
+par ``doSuspend()``, ``doWake()``... ou par le signal correspondant).
 
 .. code-block:: json
 

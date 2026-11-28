@@ -1,34 +1,34 @@
-18 — AMS et DF : annuaires de la plateforme
+18 - AMS et DF : annuaires de la plateforme
 =============================================
 
 Dans un SMA FIPA, les agents ne se connaissent pas nécessairement à
 l'avance. Deux services d'annuaire leur permettent de se trouver et de
 s'identifier :
 
-- **AMS** (*Agent Management System*) — le registre des agents. Il sait
+- **AMS** (*Agent Management System*) - le registre des agents. Il sait
   qui est vivant, quel est son PID, son adresse de messagerie, et son
   état.
 
-- **DF** (*Directory Facilitator*) — l'annuaire des services. Un agent
+- **DF** (*Directory Facilitator*) - l'annuaire des services. Un agent
   annonce ce qu'il sait faire ; les autres peuvent chercher "qui sait
   faire X ?".
 
 .. code-block:: text
 
-   ┌─────────────────────────────────────────────────────┐
-   │                  agentplatform                      │
-   │                                                     │
-   │   ┌──────────┐              ┌──────────────────┐    │
-   │   │   AMS    │              │       DF         │    │
-   │   │ qui vit? │              │ qui fait quoi ?  │    │
-   │   └──────────┘              └──────────────────┘    │
-   └─────────────────────────────────────────────────────┘
-         ▲  enregistrement automatique       ▲
-         │  (géré par AgentCore)             │  registerService()
-         │                                   │  (dans setup())
+   +-----------------------------------------------------+
+   |                  agentplatform                      |
+   |                                                     |
+   |   +----------+              +------------------+    |
+   |   |   AMS    |              |       DF         |    |
+   |   | qui vit? |              | qui fait quoi ?  |    |
+   |   +----------+              +------------------+    |
+   +-----------------------------------------------------+
+         ^  enregistrement automatique       ^
+         |  (géré par AgentCore)             |  registerService()
+         |                                   |  (dans setup())
       Agent A                             Agent B
 
-L'AMS est géré automatiquement par gAgent — vos agents s'y enregistrent
+L'AMS est géré automatiquement par gAgent - vos agents s'y enregistrent
 et s'en désenregistrent sans que vous n'ayez à le faire manuellement.
 **Le DF, en revanche, c'est vous qui le renseignez.**
 
@@ -36,10 +36,10 @@ et s'en désenregistrent sans que vous n'ayez à le faire manuellement.
 
    Chaque agent possède deux entrées dans l'AMS :
 
-   - **Entrée interne** (nom aléatoire type ``ab12cd34``) — gérée
+   - **Entrée interne** (nom aléatoire type ``ab12cd34``) - gérée
      automatiquement par ``AgentCore``, utilisée pour la supervision.
 
-   - **Entrée de routage** (nom visible comme ``"alice"``) — créée par
+   - **Entrée de routage** (nom visible comme ``"alice"``) - créée par
      ``acl_bind("alice")`` dans votre ``setup()``. C'est cette entrée
      que ``acl_send("alice", msg)`` utilise pour résoudre l'endpoint ZMQ
      de destination, y compris en mode cluster.
@@ -48,7 +48,7 @@ La plateforme est-elle obligatoire ?
 --------------------------------------
 
 Non. Si ``agentplatform`` n'est pas lancé, les opérations AMS et DF
-échouent silencieusement — votre SMA fonctionne en mode dégradé
+échouent silencieusement - votre SMA fonctionne en mode dégradé
 (agents locaux uniquement, sans annuaire). La plateforme devient
 indispensable dès que vous voulez :
 
@@ -56,7 +56,7 @@ indispensable dès que vous voulez :
 - permettre à des agents de se découvrir dynamiquement via le DF
 - déployer sur plusieurs machines
 
-Le DF — Directory Facilitator
+Le DF - Directory Facilitator
 --------------------------------
 
 Le DF répond à la question : *"je cherche un agent qui offre tel
@@ -101,13 +101,13 @@ service, qui l'est ?"*
 
    for (const auto& s : services) {
        std::cout << "Agent : " << s.agentName
-                 << " — service : " << s.serviceName << std::endl;
+                 << " - service : " << s.serviceName << std::endl;
    }
 
    // Chercher par type ET ontologie
    auto services2 = df.search("planning", "logistics");
 
-**Exemple complet — découverte dynamique :**
+**Exemple complet - découverte dynamique :**
 
 Un agent coordinateur cherche dans le DF tous les agents de type
 ``"transport"`` et leur envoie un CFP.
@@ -142,10 +142,10 @@ Un agent coordinateur cherche dans le DF tous les agents de type
 
            ACLMessage cfp(ACLMessage::Performative::CFP);
            cfp.setSender(AgentIdentifier{"coordinateur"});
-           cfp.setContent("livraison Paris→Lyon, 500kg");
+           cfp.setContent("livraison Paris->Lyon, 500kg");
 
            for (const auto& s : transporteurs) {
-               std::cout << "  → " << s.agentName << std::endl;
+               std::cout << "  -> " << s.agentName << std::endl;
                acl_send(s.agentName, cfp);
            }
        }
@@ -174,7 +174,7 @@ Un agent peut déclarer plusieurs services de types différents :
                           "fipa-sl", "logistics");
    }
 
-L'AMS — consulter l'état des agents
+L'AMS - consulter l'état des agents
 --------------------------------------
 
 L'AMS est principalement utilisé en interne par gAgent, mais vous

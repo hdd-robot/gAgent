@@ -1,11 +1,11 @@
 """
-llm_agent.py — Agent Python avec mémoire de conversation et LLM configurable
+llm_agent.py - Agent Python avec mémoire de conversation et LLM configurable
 
 Configuration passée par le C++ via l'événement "start" :
-  system_prompt  — personnalité / rôle de l'agent
-  model          — modèle OpenAI (ex: "gpt-4o-mini")
-  max_tokens     — longueur max de réponse
-  max_history    — nombre max de tours conservés en mémoire
+  system_prompt  - personnalité / rôle de l'agent
+  model          - modèle OpenAI (ex: "gpt-4o-mini")
+  max_tokens     - longueur max de réponse
+  max_history    - nombre max de tours conservés en mémoire
 
 La clé API est lue depuis OPENAI_API_KEY.
 Sans clé, l'agent fonctionne en mode echo (sans LLM).
@@ -18,7 +18,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "python"))
 
 import gagent_py
 
-# ── Client LLM ────────────────────────────────────────────────────────────────
+# -- Client LLM ----------------------------------------------------------------
 
 try:
     from openai import OpenAI, APIError, APIConnectionError
@@ -29,7 +29,7 @@ except ImportError:
     APIError = APIConnectionError = Exception
 
 
-# ── Agent ─────────────────────────────────────────────────────────────────────
+# -- Agent ---------------------------------------------------------------------
 
 class LLMAgent(gagent_py.Agent):
 
@@ -39,7 +39,7 @@ class LLMAgent(gagent_py.Agent):
 
         mode = f"OpenAI {self.model}" if llm_client else "mode echo (pas de clé API)"
         sys.stderr.write(
-            f"[llm_agent.py] démarré — {mode} | "
+            f"[llm_agent.py] démarré - {mode} | "
             f"max_history={self.max_history} | "
             f"prompt={self.system_prompt[:60]!r}...\n"
         )
@@ -49,7 +49,7 @@ class LLMAgent(gagent_py.Agent):
 
         # Arrêt propre sur CANCEL
         if msg.performative == "cancel":
-            sys.stderr.write("[llm_agent.py] CANCEL reçu — arrêt\n")
+            sys.stderr.write("[llm_agent.py] CANCEL reçu - arrêt\n")
             sys.stderr.flush()
             return self.delete()
 
@@ -62,7 +62,7 @@ class LLMAgent(gagent_py.Agent):
 
         reply_content = self._ask(msg.content)
 
-        sys.stderr.write(f"[llm_agent.py] → {reply_content!r}\n")
+        sys.stderr.write(f"[llm_agent.py] -> {reply_content!r}\n")
         sys.stderr.flush()
 
         return self.reply(msg, "inform", reply_content)
@@ -70,7 +70,7 @@ class LLMAgent(gagent_py.Agent):
     def on_tick(self):
         return self.noop()
 
-    # ── Appel LLM avec historique ─────────────────────────────────────
+    # -- Appel LLM avec historique -------------------------------------
 
     def _ask(self, user_input: str) -> str:
         if not llm_client:

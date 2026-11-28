@@ -1,5 +1,5 @@
 /*
- * ConversationId.hpp — Identifiants de conversation des protocoles
+ * ConversationId.hpp - Identifiants de conversation des protocoles
  *
  * Les messages entrants sont aiguillés par conversation-id (voir Mailbox.hpp) :
  * deux conversations simultanées d'un même agent doivent donc avoir des

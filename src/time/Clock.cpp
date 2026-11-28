@@ -1,5 +1,5 @@
 /*
- * Clock.cpp — RealClock, VirtualClock, horloge courante par thread
+ * Clock.cpp - RealClock, VirtualClock, horloge courante par thread
  */
 
 #include <gagent/time/Clock.hpp>
@@ -17,8 +17,8 @@ namespace {
 thread_local IClock* t_current = nullptr;
 std::atomic<IClock*> g_default{nullptr};
 
-// Jours depuis 1970-01-01 → (année, mois, jour), calendrier grégorien
-// proleptique. Algorithme « civil_from_days » de H. Hinnant : arithmétique
+// Jours depuis 1970-01-01 -> (année, mois, jour), calendrier grégorien
+// proleptique. Algorithme 'civil_from_days' de H. Hinnant : arithmétique
 // entière pure, sans dépendance au fuseau ni à la locale.
 void civil_from_days(std::int64_t z, std::int64_t& y, unsigned& m, unsigned& d)
 {
@@ -61,7 +61,7 @@ std::string formatIso8601Millis(std::int64_t unix_us)
     return buf;
 }
 
-// ── RealClock ────────────────────────────────────────────────────────────────
+// -- RealClock ----------------------------------------------------------------
 
 RealClock& RealClock::instance()
 {
@@ -84,7 +84,7 @@ std::string RealClock::timestamp() const
         std::chrono::duration_cast<std::chrono::microseconds>(d).count());
 }
 
-// ── VirtualClock ─────────────────────────────────────────────────────────────
+// -- VirtualClock -------------------------------------------------------------
 
 std::string VirtualClock::timestamp() const
 {
@@ -98,7 +98,7 @@ void VirtualClock::advanceTo(TimePoint t)
     now_ = t;
 }
 
-// ── Horloge courante ─────────────────────────────────────────────────────────
+// -- Horloge courante ---------------------------------------------------------
 
 IClock& currentClock()
 {

@@ -1,4 +1,4 @@
-17 ter — Un agent LLM qui planifie : PDDL et S-Planner
+17 ter - Un agent LLM qui planifie : PDDL et S-Planner
 ======================================================
 
 Dans ce tutoriel, un agent LLM, le **constructeur**, doit empiler des blocs.
@@ -14,7 +14,7 @@ Prérequis : gAgent construit avec ``-DGAGENT_WITH_SPLANNER=ON`` (voir
 :doc:`../pages/planning`), et le tutoriel :doc:`llm_outils` pour les notions
 d'outil et de garde-fou.
 
-Étape 1 — Décrire le monde
+Étape 1 - Décrire le monde
 --------------------------
 
 Le monde est décrit en PDDL, dans deux fichiers (``examples/pddl/``).
@@ -42,7 +42,7 @@ but :
    (:init (ontable a) (ontable b) (ontable c) (clear a) (clear b) (clear c) (handempty))
    (:goal (and (on a b) (on b c)))
 
-Étape 2 — Charger le monde
+Étape 2 - Charger le monde
 --------------------------
 
 .. code-block:: cpp
@@ -55,7 +55,7 @@ but :
 Le chargement se fait une fois ; l'objet est ensuite immuable. Un fichier
 absent ou un PDDL invalide lève ``std::runtime_error``.
 
-Étape 3 — L'agent LLM, ses outils et son garde-fou
+Étape 3 - L'agent LLM, ses outils et son garde-fou
 --------------------------------------------------
 
 Le constructeur hérite de ``LlmAgent``. Il a deux outils :
@@ -80,7 +80,7 @@ Le garde-fou est ``PddlPlanValidator`` : il vérifie tout plan donné à
        void configure(python::PythonConfig& cfg) override {
            cfg.script        = "examples/llm_planner.py";
            cfg.system_prompt =
-               "Tu commandes un bras qui empile des blocs (monde PDDL « blocks » : "
+               "Tu commandes un bras qui empile des blocs (monde PDDL "blocks" : "
                "actions pickup, putdown, stack, unstack). Pour agir, appelle l'outil "
                "execute_plan avec la liste des actions. Si le plan est refusé, lis la "
                "raison et corrige-le, ou demande un plan avec l'outil pddl_plan.";
@@ -111,7 +111,7 @@ Le garde-fou est ``PddlPlanValidator`` : il vérifie tout plan donné à
 Dans une vraie application, ``execute_plan`` commanderait le bras (ou
 enverrait les étapes à d'autres agents) ; ici, il affiche le plan.
 
-Étape 4 — Le script du LLM
+Étape 4 - Le script du LLM
 --------------------------
 
 Le script branche le LLM avec ``gagent_py.llm`` : il passe au LLM la
@@ -122,7 +122,7 @@ en appels à l'agent C++.
 
    from gagent_py.llm import Assistant, connect
 
-   llm = connect("anthropic")          # ou "openai" / "ollama" (model=…)
+   llm = connect("anthropic")          # ou "openai" / "ollama" (model=...)
 
    class Constructeur(Assistant):
        def on_message(self, msg):
@@ -136,7 +136,7 @@ Dans l'exemple, ``GAGENT_LLM`` choisit le fournisseur ; sans elle, un LLM
 de démonstration (une suite de réponses écrite d'avance) joue le rôle du
 LLM et se trompe exprès au premier essai.
 
-Étape 5 — Lancer
+Étape 5 - Lancer
 ----------------
 
 .. code-block:: bash
@@ -170,7 +170,7 @@ Avec un vrai LLM :
 
 .. code-block:: bash
 
-   pip install anthropic && export ANTHROPIC_API_KEY=…
+   pip install anthropic && export ANTHROPIC_API_KEY=...
    GAGENT_LLM=anthropic ./build/examples/llm_planner
 
    GAGENT_LLM=ollama GAGENT_LLM_MODEL=llama3.1 ./build/examples/llm_planner
@@ -179,7 +179,7 @@ Le déroulé dépend alors du modèle : il peut réussir du premier coup,
 corriger lui-même son plan après un refus, ou demander ``pddl_plan``. Dans
 tous les cas, aucun plan faux n'est exécuté.
 
-Étape 6 — Partir de l'état courant
+Étape 6 - Partir de l'état courant
 ----------------------------------
 
 Le plan est vérifié depuis l'état initial du problème. Quand le monde
@@ -189,7 +189,7 @@ l'outil une fonction qui rend l'état courant :
 .. code-block:: cpp
 
    planning::PddlPlanValidator::Options o;
-   o.current_state = [this] { return monde_.atomesVrais(); };   // {"(on b c)", "(clear b)", …}
+   o.current_state = [this] { return monde_.atomesVrais(); };   // {"(on b c)", "(clear b)", ...}
    outils.addValidator(std::make_shared<planning::PddlPlanValidator>(pddl_, o));
 
    planning::PlanToolOptions t;
@@ -202,10 +202,10 @@ exemple). De même, ``current_goal`` change le but ; et le LLM peut demander
 un plan vers un but intermédiaire : ``pddl_plan`` avec ``{"goal": ["(on b c)"]}``.
 
 Si un fait qu'aucune action ne modifie (une route, une porte) peut changer
-dans le monde réel, lire la section « Faits statiques » de
+dans le monde réel, lire la section "Faits statiques" de
 :doc:`../pages/planning`.
 
-Étape 7 — Refuser les étapes inutiles
+Étape 7 - Refuser les étapes inutiles
 -------------------------------------
 
 Un plan peut être valide mais contenir des actions inutiles. Avec

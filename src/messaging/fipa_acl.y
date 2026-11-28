@@ -30,7 +30,7 @@ namespace gagent {
 }
 }
 
-/* ── Tokens ──────────────────────────────────────────────── */
+/* -- Tokens ------------------------------------------------ */
 
 %token END 0 "end of input"
 %token LPAREN "("
@@ -84,7 +84,7 @@ namespace gagent {
 %token <std::string> WORD   "word"
 %token <std::string> STRING "string"
 
-/* ── Types des non-terminaux ─────────────────────────────── */
+/* -- Types des non-terminaux ------------------------------- */
 
 %type <ACLMessage::Performative>       performative
 %type <AgentIdentifier>                agent_identifier
@@ -93,7 +93,7 @@ namespace gagent {
 
 %%
 
-/* ── Grammaire FIPA ACL ──────────────────────────────────── */
+/* -- Grammaire FIPA ACL ------------------------------------ */
 
 start
     : message END
@@ -155,7 +155,7 @@ param
     | PARAM_IN_REPLY_TO expression
       { driver.result.setInReplyTo($2); }
     | PARAM_REPLY_BY expression
-      { /* datetime — extensible plus tard */ }
+      { /* datetime - extensible plus tard */ }
     ;
 
 receiver_spec

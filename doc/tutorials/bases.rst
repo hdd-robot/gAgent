@@ -1,4 +1,4 @@
-I — Les bases
+I - Les bases
 ==============
 
 .. toctree::

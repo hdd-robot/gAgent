@@ -264,7 +264,7 @@ void AMS::registerEndpoint(const AgentRecord& rec)
     std::lock_guard<std::mutex> lk(mutex_);
     registry_[rec.name] = rec;   // crée ou écrase l'entrée
     std::cout << "[AMS] endpoint enregistré : " << rec.name
-              << " → " << rec.address << "\n";
+              << " -> " << rec.address << "\n";
 }
 
 bool AMS::deregisterAgent(const std::string& name)

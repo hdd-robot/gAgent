@@ -73,6 +73,9 @@ install(DIRECTORY python/gagent_py
     PATTERN "*.pyc" EXCLUDE
 )
 
+# Texte de la licence (GPL-3.0-or-later), joint à toute distribution
+install(FILES LICENSE DESTINATION .)
+
 # README à la racine de dist/
 install(FILES dist-README.md
     DESTINATION .

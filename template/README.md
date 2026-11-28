@@ -37,11 +37,11 @@ Résultat attendu :
 
 ```
 dist/
-├── src/                ← tu es ici
-├── include/gagent/     ← headers publics
-├── lib/libgagent.so    ← bibliothèque
-└── bin/
-    ├── agentplatform   ← daemon FIPA (AMS + DF)
-    ├── agentmanager    ← CLI de supervision
-    └── agentview       ← visualisation web (http://localhost:8080)
++-- src/                < tu es ici
++-- include/gagent/     < headers publics
++-- lib/libgagent.so    < bibliothèque
++-- bin/
+    +-- agentplatform   < daemon FIPA (AMS + DF)
+    +-- agentmanager    < CLI de supervision
+    +-- agentview       < visualisation web (http://localhost:8080)
 ```

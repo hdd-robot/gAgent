@@ -1,12 +1,12 @@
 /*
- * llm_planner.cpp — Un agent LLM qui planifie, sous le contrôle de S-Planner
+ * llm_planner.cpp - Un agent LLM qui planifie, sous le contrôle de S-Planner
  *
  * Deux agents :
- *   constructeur — LlmAgent. Son LLM doit construire une tour de blocs. Il
+ *   constructeur - LlmAgent. Son LLM doit construire une tour de blocs. Il
  *                  dispose de deux outils : execute_plan (agit sur le monde,
  *                  donc contrôlé par le garde-fou PDDL) et pddl_plan (demande
  *                  un plan à S-Planner). Script : llm_planner.py.
- *   client       — lui demande la tour, affiche la réponse, puis l'arrête.
+ *   client       - lui demande la tour, affiche la réponse, puis l'arrête.
  *
  * Le LLM propose, S-Planner vérifie, l'agent exécute : un plan faux est
  * refusé avec sa raison, et le LLM peut corriger.
@@ -41,7 +41,7 @@ public:
     void event_loop()    override {}
 };
 
-// ── L'agent LLM ──────────────────────────────────────────────────────────────
+// -- L'agent LLM --------------------------------------------------------------
 
 class Constructeur : public python::LlmAgent {
 public:
@@ -56,7 +56,7 @@ protected:
         cfg.tick_ms            = 0;
         cfg.request_timeout_ms = 120000;   // un vrai LLM peut prendre son temps
         cfg.system_prompt =
-            "Tu commandes un bras qui empile des blocs (monde PDDL « blocks » : "
+            "Tu commandes un bras qui empile des blocs (monde PDDL 'blocks' : "
             "actions pickup, putdown, stack, unstack). Pour agir, appelle l'outil "
             "execute_plan avec la liste des actions, par exemple "
             "[\"(pickup b)\", \"(stack b c)\"]. Si le plan est refusé, lis la raison "
@@ -67,14 +67,14 @@ protected:
         tools::ToolSpec exec;
         exec.name         = "execute_plan";
         exec.description  = "Exécute un plan : liste d'actions PDDL, dans l'ordre";
-        exec.world_effect = true;   // agit sur le monde → contrôlé par le garde-fou
+        exec.world_effect = true;   // agit sur le monde -> contrôlé par le garde-fou
         exec.input_schema = R"({"type":"object","properties":{
             "plan":{"type":"array","items":{"type":"string"}}},"required":["plan"]})";
         outils.add(exec, [](const std::string& args) {
             std::cout << "[constructeur] exécute le plan " << args << "\n" << std::flush;
             return tools::ToolResult::success(R"({"executed":true})");
         });
-        planning::addPlanTool(outils, pddl_);   // outil « pddl_plan »
+        planning::addPlanTool(outils, pddl_);   // outil 'pddl_plan'
     }
 
     void declareValidators(tools::ToolRegistry& outils) override {
@@ -85,7 +85,7 @@ private:
     std::shared_ptr<planning::PddlPlanner> pddl_;
 };
 
-// ── Le client ────────────────────────────────────────────────────────────────
+// -- Le client ----------------------------------------------------------------
 
 class Demande : public Behaviour {
 public:

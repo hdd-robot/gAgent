@@ -15,19 +15,19 @@ via un mécanisme d'enchère.
 .. code-block:: text
 
    Initiateur          Participants
-       │                    │
-       │── CFP ────────────►│  "qui peut faire X ?"
-       │                    │
-       │◄── PROPOSE ────────│  offre avec contenu libre (ex: coût, délai)
-       │◄── REFUSE ─────────│  refus (participant surchargé, hors périmètre…)
-       │
-       │  [selectProposals() — choisit le(s) gagnant(s)]
-       │
-       │── ACCEPT_PROPOSAL ►│  au(x) gagnant(s)
-       │── REJECT_PROPOSAL ►│  aux autres
-       │
-       │◄── INFORM ─────────│  résultat de l'exécution
-       │◄── FAILURE ─────────│  (si la tâche a échoué)
+       |                    |
+       |-- CFP ------------>|  "qui peut faire X ?"
+       |                    |
+       |<-- PROPOSE --------|  offre avec contenu libre (ex: coût, délai)
+       |<-- REFUSE ---------|  refus (participant surchargé, hors périmètre.)
+       |
+       |  [selectProposals() - choisit le(s) gagnant(s)]
+       |
+       |-- ACCEPT_PROPOSAL >|  au(x) gagnant(s)
+       |-- REJECT_PROPOSAL >|  aux autres
+       |
+       |<-- INFORM ---------|  résultat de l'exécution
+       |<-- FAILURE ---------|  (si la tâche a échoué)
 
 Inclusion
 ~~~~~~~~~
@@ -111,7 +111,7 @@ Paramètres du constructeur :
    * - Paramètre
      - Description
    * - ``my_name``
-     - Nom de l'initiateur — détermine la queue ``/acl_<my_name>``
+     - Nom de l'initiateur - détermine la queue ``/acl_<my_name>``
    * - ``cfp``
      - Message CFP à envoyer (contenu déjà défini)
    * - ``participants``
@@ -180,18 +180,18 @@ chaque changement d'état à tous ses subscribers actifs.
 .. code-block:: text
 
    Subscriber          Publisher
-       │                   │
-       │── SUBSCRIBE ──────►│   "notifie-moi quand X change"
-       │                   │
-       │◄── AGREE ──────────│   accepté
-       │   (ou REFUSE)      │   refusé → done
-       │                   │
-       │             [événement]
-       │◄── INFORM ─────────│   notification (répétée)
-       │◄── INFORM ─────────│
-       │                   │
-       │── CANCEL ──────────►│   se désabonner (optionnel)
-       │◄── INFORM ─────────│   confirmation finale (optionnel)
+       |                   |
+       |-- SUBSCRIBE ------>|   "notifie-moi quand X change"
+       |                   |
+       |<-- AGREE ----------|   accepté
+       |   (ou REFUSE)      |   refusé > done
+       |                   |
+       |             [événement]
+       |<-- INFORM ---------|   notification (répétée)
+       |<-- INFORM ---------|
+       |                   |
+       |-- CANCEL ---------->|   se désabonner (optionnel)
+       |<-- INFORM ---------|   confirmation finale (optionnel)
 
 Inclusion
 ~~~~~~~~~
@@ -308,12 +308,12 @@ SubscribeParticipant
    * - ``subscriberCount()``
      - Retourne le nombre de subscribers actifs.
 
-``done()`` retourne toujours ``false`` — le publisher tourne indéfiniment.
+``done()`` retourne toujours ``false`` - le publisher tourne indéfiniment.
 
 Exemple complet (Subscribe-Notify)
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-Voir ``tests/test_subscribe_notify.cpp`` — capteur de température : le
+Voir ``tests/test_subscribe_notify.cpp`` - capteur de température : le
 publisher émet toutes les 200 ms, le subscriber annule après 3 notifications.
 
 .. code-block:: bash
@@ -330,15 +330,15 @@ envoie une demande à un participant qui l'exécute et retourne le résultat.
 .. code-block:: text
 
    Initiateur          Participant
-       │                   │
-       │── REQUEST ────────►│
-       │                   │
-       │◄── AGREE ──────────│  (optionnel — si traitement long)
-       │                   │
-       │◄── INFORM ─────────│  succès
-       │◄── REFUSE ─────────│  refus immédiat
-       │◄── FAILURE ─────────│  échec après AGREE
-       │◄── NOT_UNDERSTOOD ──│
+       |                   |
+       |-- REQUEST -------->|
+       |                   |
+       |<-- AGREE ----------|  (optionnel - si traitement long)
+       |                   |
+       |<-- INFORM ---------|  succès
+       |<-- REFUSE ---------|  refus immédiat
+       |<-- FAILURE ---------|  échec après AGREE
+       |<-- NOT_UNDERSTOOD --|
 
 Inclusion
 ~~~~~~~~~
@@ -429,20 +429,20 @@ RequestParticipant
      - **Obligatoire.** Traite la requête et retourne la réponse (INFORM,
        REFUSE ou FAILURE). Par défaut retourne INFORM vide.
 
-``done()`` retourne toujours ``false`` — le participant tourne indéfiniment
+``done()`` retourne toujours ``false`` - le participant tourne indéfiniment
 et peut traiter plusieurs requêtes successives.
 
 Exemple complet
 ~~~~~~~~~~~~~~~
 
-Voir ``tests/test_request.cpp`` — un agent calcule 3+4 à distance.
+Voir ``tests/test_request.cpp`` - un agent calcule 3+4 à distance.
 
 .. code-block:: bash
 
    cd build/tests
    ./test_request
 
-Messagerie ACL — AclMQ
+Messagerie ACL - AclMQ
 -----------------------
 
 Les fonctions bas niveau sont disponibles séparément pour un usage direct :
@@ -474,7 +474,7 @@ Les fonctions bas niveau sont disponibles séparément pour un usage direct :
 Exemple complet (Contract Net)
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-Voir ``tests/test_contract_net.cpp`` — enchère de livraison avec 3
+Voir ``tests/test_contract_net.cpp`` - enchère de livraison avec 3
 transporteurs et sélection du moins cher.
 
 .. code-block:: bash

@@ -1,5 +1,5 @@
 /*
- * test_sim_transport.cpp — SimTransport : délais, pertes, ordre (étape E3)
+ * test_sim_transport.cpp - SimTransport : délais, pertes, ordre (étape E3)
  *
  * Un agent "tx" envoie à un agent "rx", tous deux dans un SimExecutor
  * (temps virtuel). "rx" note l'instant virtuel de chaque réception.
@@ -7,10 +7,10 @@
  *   1. délai constant 5 ms : chaque message arrive exactement 5 ms après
  *      son envoi
  *   2. délai uniforme [1 ms, 9 ms], sans FIFO, 10 000 messages : tous dans
- *      l'intervalle, moyenne conforme (|écart| < 4 σ), désordre observé
+ *      l'intervalle, moyenne conforme (|écart| < 4 sigma), désordre observé
  *   3. même loi avec FIFO : ordre d'envoi respecté, instants croissants
- *   4. perte p = 0,1 sur 100 000 messages : taux observé à moins de 4 σ
- *      (σ = √(p(1−p)/n) ≈ 0,00095)
+ *   4. perte p = 0,1 sur 100 000 messages : taux observé à moins de 4 sigma
+ *      (sigma = sqrt(p(1-p)/n) ~ 0,00095)
  *   5. destinataire inconnu : message compté perdu (no_such_agent)
  *   6. lien particulier (setLink) prioritaire sur le modèle par défaut
  */
@@ -144,7 +144,7 @@ int main()
         double sd   = std::sqrt((std::pow(8001.0, 2) - 1) / 12.0);
         check(bounds, "10 000 délais tous dans [1 ms, 9 ms]");
         check(std::fabs(mean - 5000) < 4 * sd / std::sqrt(double(N)),
-              "délai moyen " + std::to_string(mean) + " µs (attendu 5 000, à moins de 4 σ)");
+              "délai moyen " + std::to_string(mean) + " µs (attendu 5 000, à moins de 4 sigma)");
         check(inversions > 0, "sans FIFO, des messages se doublent (" + std::to_string(inversions) + " inversions)");
     }
 
@@ -173,7 +173,7 @@ int main()
         check(r.stats.delivered + r.stats.dropped == r.stats.sent, "chaque message est livré ou compté perdu");
         check(r.arrivals.size() == r.stats.delivered, "tous les messages livrés sont reçus par l'agent");
         check(std::fabs(p_hat - 0.1) < 4 * sigma,
-              "taux de perte observé " + std::to_string(p_hat) + " (|p̂ − 0,1| < 4σ = " +
+              "taux de perte observé " + std::to_string(p_hat) + " (|p_hat - 0,1| < 4sigma = " +
               std::to_string(4 * sigma) + ")");
     }
 
@@ -181,7 +181,7 @@ int main()
     {
         auto r = play(LinkModel{}, 3, 3, 1ms, "ghost");
         check(r.stats.dropped == 3 && r.stats.delivered == 0 && r.arrivals.empty(),
-              "3 messages vers « ghost » : comptés perdus (no_such_agent)");
+              "3 messages vers 'ghost' : comptés perdus (no_such_agent)");
     }
 
     std::cout << "\n--- 6. Lien particulier ---\n";
@@ -193,7 +193,7 @@ int main()
         });
         bool all40 = r.arrivals.size() == 10;
         for (auto& a : r.arrivals) all40 = all40 && a.at_us - a.sent_us == 40000;
-        check(all40, "setLink(tx→rx, 40 ms) l'emporte sur le modèle par défaut (1 ms)");
+        check(all40, "setLink(tx->rx, 40 ms) l'emporte sur le modèle par défaut (1 ms)");
     }
 
     std::cout << "\n=== " << g_ok << " OK, " << g_fail << " FAIL ===\n";

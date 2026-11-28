@@ -1,14 +1,14 @@
 /*
- * test_contract_net.cpp — Test d'intégration du protocole FIPA Contract Net
+ * test_contract_net.cpp - Test d'intégration du protocole FIPA Contract Net
  *
  * Deux scénarios :
  *
- *   1. Succès  : donneur CFP → {transp-a 70€, transp-b 85€, transp-c refuse}
+ *   1. Succès  : donneur CFP -> {transp-a 70€, transp-b 85€, transp-c refuse}
  *                donneur accepte transp-a (moins cher)
  *                transp-a exécute et retourne INFORM
  *
- *   2. Tous refusent : donneur CFP → {transp-d refuse, transp-e refuse}
- *                      selectProposals([]) → {} → DONE sans ACCEPT
+ *   2. Tous refusent : donneur CFP -> {transp-d refuse, transp-e refuse}
+ *                      selectProposals([]) -> {} -> DONE sans ACCEPT
  *
  * Assertions vérifiées :
  *   Scénario 1 : gagnant=transp-a, 2 PROPOSE, 1 REFUSE, 1 INFORM, contenu OK
@@ -33,7 +33,7 @@ using namespace gagent;
 using namespace gagent::protocols;
 using namespace gagent::messaging;
 
-// ── Données partagées ─────────────────────────────────────────────────────────
+// -- Données partagées ---------------------------------------------------------
 
 struct Shared {
     // Scénario 1
@@ -59,7 +59,7 @@ static void init_shared() {
     memset(g_shared, 0, sizeof(Shared));
 }
 
-// ── Initiateur générique ──────────────────────────────────────────────────────
+// -- Initiateur générique ------------------------------------------------------
 
 class LivraisonInitiator : public ContractNetInitiator {
     char*  winner_buf_;
@@ -117,7 +117,7 @@ public:
     void onEnd() override { this_agent->doDelete(); }
 };
 
-// ── Participant générique ─────────────────────────────────────────────────────
+// -- Participant générique -----------------------------------------------------
 
 class TransporteurParticipant : public ContractNetParticipant {
     std::string name_;
@@ -150,7 +150,7 @@ public:
     void onEnd() override { this_agent->doDelete(); }
 };
 
-// ── Agents ────────────────────────────────────────────────────────────────────
+// -- Agents --------------------------------------------------------------------
 
 struct DonneurCfg {
     std::string name;
@@ -180,7 +180,7 @@ public:
     void takeDown() override { acl_unlink(name_); }
 };
 
-// ── Helpers ───────────────────────────────────────────────────────────────────
+// -- Helpers -------------------------------------------------------------------
 
 static void run_check(bool cond, const std::string& label, int& ok, int& fail)
 {
@@ -188,12 +188,12 @@ static void run_check(bool cond, const std::string& label, int& ok, int& fail)
     cond ? ok++ : fail++;
 }
 
-// ── main ──────────────────────────────────────────────────────────────────────
+// -- main ----------------------------------------------------------------------
 
 int main()
 {
     std::cout << "======================================================\n"
-              << " FIPA Contract Net — deux scénarios\n"
+              << " FIPA Contract Net - deux scénarios\n"
               << "======================================================\n\n";
 
     init_shared();
@@ -209,7 +209,7 @@ int main()
 
     int ok = 0, fail = 0;
 
-    // ── Scénario 1 : succès ───────────────────────────────────────────────────
+    // -- Scénario 1 : succès ---------------------------------------------------
     std::cout << "--- Scénario 1 : enchère (" << P << "transp-a gagne) ---\n";
     {
         TransporteurAgent ta(P+"transp-a", 70);
@@ -242,7 +242,7 @@ int main()
     run_check(std::string(g_shared->inform_content).find("livré:Paris") != std::string::npos,
               "contenu INFORM contient \"livré:Paris\"",            ok, fail);
 
-    // ── Scénario 2 : tous refusent ────────────────────────────────────────────
+    // -- Scénario 2 : tous refusent --------------------------------------------
     std::cout << "\n--- Scénario 2 : tous les participants refusent ---\n";
     {
         TransporteurAgent td(P+"transp-d", 0, true);
@@ -270,8 +270,8 @@ int main()
     run_check(g_shared->refuse_count2   == 2, "2 REFUSE reçus",            ok, fail);
     run_check(g_shared->inform_received2 == 0, "aucun INFORM (pas d'ACCEPT envoyé)", ok, fail);
 
-    // ── Bilan ─────────────────────────────────────────────────────────────────
-    std::cout << "\n─────────────────────────────\n";
+    // -- Bilan -----------------------------------------------------------------
+    std::cout << "\n-----------------------------\n";
     std::cout << "Résultat : " << ok << " OK, " << fail << " FAIL\n\n";
 
     if (fail == 0) { std::cout << "[OK] Contract Net fonctionne\n"; return 0; }

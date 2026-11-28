@@ -1,4 +1,4 @@
-III — L'environnement
+III - L'environnement
 ======================
 
 .. toctree::

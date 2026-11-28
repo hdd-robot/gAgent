@@ -98,12 +98,12 @@ void Environnement::start()
     init_env();
     link_attribut();
     mq_thread_ = std::thread(&Environnement::readDataFromQueueMsg, this);
-    event_loop();   // bloquant — garde le processus enfant en vie
+    event_loop();   // bloquant - garde le processus enfant en vie
     mq_running_ = false;
     if (mq_thread_.joinable()) mq_thread_.join();
 }
 
-// ── Helpers internes ──────────────────────────────────────────────────────────
+// -- Helpers internes ----------------------------------------------------------
 
 static std::string current_timestamp()
 {
@@ -117,7 +117,7 @@ static std::string current_timestamp()
     return ss.str();
 }
 
-// ── NSAP — pile de snapshots ──────────────────────────────────────────────────
+// -- NSAP - pile de snapshots --------------------------------------------------
 
 /**
  * Empile l'état courant de tous les agents.
@@ -171,7 +171,7 @@ void Environnement::clear_nsap()
 }
 
 /**
- * Retourne l'index de la pile : { numéro_séquence → timestamp }.
+ * Retourne l'index de la pile : { numéro_séquence -> timestamp }.
  * Le pointeur est valide jusqu'au prochain push/pull/clear.
  */
 std::map<int, std::string>* Environnement::get_nsaps()
@@ -218,7 +218,7 @@ int Environnement::sendMsgMonitor(std::string msg)
     return 0;
 }
 
-// ── Env socket server ─────────────────────────────────────────────────────────
+// -- Env socket server ---------------------------------------------------------
 
 static std::string env_readline_fd(int fd)
 {

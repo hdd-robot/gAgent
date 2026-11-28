@@ -1,9 +1,9 @@
-16 — Écrire un agent Python
+16 - Écrire un agent Python
 ============================
 
 Le script Python de votre agent hérite de ``gagent_py.Agent``. Cette
 classe gère le protocole de communication avec le C++ (lecture JSON sur
-``stdin``, écriture JSON sur ``stdout``) — vous ne vous occupez que de
+``stdin``, écriture JSON sur ``stdout``) - vous ne vous occupez que de
 la logique.
 
 La bibliothèque gagent_py
@@ -27,10 +27,10 @@ Structure d'un agent Python
 
        def on_start(self):
            """Appelé une fois au démarrage."""
-           # self.system_prompt — prompt système configuré côté C++
-           # self.model         — modèle LLM ("gpt-4o-mini", etc.)
-           # self.max_tokens    — longueur max de réponse
-           # self.max_history   — nombre de tours mémorisés
+           # self.system_prompt - prompt système configuré côté C++
+           # self.model         - modèle LLM ("gpt-4o-mini", etc.)
+           # self.max_tokens    - longueur max de réponse
+           # self.max_history   - nombre de tours mémorisés
            pass
 
        def on_message(self, msg: gagent_py.ACLMessage):
@@ -83,7 +83,7 @@ La classe ACLMessage
    * - Attribut
      - Description
    * - ``msg.performative``
-     - ``"request"``, ``"inform"``, ``"cfp"``, ``"cancel"``…
+     - ``"request"``, ``"inform"``, ``"cfp"``, ``"cancel"``...
    * - ``msg.sender``
      - Nom de l'agent émetteur
    * - ``msg.content``
@@ -109,7 +109,7 @@ Les exemples ci-dessous montrent comment appeler un LLM à la main, pour
 garder le contrôle complet. Fournisseurs et options :
 :doc:`../pages/python_agent`.
 
-Exemple — agent avec OpenAI
+Exemple - agent avec OpenAI
 -----------------------------
 
 .. code-block:: python
@@ -172,7 +172,7 @@ Exemple — agent avec OpenAI
    if __name__ == "__main__":
        AgentConseil().run()
 
-Exemple — agent avec Claude (Anthropic)
+Exemple - agent avec Claude (Anthropic)
 -----------------------------------------
 
 .. code-block:: python
@@ -200,7 +200,7 @@ Exemple — agent avec Claude (Anthropic)
    if __name__ == "__main__":
        AgentClaude().run()
 
-Exemple — agent avec Ollama (local, sans clé API)
+Exemple - agent avec Ollama (local, sans clé API)
 ---------------------------------------------------
 
 Ollama fait tourner un LLM localement. Aucune clé API, aucun envoi de
@@ -246,7 +246,7 @@ Quelques bonnes pratiques :
 
 - Encapsulez l'appel LLM dans un ``try/except`` pour éviter qu'une
   erreur réseau ne tue le script.
-- Écrivez les logs de debug sur ``sys.stderr`` (pas ``stdout``) —
+- Écrivez les logs de debug sur ``sys.stderr`` (pas ``stdout``) -
   ``stdout`` est réservé au protocole JSON avec le C++.
 - En cas d'erreur, répondez quand même à l'interlocuteur (par exemple un
   message d'erreur via ``reply()``) : sinon il attend jusqu'à son propre

@@ -1,10 +1,10 @@
 /*
- * test_validators.cpp — Garde-fou : le LLM propose, les validateurs
+ * test_validators.cpp - Garde-fou : le LLM propose, les validateurs
  * vérifient, l'agent exécute (E7b, pas 3)
  *
- * Scénario générique : un outil « assign » confie une tâche à un exécutant
- * (world_effect). Deux validateurs : « liste » (exécutants connus : A, B) et
- * « capacite » (deux tâches au plus par exécutant).
+ * Scénario générique : un outil 'assign' confie une tâche à un exécutant
+ * (world_effect). Deux validateurs : 'liste' (exécutants connus : A, B) et
+ * 'capacite' (deux tâches au plus par exécutant).
  *
  *   1. Registre seul : outil sans world_effect non contrôlé ; acceptation ;
  *      refus avec la raison et sans exécution ; premier refus décisif ;
@@ -120,7 +120,7 @@ static std::string assign_args(const std::string& task, const std::string& worke
     return json{{"task", task}, {"worker", worker}}.dump();
 }
 
-// ── 1. Registre seul ────────────────────────────────────────────────────────
+// -- 1. Registre seul --------------------------------------------------------
 
 static void registry_alone()
 {
@@ -176,7 +176,7 @@ static void registry_alone()
     check(bare.call("act", "{}").ok, "world_effect sans validateur : exécuté");
 }
 
-// ── 2-3. Avec un script (mode réel) ─────────────────────────────────────────
+// -- 2-3. Avec un script (mode réel) -----------------------------------------
 
 class Plain : public Agent {
 public:
@@ -258,7 +258,7 @@ static void with_script()
           "trace : action_rejected, avec le validateur et la raison");
 
     std::cout << "\n--- 3. validate_send : un message refusé n'est pas envoyé ---\n";
-    check(!bus->poll("interdit"), "aucun message n'a atteint « interdit »");
+    check(!bus->poll("interdit"), "aucun message n'a atteint 'interdit'");
     check(replies[4] == "rejeté(destinataires): refusé par destinataires : destinataire interdit",
           "le script est prévenu (action_rejected) : " + replies[4]);
 }

@@ -9,13 +9,13 @@ est le premier restauré.
 
 .. code-block:: text
 
-   Simulation  →  push  →  push  →  push
-                  [S0]      [S1]      [S2]   ← sommet de pile
-                                      │
-                               pull ──┘   → restaure S2, retire de la pile
-                        pull ──┘          → restaure S1
-                  pull ──┘                → restaure S0
-                  pull                    → pile vide, retourne -1
+   Simulation  ->  push  ->  push  ->  push
+                  [S0]      [S1]      [S2]   <- sommet de pile
+                                      |
+                               pull --+   > restaure S2, retire de la pile
+                        pull --+          > restaure S1
+                  pull --+                > restaure S0
+                  pull                    -> pile vide, retourne -1
 
 Cas d'usage
 -----------
@@ -54,7 +54,7 @@ API
    // Retourne la taille restante, ou -1 si la pile était vide
    int remaining = env.pull_nsap();
 
-   // Liste tous les snapshots disponibles : { seq → timestamp ISO }
+   // Liste tous les snapshots disponibles : { seq -> timestamp ISO }
    std::map<int, std::string>* index = env.get_nsaps();
 
    // Vide toute la pile (l'état courant n'est pas modifié)
@@ -66,7 +66,7 @@ API
    appelés depuis un behaviour d'agent pendant que l'environnement reçoit
    des mises à jour d'autres agents.
 
-Exemple 1 — Retour arrière simple
+Exemple 1 - Retour arrière simple
 ----------------------------------
 
 .. code-block:: cpp
@@ -90,7 +90,7 @@ Exemple 1 — Retour arrière simple
    // Pile vide
    int r = env.pull_nsap();  // r == -1
 
-Exemple 2 — Backtracking d'un planificateur
+Exemple 2 - Backtracking d'un planificateur
 --------------------------------------------
 
 Scénario : un agent planificateur tente deux stratégies depuis le même état.
@@ -111,7 +111,7 @@ Scénario : un agent planificateur tente deux stratégies depuis le même état.
            bool success = try_plan_A();
 
            if (!success) {
-               std::cout << "Plan A échoué → retour arrière\n";
+               std::cout << "Plan A échoué -> retour arrière\n";
                env_->pull_nsap();   // restaure l'état initial
 
                std::cout << "Tentative plan B...\n";
@@ -134,7 +134,7 @@ Scénario : un agent planificateur tente deux stratégies depuis le même état.
        }
    };
 
-Exemple 3 — Exploration de scénarios (branches)
+Exemple 3 - Exploration de scénarios (branches)
 -------------------------------------------------
 
 Depuis un état pivot, explore N scénarios indépendants.
@@ -153,7 +153,7 @@ Depuis un état pivot, explore N scénarios indépendants.
        // Affiche les résultats
        env.make_agent();
        for (auto* va : env.list_visual_agents)
-           std::cout << va->id << " → (" << va->pos_x << ", " << va->pos_y << ")\n";
+           std::cout << va->id << " -> (" << va->pos_x << ", " << va->pos_y << ")\n";
 
        // Retour à l'état pivot pour le prochain scénario
        env.pull_nsap();   // restaure le pivot
@@ -162,7 +162,7 @@ Depuis un état pivot, explore N scénarios indépendants.
 
    env.pull_nsap();  // libère le dernier pivot
 
-Exemple 4 — Replay pas-à-pas
+Exemple 4 - Replay pas-à-pas
 ------------------------------
 
 Enregistre chaque étape d'une simulation pour la rejouer.
@@ -200,14 +200,14 @@ Inspecter la pile
    } else {
        std::cout << idx->size() << " snapshot(s) :\n";
        for (auto& [seq, ts] : *idx)
-           std::cout << "  #" << seq << " → " << ts << "\n";
+           std::cout << "  #" << seq << " -> " << ts << "\n";
    }
 
    // Exemple de sortie :
    //   3 snapshot(s) :
-   //   #0 → 2026-03-23T21:18:16.058
-   //   #1 → 2026-03-23T21:18:16.139
-   //   #2 → 2026-03-23T21:18:17.042
+   //   #0 -> 2026-03-23T21:18:16.058
+   //   #1 -> 2026-03-23T21:18:16.139
+   //   #2 -> 2026-03-23T21:18:17.042
 
 Intégration avec la planification neuro-symbolique
 ----------------------------------------------------
@@ -218,15 +218,15 @@ HTN ou PDDL embarqué dans gAgent :
 .. code-block:: text
 
    Planificateur HTN
-   │
-   ├─ decompose(tâche)  →  génère sous-tâches
-   │       │
-   │       ├─ push_nsap()           # point de choix
-   │       ├─ essaie méthode M1
-   │       │       │
-   │       │       ├─ succès  →  continue
-   │       │       └─ échec   →  pull_nsap()  →  essaie M2
-   │       │
-   │       └─ toutes méthodes échouées  →  pull_nsap()  →  échec global
-   │
-   └─ solution trouvée  →  clear_nsap()  →  exécution
+   |
+   +- decompose(tâche)  >  génère sous-tâches
+   |       |
+   |       +- push_nsap()           # point de choix
+   |       +- essaie méthode M1
+   |       |       |
+   |       |       +- succès  >  continue
+   |       |       +- échec   >  pull_nsap()  >  essaie M2
+   |       |
+   |       +- toutes méthodes échouées  >  pull_nsap()  >  échec global
+   |
+   +- solution trouvée  >  clear_nsap()  >  exécution

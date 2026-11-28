@@ -1,11 +1,11 @@
-20 — Déploiement multi-machine
+20 - Déploiement multi-machine
 ================================
 
 gAgent supporte nativement le déploiement sur plusieurs machines. Le
 principe est simple : **une plateforme master** héberge l'AMS et le DF
 pour l'ensemble du cluster ; les autres machines démarrent une
 **plateforme esclave** qui se connecte au master. Les agents ne savent
-pas où se trouvent leurs interlocuteurs — ils appellent ``acl_send``
+pas où se trouvent leurs interlocuteurs - ils appellent ``acl_send``
 exactement comme en local.
 
 Architecture
@@ -13,23 +13,23 @@ Architecture
 
 .. code-block:: text
 
-   Machine A — master (192.168.1.10)
-   ┌──────────────────────────────────────────┐
-   │  agentplatform --master --ip 192.168.1.10 │
-   │  AMS TCP:40011   DF TCP:40012             │
-   │  SlaveRegistry (watchdog heartbeat)       │
-   │                                           │
-   │  AgentAlice  ←──────────────────────────┐ │
-   └─────────────────────────────────────────┼─┘
-            ↑ AMS lookup (tcp)               │ ZMQ direct
-   Machine B — esclave (192.168.1.20)        │
-   ┌─────────────────────────────────────────┼─┐
-   │  agentplatform --slave 192.168.1.10:40011 │
-   │  serveur contrôle TCP:40015              │ │
-   │  heartbeat → master toutes les 5 s       │ │
-   │                                          ↓ │
-   │  AgentBob ────────────────────────────────► │
-   └──────────────────────────────────────────┘
+   Machine A - master (192.168.1.10)
+   +------------------------------------------+
+   |  agentplatform --master --ip 192.168.1.10 |
+   |  AMS TCP:40011   DF TCP:40012             |
+   |  SlaveRegistry (watchdog heartbeat)       |
+   |                                           |
+   |  AgentAlice  <--------------------------+ |
+   +-----------------------------------------+-+
+            ^ AMS lookup (tcp)               | ZMQ direct
+   Machine B - esclave (192.168.1.20)        |
+   +-----------------------------------------+-+
+   |  agentplatform --slave 192.168.1.10:40011 |
+   |  serveur contrôle TCP:40015              | |
+   |  heartbeat > master toutes les 5 s       | |
+   |                                          v |
+   |  AgentBob --------------------------------> |
+   +------------------------------------------+
 
 - Les agents s'enregistrent auprès du master AMS avec leur endpoint
   ZMQ TCP (``tcp://192.168.1.20:5xxxx``).
@@ -79,7 +79,7 @@ Options supplémentaires
    # Changer le port de contrôle esclave (défaut 40015)
    ./bin/agentplatform --slave 192.168.1.10:40011 --control-port 40020
 
-   # Changer la plage de ports ZMQ (défaut 50000–64999)
+   # Changer la plage de ports ZMQ (défaut 50000-64999)
    ./bin/agentplatform --slave 192.168.1.10:40011 --base-port 55000
 
 Le code des agents
@@ -109,7 +109,7 @@ l'AMS.
    using namespace gagent;
    using namespace gagent::messaging;
 
-   // ── Serveur (tourne sur n'importe quelle machine) ─────────────────────────────
+   // -- Serveur (tourne sur n'importe quelle machine) -----------------------------
 
    class ServeurBehaviour : public CyclicBehaviour {
    public:
@@ -136,7 +136,7 @@ l'AMS.
        void takeDown() override { acl_unlink("serveur"); }
    };
 
-   // ── Client (tourne sur n'importe quelle machine) ──────────────────────────────
+   // -- Client (tourne sur n'importe quelle machine) ------------------------------
 
    class ClientBehaviour : public OneShotBehaviour {
    public:
@@ -171,7 +171,7 @@ l'AMS.
    }
 
 Lancer ce même binaire sur la machine du serveur **et** sur la machine
-du client — les agents se trouvent automatiquement via l'AMS.
+du client - les agents se trouvent automatiquement via l'AMS.
 
 Ce qui se passe en détail
 --------------------------
@@ -228,9 +228,9 @@ Ouvrez les ports suivants entre toutes les machines :
      - Serveur de contrôle esclave (depuis agentmanager)
    * - 40016
      - TCP
-     - Serveur de migration d'agents — uniquement si le programme appelle
+     - Serveur de migration d'agents - uniquement si le programme appelle
        ``AgentFactory::startMigrationServer()``
-   * - 50000–64999
+   * - 50000-64999
      - TCP
      - Endpoints ZMQ agents (bidirectionnel entre toutes les machines)
 
@@ -248,7 +248,7 @@ Modèle de menace
 
    Le mode cluster n'authentifie rien. Il est conçu pour un **réseau de
    confiance** : LAN privé, VPN (WireGuard, OpenVPN) ou pare-feu restreignant
-   les ports ci-dessus aux seules IP des nœuds. Ne l'exposez pas sur Internet
+   les ports ci-dessus aux seules IP des noeuds. Ne l'exposez pas sur Internet
    ni sur un réseau partagé avec des machines tierces.
 
 En mode local (par défaut), l'AMS et le DF passent par des sockets Unix dans
@@ -274,7 +274,7 @@ Ce qu'un tiers ayant accès au réseau peut faire, sans authentification :
        résultats de recherche des agents.
    * - Migration (40016)
      - ``ARRIVE <type> <nom> <attrs>`` fait **instancier des agents** sur le
-       nœud, autant de fois que demandé. Les types créables se limitent à ceux
+       noeud, autant de fois que demandé. Les types créables se limitent à ceux
        enregistrés via ``AgentFactory::registerType()``, mais aucune limite de
        nombre n'est appliquée.
    * - Endpoints ZMQ (50000+)
@@ -289,13 +289,13 @@ de privilège sur la seule foi de ce champ dans un déploiement multi-machine.
 Recommandations de déploiement
 ------------------------------
 
-1. **Isoler le cluster.** VPN entre les nœuds, ou pare-feu n'autorisant les
-   ports 40011, 40012, 40015, 40016 et 50000–64999 que depuis les IP des
-   autres nœuds :
+1. **Isoler le cluster.** VPN entre les noeuds, ou pare-feu n'autorisant les
+   ports 40011, 40012, 40015, 40016 et 50000-64999 que depuis les IP des
+   autres noeuds :
 
    .. code-block:: bash
 
-      # Sur chaque nœud — n'autoriser que les pairs du cluster
+      # Sur chaque noeud - n'autoriser que les pairs du cluster
       sudo ufw default deny incoming
       sudo ufw allow from 192.168.1.10 to any port 40011:40016 proto tcp
       sudo ufw allow from 192.168.1.10 to any port 50000:64999 proto tcp
@@ -316,6 +316,6 @@ Recommandations de déploiement
 
 Ces limites sont assumées : gAgent est une plateforme de recherche. Si le
 déploiement impose un réseau non fiable, il faut ajouter une couche
-d'authentification — secret partagé sur les commandes AMS/DF/migration a
-minima, ZMQ CURVE pour le plan de données — ou faire porter la sécurité par le
+d'authentification - secret partagé sur les commandes AMS/DF/migration a
+minima, ZMQ CURVE pour le plan de données - ou faire porter la sécurité par le
 réseau (VPN), ce qui reste l'option la plus simple et la plus sûre.

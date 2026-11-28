@@ -69,7 +69,7 @@ void SlaveRegistry::startWatchdog(AMS& ams, DF& df,
 
             for (auto& ip : dead) {
                 std::cout << "[SlaveRegistry] timeout esclave " << ip
-                          << " — purge AMS+DF\n";
+                          << " - purge AMS+DF\n";
                 ams.deregisterSlave(ip);
                 df.deregisterSlave(ip);
                 std::lock_guard<std::mutex> lk(mutex_);

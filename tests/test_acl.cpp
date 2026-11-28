@@ -1,8 +1,8 @@
 /*
- * test_acl.cpp — Tests unitaires ACLMessage
+ * test_acl.cpp - Tests unitaires ACLMessage
  *
  * Vérifie :
- *   - Sérialisation → parsing (round-trip)
+ *   - Sérialisation -> parsing (round-trip)
  *   - Tous les performatifs
  *   - createReply()
  *   - Champs optionnels absents
@@ -17,7 +17,7 @@
 
 using namespace gagent;
 
-// ── Helpers ───────────────────────────────────────────────────────────────────
+// -- Helpers -------------------------------------------------------------------
 
 static int passed = 0;
 static int failed = 0;
@@ -33,11 +33,11 @@ static int failed = 0;
         } \
     } while(0)
 
-// ── Tests ────────────────────────────────────────────────────────────────────
+// -- Tests --------------------------------------------------------------------
 
 static void test_round_trip()
 {
-    std::cout << "\n── round-trip sérialisation/parsing\n";
+    std::cout << "\n-- round-trip sérialisation/parsing\n";
 
     ACLMessage msg(ACLMessage::Performative::REQUEST);
     msg.setSender      (AgentIdentifier{"alice"});
@@ -69,7 +69,7 @@ static void test_round_trip()
 
 static void test_performatifs()
 {
-    std::cout << "\n── tous les performatifs\n";
+    std::cout << "\n-- tous les performatifs\n";
 
     using P = ACLMessage::Performative;
     const P perfs[] = {
@@ -99,7 +99,7 @@ static void test_performatifs()
 
 static void test_create_reply()
 {
-    std::cout << "\n── createReply()\n";
+    std::cout << "\n-- createReply()\n";
 
     ACLMessage req(ACLMessage::Performative::REQUEST);
     req.setSender      (AgentIdentifier{"alice"});
@@ -128,7 +128,7 @@ static void test_create_reply()
 
 static void test_champs_optionnels()
 {
-    std::cout << "\n── champs optionnels absents\n";
+    std::cout << "\n-- champs optionnels absents\n";
 
     // Message minimal : juste performatif + sender + receiver + content
     ACLMessage msg(ACLMessage::Performative::INFORM);
@@ -147,20 +147,20 @@ static void test_champs_optionnels()
 
 static void test_message_malform()
 {
-    std::cout << "\n── message malformé\n";
+    std::cout << "\n-- message malformé\n";
 
     auto r1 = ACLMessage::parse("");
-    CHECK(!r1.has_value(), "chaîne vide → nullopt");
+    CHECK(!r1.has_value(), "chaîne vide -> nullopt");
 
     auto r2 = ACLMessage::parse("ceci n'est pas un message ACL");
-    CHECK(!r2.has_value(), "texte invalide → nullopt");
+    CHECK(!r2.has_value(), "texte invalide -> nullopt");
 
     auto r3 = ACLMessage::parse("(unknown-perf :sender (agent-identifier :name a))");
     CHECK(!r3.has_value() || r3->getPerformative() == ACLMessage::Performative::NOT_UNDERSTOOD,
-          "performatif inconnu → nullopt ou NOT_UNDERSTOOD");
+          "performatif inconnu -> nullopt ou NOT_UNDERSTOOD");
 }
 
-// ── main ─────────────────────────────────────────────────────────────────────
+// -- main ---------------------------------------------------------------------
 
 int main()
 {
@@ -172,7 +172,7 @@ int main()
     test_champs_optionnels();
     test_message_malform();
 
-    std::cout << "\n─────────────────────────────\n";
+    std::cout << "\n-----------------------------\n";
     std::cout << "Résultat : " << passed << " OK, " << failed << " FAIL\n";
 
     return failed > 0 ? 1 : 0;

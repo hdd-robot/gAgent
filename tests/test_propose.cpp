@@ -1,14 +1,14 @@
 /*
- * test_propose.cpp — Protocole FIPA Propose avec annulation (étape E3)
+ * test_propose.cpp - Protocole FIPA Propose avec annulation (étape E3)
  *
- * Simulation (SimExecutor + SimTransport), agents « alice » (initiatrice)
- * et « bob » (répondant) :
+ * Simulation (SimExecutor + SimTransport), agents 'alice' (initiatrice)
+ * et 'bob' (répondant) :
  *   1. acceptation          5. annulation avant la réponse : confirmée
  *   2. refus                6. annulation qui croise une acceptation : refusée,
  *   3. offre perdue : échéance à t = timeout       l'acceptation est signalée
  *   4. décision différée après une délibération de 300 ms (runAsync)
  *   7. 1 000 offres, 10 % de perte dans chaque sens : chaque offre se
- *      termine (acceptée ou échéance), taux d'acceptation ≈ 0,9² = 0,81
+ *      termine (acceptée ou échéance), taux d'acceptation ~ 0,9² = 0,81
  */
 
 #include <gagent/core/Agent.hpp>
@@ -78,7 +78,7 @@ private:
     bool cancel_sent_ = false;
 };
 
-/** Répondant : accepte si le contenu contient « ok », diffère si « later ». */
+/** Répondant : accepte si le contenu contient 'ok', diffère si 'later'. */
 class Bob : public ProposeResponder {
 public:
     explicit Bob(Agent* ag) : ProposeResponder(ag, "bob") {}
@@ -187,7 +187,7 @@ int main()
     std::cout << "\n--- 6. Annulation qui croise une acceptation ---\n";
     {
         LinkModel d50; d50.delay = laws::constant(50ms);
-        // PROPOSE à 0 → bob à 50, ACCEPT → alice à 100 ; CANCEL à 60 → bob à 110.
+        // PROPOSE à 0 -> bob à 50, ACCEPT -> alice à 100 ; CANCEL à 60 -> bob à 110.
         auto s = play("tache ok", 2000, 60, d50);
         check(s.offer->accepted_seen && s.offer->accept_at == 100,
               "l'acceptation, partie avant le CANCEL, est signalée à 100 ms");
@@ -225,7 +225,7 @@ int main()
               "chaque offre se termine : " + std::to_string(accepted) + " acceptées, " +
               std::to_string(timed_out) + " échéances");
         check(std::fabs(rate - 0.81) < 4 * sigma,
-              "taux d'acceptation " + std::to_string(rate) + " ≈ 0,81 (à moins de 4 σ)");
+              "taux d'acceptation " + std::to_string(rate) + " ~ 0,81 (à moins de 4 sigma)");
         check(bob->proposals + (int)sim.simTransport().stats().dropped >= 1000,
               "les offres non reçues par bob ont été perdues en route");
     }

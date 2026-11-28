@@ -1,5 +1,5 @@
 /*
- * test_subscribe_notify.cpp — Test du protocole FIPA Subscribe-Notify
+ * test_subscribe_notify.cpp - Test du protocole FIPA Subscribe-Notify
  *
  * Trois scénarios :
  *
@@ -30,7 +30,7 @@ using namespace gagent;
 using namespace gagent::protocols;
 using namespace gagent::messaging;
 
-// ── Données partagées ─────────────────────────────────────────────────────────
+// -- Données partagées ---------------------------------------------------------
 
 struct Shared {
     // Scénario 1
@@ -56,9 +56,9 @@ static void init_shared() {
     memset(g_shared, 0, sizeof(Shared));
 }
 
-// ═══════════════════════════════════════════════════════════════════════════════
+// ===============================================================================
 // Scénario 1 : succès + CANCEL
-// ═══════════════════════════════════════════════════════════════════════════════
+// ===============================================================================
 
 class TempSubscriber : public SubscribeInitiator {
     int max_notify_;
@@ -120,9 +120,9 @@ public:
     void takeDown() override { acl_unlink("monitor"); }
 };
 
-// ═══════════════════════════════════════════════════════════════════════════════
+// ===============================================================================
 // Scénario 2 : abonnement refusé
-// ═══════════════════════════════════════════════════════════════════════════════
+// ===============================================================================
 
 class RefusedSubscriber : public SubscribeInitiator {
 public:
@@ -161,9 +161,9 @@ public:
     void takeDown() override { acl_unlink("monitor2"); }
 };
 
-// ═══════════════════════════════════════════════════════════════════════════════
+// ===============================================================================
 // Scénario 3 : multi-abonnés
-// ═══════════════════════════════════════════════════════════════════════════════
+// ===============================================================================
 
 class MultiSubscriberA : public SubscribeInitiator {
     int max_;
@@ -240,7 +240,7 @@ public:
     void takeDown() override { acl_unlink("monitor3b"); }
 };
 
-// ── Helpers ───────────────────────────────────────────────────────────────────
+// -- Helpers -------------------------------------------------------------------
 
 static void run_check(bool cond, const std::string& label, int& ok, int& fail)
 {
@@ -248,12 +248,12 @@ static void run_check(bool cond, const std::string& label, int& ok, int& fail)
     cond ? ok++ : fail++;
 }
 
-// ── main ──────────────────────────────────────────────────────────────────────
+// -- main ----------------------------------------------------------------------
 
 int main()
 {
     std::cout << "======================================================\n"
-              << " FIPA Subscribe-Notify — trois scénarios\n"
+              << " FIPA Subscribe-Notify - trois scénarios\n"
               << "======================================================\n\n";
 
     init_shared();
@@ -266,7 +266,7 @@ int main()
 
     int ok = 0, fail = 0;
 
-    // ── Scénario 1 : succès + CANCEL ─────────────────────────────────────────
+    // -- Scénario 1 : succès + CANCEL -----------------------------------------
     std::cout << "--- Scénario 1 : succès + CANCEL ---\n";
     {
         SensorAgent  sensor;
@@ -277,12 +277,12 @@ int main()
         AgentCore::syncAgentSystem();
         AgentCore::syncAgentSystem();
     }
-    run_check(g_shared->notify_count >= 3,  "≥ 3 notifications reçues",           ok, fail);
+    run_check(g_shared->notify_count >= 3,  ">= 3 notifications reçues",           ok, fail);
     run_check(!g_shared->refused,           "abonnement non refusé",               ok, fail);
     run_check(g_shared->cancel_sent,        "CANCEL envoyé après 3 notifications", ok, fail);
     run_check(g_shared->last_inform,        "INFORM post-CANCEL reçu",             ok, fail);
 
-    // ── Scénario 2 : abonnement refusé ───────────────────────────────────────
+    // -- Scénario 2 : abonnement refusé ---------------------------------------
     std::cout << "\n--- Scénario 2 : abonnement refusé ---\n";
     {
         Sensor2Agent  sensor2;
@@ -296,7 +296,7 @@ int main()
     run_check(g_shared->refused2,           "monitor2 a reçu REFUSE",             ok, fail);
     run_check(g_shared->notify_count2 == 0, "aucune notification après REFUSE",   ok, fail);
 
-    // ── Scénario 3 : multi-abonnés ────────────────────────────────────────────
+    // -- Scénario 3 : multi-abonnés --------------------------------------------
     std::cout << "\n--- Scénario 3 : fan-out (2 abonnés) ---\n";
     {
         Sensor3Agent   sensor3;
@@ -313,14 +313,14 @@ int main()
     }
     std::cout << "  notify_count_a=" << g_shared->notify_count_a
               << " notify_count_b=" << g_shared->notify_count_b << "\n";
-    run_check(g_shared->notify_count_a >= 3, "monitor3a a reçu ≥ 3 notifications", ok, fail);
-    run_check(g_shared->notify_count_b >= 3, "monitor3b a reçu ≥ 3 notifications", ok, fail);
+    run_check(g_shared->notify_count_a >= 3, "monitor3a a reçu >= 3 notifications", ok, fail);
+    run_check(g_shared->notify_count_b >= 3, "monitor3b a reçu >= 3 notifications", ok, fail);
     run_check(g_shared->notify_count_a == g_shared->notify_count_b ||
               abs(g_shared->notify_count_a - g_shared->notify_count_b) <= 1,
-              "fan-out symétrique (±1 notif entre les deux)",       ok, fail);
+              "fan-out symétrique (+/-1 notif entre les deux)",       ok, fail);
 
-    // ── Bilan ─────────────────────────────────────────────────────────────────
-    std::cout << "\n─────────────────────────────\n";
+    // -- Bilan -----------------------------------------------------------------
+    std::cout << "\n-----------------------------\n";
     std::cout << "Résultat : " << ok << " OK, " << fail << " FAIL\n\n";
 
     if (fail == 0) { std::cout << "[OK] Subscribe-Notify fonctionne\n"; return 0; }

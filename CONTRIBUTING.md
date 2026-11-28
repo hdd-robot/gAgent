@@ -202,4 +202,4 @@ docs(readme): update installation instructions
 
 ## License
 
-By contributing, you agree that your contributions will be licensed under the MIT License.
+By contributing, you agree that your contributions will be licensed under the GNU General Public License, version 3 or any later version (GPL-3.0-or-later).

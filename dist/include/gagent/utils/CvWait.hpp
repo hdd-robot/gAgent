@@ -1,11 +1,11 @@
 /*
- * CvWait.hpp — Attente à échéance sur std::condition_variable, compatible
+ * CvWait.hpp - Attente à échéance sur std::condition_variable, compatible
  *              ThreadSanitizer
  *
  * Avec glibc >= 2.30, libstdc++ implémente wait_until / wait_for sur
  * steady_clock par pthread_cond_clockwait. Le ThreadSanitizer de GCC 11
  * n'intercepte pas cette fonction : il ne voit pas le mutex relâché pendant
- * l'attente et signale de faux « double lock » et de fausses courses.
+ * l'attente et signale de faux 'double lock' et de fausses courses.
  * Dans un build TSan (__SANITIZE_THREAD__), on attend donc sur system_clock
  * (pthread_cond_timedwait, intercepté). Hors TSan : steady_clock, inchangé.
  */

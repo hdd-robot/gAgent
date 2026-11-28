@@ -1,5 +1,5 @@
 /*
- * test_sim_determinism.cpp — Même graine + mêmes paramètres ⇒ même trace
+ * test_sim_determinism.cpp - Même graine + mêmes paramètres => même trace
  *                            JSON Lines, octet pour octet (étape E3)
  *
  * Le scénario exerce tout ce qui consomme du hasard ou du temps :
@@ -9,10 +9,10 @@
  * uniformes sur les liens, un lien au modèle particulier.
  *
  * Vérifie :
- *   1. deux exécutions dans le même processus → traces identiques ;
- *   2. une exécution dans un AUTRE processus (exec de ce binaire) → trace
+ *   1. deux exécutions dans le même processus -> traces identiques ;
+ *   2. une exécution dans un AUTRE processus (exec de ce binaire) -> trace
  *      identique ;
- *   3. graine différente → trace différente ;
+ *   3. graine différente -> trace différente ;
  *   4. la trace est horodatée en temps virtuel (vt_us), sans pid, et contient
  *      pertes, livraisons et fins de runAsync.
  * Les empreintes SHA-256 sont affichées.
@@ -51,7 +51,7 @@ using namespace gagent::messaging;
 using namespace gagent::protocols;
 using namespace std::chrono_literals;
 
-// ── SHA-256 (FIPS 180-4), pour afficher et comparer les empreintes ──────────
+// -- SHA-256 (FIPS 180-4), pour afficher et comparer les empreintes ----------
 
 static std::string sha256(const std::string& data)
 {
@@ -103,7 +103,7 @@ static std::string sha256(const std::string& data)
     return os.str();
 }
 
-// ── Scénario ─────────────────────────────────────────────────────────────────
+// -- Scénario -----------------------------------------------------------------
 
 class Node : public Agent {
 public:

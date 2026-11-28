@@ -1,4 +1,4 @@
-3 — Les behaviours
+3 - Les behaviours
 ==================
 
 Un behaviour est une **tâche** que vous confiez à un agent. L'agent peut
@@ -18,8 +18,8 @@ responsabilités est un behaviour.
 
 Un behaviour répond à deux questions :
 
-- **Que faire ?** → défini dans ``action()``
-- **Est-ce terminé ?** → défini dans ``done()``
+- **Que faire ?** -> défini dans ``action()``
+- **Est-ce terminé ?** -> défini dans ``done()``
 
 Le moteur de gAgent appelle ``action()`` encore et encore, jusqu'à ce
 que ``done()`` réponde "oui".
@@ -50,17 +50,17 @@ Vue d'ensemble des types
    * - ``ParallelBehaviour``
      - Exécuter plusieurs sous-behaviours en même temps
    * - ``FSMBehaviour``
-     - Machine à états finis — un état = un behaviour
+     - Machine à états finis - un état = un behaviour
 
 ----
 
-``Behaviour`` — le behaviour de base
+``Behaviour`` - le behaviour de base
 --------------------------------------
 
 C'est le type le plus flexible. Vous implémentez ``action()`` pour décrire
 ce que fait l'agent, et ``done()`` pour dire quand il doit s'arrêter.
 
-**Exemple — un agent qui compte jusqu'à 10 :**
+**Exemple - un agent qui compte jusqu'à 10 :**
 
 .. code-block:: cpp
 
@@ -109,7 +109,7 @@ code une seule fois au début et à la fin :
 
 ----
 
-``OneShotBehaviour`` — faire quelque chose une seule fois
+``OneShotBehaviour`` - faire quelque chose une seule fois
 ----------------------------------------------------------
 
 Le behaviour s'exécute exactement une fois, puis s'arrête
@@ -118,7 +118,7 @@ automatiquement. Vous n'avez pas à implémenter ``done()``.
 Utile pour : une initialisation, l'envoi d'un message de démarrage,
 l'écriture d'un fichier de log, une action déclenchée par un événement.
 
-**Exemple — envoyer une notification au démarrage :**
+**Exemple - envoyer une notification au démarrage :**
 
 .. code-block:: cpp
 
@@ -134,7 +134,7 @@ l'écriture d'un fichier de log, une action déclenchée par un événement.
 
 ----
 
-``CyclicBehaviour`` — tourner indéfiniment
+``CyclicBehaviour`` - tourner indéfiniment
 -------------------------------------------
 
 Le behaviour ne s'arrête jamais de lui-même. Vous n'avez pas à implémenter
@@ -144,7 +144,7 @@ s'arrêter (Ctrl+C ou ``doDelete()``).
 Utile pour : surveiller une source de données en continu, écouter des
 messages entrants, maintenir un état actif en permanence.
 
-**Exemple — surveiller une valeur en continu :**
+**Exemple - surveiller une valeur en continu :**
 
 .. code-block:: cpp
 
@@ -163,7 +163,7 @@ messages entrants, maintenir un état actif en permanence.
 
 ----
 
-``WakerBehaviour`` — attendre puis agir
+``WakerBehaviour`` - attendre puis agir
 ----------------------------------------
 
 Le behaviour attend un certain délai (en millisecondes), puis exécute
@@ -173,25 +173,25 @@ minuteur.
 Utile pour : déclencher une action après un délai, simuler un temps de
 traitement, planifier une tâche différée.
 
-**Exemple — envoyer un rapport 30 secondes après le démarrage :**
+**Exemple - envoyer un rapport 30 secondes après le démarrage :**
 
 .. code-block:: cpp
 
    class RapportDiffere : public WakerBehaviour {
    public:
        RapportDiffere(Agent* ag) : WakerBehaviour(ag, 30000) {}
-       //                                               ↑
+       //                                               ^
        //                                          30 000 ms = 30 s
 
        void onWake() override {
-           std::cout << "30 secondes écoulées — envoi du rapport." << std::endl;
+           std::cout << "30 secondes écoulées - envoi du rapport." << std::endl;
            // générer et envoyer le rapport
        }
    };
 
 ----
 
-``TickerBehaviour`` — répéter à intervalle régulier
+``TickerBehaviour`` - répéter à intervalle régulier
 -----------------------------------------------------
 
 Le behaviour appelle ``onTick()`` toutes les N millisecondes, indéfiniment.
@@ -200,14 +200,14 @@ C'est l'équivalent d'une horloge ou d'un timer périodique.
 Utile pour : envoyer des mises à jour régulières, collecter des
 métriques, publier un état toutes les X secondes.
 
-**Exemple — publier l'état de l'agent toutes les 10 secondes :**
+**Exemple - publier l'état de l'agent toutes les 10 secondes :**
 
 .. code-block:: cpp
 
    class PublicationEtat : public TickerBehaviour {
    public:
        PublicationEtat(Agent* ag) : TickerBehaviour(ag, 10000) {}
-       //                                                ↑
+       //                                                ^
        //                                           10 000 ms = 10 s
 
        void onTick() override {
@@ -224,7 +224,7 @@ Combiner plusieurs behaviours
 Un agent peut avoir autant de behaviours que nécessaire. Ils s'exécutent
 tous **en même temps**, chacun de façon indépendante.
 
-**Exemple — un agent de supervision avec trois tâches simultanées :**
+**Exemple - un agent de supervision avec trois tâches simultanées :**
 
 .. code-block:: cpp
 
@@ -243,7 +243,7 @@ tous **en même temps**, chacun de façon indépendante.
    };
 
 Les trois tâches tournent en parallèle dès que l'agent démarre.
-L'agent s'arrête lorsque tous ses behaviours sont terminés — ici,
+L'agent s'arrête lorsque tous ses behaviours sont terminés - ici,
 ``SurveillanceBehaviour`` et ``PublicationEtat`` étant cycliques,
 l'agent tourne jusqu'à Ctrl+C.
 
@@ -264,14 +264,14 @@ quel autre behaviour, mais délèguent leur exécution à des enfants.
    l'un d'eux. Pour un calcul long, utilisez ``runAsync()`` ; pour du code
    bloquant, ``addThreadedBehaviour()``.
 
-``SequentialBehaviour`` — enchaîner des étapes dans l'ordre
+``SequentialBehaviour`` - enchaîner des étapes dans l'ordre
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 Exécute les sous-behaviours **un par un** dans l'ordre où ils ont été
 ajoutés. Dès qu'un enfant est terminé (``done()`` retourne ``true``),
 le suivant démarre.
 
-**Exemple — processus en trois étapes :**
+**Exemple - processus en trois étapes :**
 
 .. code-block:: cpp
 
@@ -313,16 +313,16 @@ le suivant démarre.
        }
    };
 
-``ParallelBehaviour`` — plusieurs tâches en un seul behaviour
+``ParallelBehaviour`` - plusieurs tâches en un seul behaviour
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 Appelle ``action()`` sur tous les enfants à chaque tick. La condition
 de fin est configurable :
 
-- ``WhenDone::ALL`` (défaut) — attend que **tous** les enfants aient fini
-- ``WhenDone::ANY`` — termine dès qu'**un** enfant est terminé
+- ``WhenDone::ALL`` (défaut) - attend que **tous** les enfants aient fini
+- ``WhenDone::ANY`` - termine dès qu'**un** enfant est terminé
 
-**Exemple — attendre que deux capteurs soient prêts :**
+**Exemple - attendre que deux capteurs soient prêts :**
 
 .. code-block:: cpp
 
@@ -351,13 +351,13 @@ de fin est configurable :
        }
    };
 
-``FSMBehaviour`` — machine à états finis
+``FSMBehaviour`` - machine à états finis
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 Chaque état est un behaviour. Quand un état est terminé, sa méthode
 ``exitValue()`` détermine la prochaine transition.
 
-**Exemple simple — feu de signalisation (Rouge → Vert → Orange) :**
+**Exemple simple - feu de signalisation (Rouge -> Vert -> Orange) :**
 
 .. code-block:: cpp
 
@@ -404,13 +404,13 @@ Pour une FSM qui boucle indéfiniment, utilisez des états normaux (non
 
    fsm->registerDefaultTransition("rouge",  "vert");
    fsm->registerDefaultTransition("vert",   "orange");
-   fsm->registerDefaultTransition("orange", "rouge");   // ← boucle
+   fsm->registerDefaultTransition("orange", "rouge");   // <- boucle
 
    fsm->registerFirstState(/* même état */ ..., "rouge");
 
 ----
 
-**Exemple avec graphe — distributeur automatique**
+**Exemple avec graphe - distributeur automatique**
 
 Le graphe ci-dessous montre les états et les transitions conditionnelles.
 Les labels sur les flèches correspondent aux valeurs retournées par
@@ -436,11 +436,11 @@ Les labels sur les flèches correspondent aux valeurs retournées par
        ANNULATION  -> ATTENTE      [label=" 0 (défaut)"];
    }
 
-Correspondance graphe → code :
+Correspondance graphe -> code :
 
 .. code-block:: cpp
 
-   // ── États ────────────────────────────────────────────────────────────────
+   // -- États ----------------------------------------------------------------
 
    // Attend qu'une pièce soit insérée (simulé par un délai).
    // exitValue 0 = pièce détectée
@@ -501,10 +501,10 @@ Correspondance graphe → code :
        void action() override {
            std::cout << "[distributeur] Monnaie rendue, opération annulée.\n";
        }
-       int exitValue() override { return 0; }   // → retour ATTENTE
+       int exitValue() override { return 0; }   // -> retour ATTENTE
    };
 
-   // ── Agent ─────────────────────────────────────────────────────────────────
+   // -- Agent -----------------------------------------------------------------
 
    class AgentDistributeur : public Agent {
    public:
@@ -541,7 +541,7 @@ Correspondance graphe → code :
    ``registerLastState`` marque ``distribution`` comme état terminal :
    la FSM s'arrête dès que cet état est terminé.
    ``annulation`` est un état ordinaire avec une transition de retour
-   vers ``attente`` — la machine continue à servir.
+   vers ``attente`` - la machine continue à servir.
 
 ----
 

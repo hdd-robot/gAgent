@@ -1,4 +1,4 @@
-; Monde des blocs — domaine de test de gagent_splanner
+; Monde des blocs - domaine de test de gagent_splanner
 (define (domain blocks)
   (:requirements :strips)
   (:predicates (on ?x ?y) (ontable ?x) (clear ?x) (handempty) (holding ?x))

@@ -1,5 +1,5 @@
 /*
- * SlaveRegistry.hpp — Registre des plateformes esclaves
+ * SlaveRegistry.hpp - Registre des plateformes esclaves
  *
  * Tenu par le master : maintient la liste des esclaves connectés,
  * met à jour les heartbeats, et purge les agents/services des

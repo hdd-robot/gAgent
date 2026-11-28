@@ -1,4 +1,4 @@
-API — Communication
+API - Communication
 ===================
 
 Module ``gagent/comm`` : gestion réseau.

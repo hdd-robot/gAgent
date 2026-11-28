@@ -1,5 +1,5 @@
 /*
- * PythonBehaviour.cpp — protocole v2 (identifiants, actions multiples),
+ * PythonBehaviour.cpp - protocole v2 (identifiants, actions multiples),
  * behaviour coopératif, interpréteur configurable.
  * Voir include/gagent/python/PythonBehaviour.hpp.
  */
@@ -30,7 +30,7 @@ using json = nlohmann::json;
 
 namespace {
 
-/** JSON → texte, sans lever d'exception sur un UTF-8 invalide. */
+/** JSON -> texte, sans lever d'exception sur un UTF-8 invalide. */
 std::string dump(const json& j)
 {
     return j.dump(-1, ' ', false, json::error_handler_t::replace);
@@ -586,7 +586,7 @@ void PythonBehaviour::deliverReplays()
             it = replay_inflight_.erase(it);
             continue;
         }
-        // Identifiants de l'enregistrement → ceux de la conversation courante.
+        // Identifiants de l'enregistrement -> ceux de la conversation courante.
         json actions = json::parse(it->entry.response);
         for (auto& a : actions) {
             if (!a.is_object() || !a.contains("msg") || !a["msg"].is_object()) continue;

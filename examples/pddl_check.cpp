@@ -1,11 +1,11 @@
 /*
- * pddl_check.cpp — Vérifier et calculer des plans PDDL avec gAgent (S-Planner)
+ * pddl_check.cpp - Vérifier et calculer des plans PDDL avec gAgent (S-Planner)
  *
  * Premier contact avec gagent_splanner, sans LLM ni Python :
  *   1. charger un domaine et un problème PDDL ;
  *   2. calculer un plan ;
  *   3. vérifier un bon plan, puis des plans faux (et lire l'explication) ;
- *   4. protéger un outil « execute_plan » par le garde-fou.
+ *   4. protéger un outil 'execute_plan' par le garde-fou.
  *
  *   pddl_check [domaine.pddl probleme.pddl]
  *
@@ -29,8 +29,8 @@ static void montrer(const std::string& titre, const std::vector<std::string>& pl
     std::cout << "\n" << titre << " :";
     for (const auto& s : plan) std::cout << " " << s;
     const auto c = pddl.validate(plan);
-    if (c.valid) std::cout << "\n  → valide\n";
-    else         std::cout << "\n  → refusé (" << c.error << ") : " << c.message << "\n";
+    if (c.valid) std::cout << "\n  -> valide\n";
+    else         std::cout << "\n  -> refusé (" << c.error << ") : " << c.message << "\n";
 }
 
 int main(int argc, char** argv)
@@ -47,8 +47,8 @@ int main(int argc, char** argv)
         std::cerr << e.what() << "\n";
         return 1;
     }
-    std::cout << "Domaine « " << pddl->domainName() << " », problème « "
-              << pddl->problemName() << " »\n";
+    std::cout << "Domaine '" << pddl->domainName() << "', problème '"
+              << pddl->problemName() << "'\n";
 
     // 2. Calculer un plan
     const auto plan = pddl->solve();
@@ -79,7 +79,7 @@ int main(int argc, char** argv)
 
     std::cout << "\nGarde-fou, plan faux :\n";
     auto r = outils.call("execute_plan", R"j({"plan":["(stack a b)"]})j");
-    std::cout << "  ok=" << r.ok << " — " << r.error << "\n";
+    std::cout << "  ok=" << r.ok << " - " << r.error << "\n";
 
     std::cout << "Garde-fou, plan calculé :\n";
     std::string args = R"({"plan":[)";

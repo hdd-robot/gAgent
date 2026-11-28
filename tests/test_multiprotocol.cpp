@@ -1,14 +1,14 @@
 /*
- * test_multiprotocol.cpp — Un agent, trois protocoles, un seul nom : aucun
+ * test_multiprotocol.cpp - Un agent, trois protocoles, un seul nom : aucun
  *                          message perdu ni mal aiguillé
  *
  * Avant la boîte aux lettres, un agent qui hébergeait plusieurs protocoles
  * sous le même nom perdait des messages : le behaviour Request pouvait lire
  * un CFP, constater qu'il ne le concernait pas et l'écarter.
  *
- * Ici, l'agent « hub » héberge sous le nom "hub" :
- *   - un RequestParticipant (REQUEST → INFORM « double de x ») ;
- *   - un ContractNetParticipant (CFP → PROPOSE, ACCEPT → INFORM) ;
+ * Ici, l'agent 'hub' héberge sous le nom "hub" :
+ *   - un RequestParticipant (REQUEST -> INFORM 'double de x') ;
+ *   - un ContractNetParticipant (CFP -> PROPOSE, ACCEPT -> INFORM) ;
  *   - un SubscribeParticipant, alimenté par un TickerBehaviour (notify()
  *     appelé depuis un autre behaviour du même agent).
  * Autour de lui, démarrant tous au même instant : 5 demandeurs Request,
@@ -46,7 +46,7 @@ static void check(bool cond, const std::string& label)
     cond ? g_ok++ : g_fail++;
 }
 
-// ── Compteurs d'un scénario ──────────────────────────────────────────────────
+// -- Compteurs d'un scénario --------------------------------------------------
 
 struct Counts {
     int requests_handled = 0;     // REQUEST vus par le RequestParticipant
@@ -63,7 +63,7 @@ struct Counts {
     std::string trace;            // ordre des événements (reproductibilité)
 };
 
-// ── Agent générique : setup() = liste de fabriques de behaviours ─────────────
+// -- Agent générique : setup() = liste de fabriques de behaviours -------------
 
 class FnAgent : public Agent {
 public:
@@ -78,7 +78,7 @@ private:
     std::vector<Factory> factories_;
 };
 
-// ── Behaviours du hub ────────────────────────────────────────────────────────
+// -- Behaviours du hub --------------------------------------------------------
 
 class HubRequest : public RequestParticipant {
 public:
@@ -144,7 +144,7 @@ private:
     int n_ = 0;
 };
 
-// ── Behaviours des autres agents ─────────────────────────────────────────────
+// -- Behaviours des autres agents ---------------------------------------------
 
 class Asker : public RequestInitiator {
 public:
@@ -205,7 +205,7 @@ public:
     }
 };
 
-// ── Scénario ─────────────────────────────────────────────────────────────────
+// -- Scénario -----------------------------------------------------------------
 
 struct Result {
     Counts      c;
@@ -289,7 +289,7 @@ int main()
     std::cout << "\n--- Reproductibilité ---\n";
     Result r2 = play(1);
     check(r2.c.trace == c.trace && !c.trace.empty(),
-          "même scénario → même ordre de traitement");
+          "même scénario -> même ordre de traitement");
 
     std::cout << "\n=== " << g_ok << " OK, " << g_fail << " FAIL ===\n";
     return g_fail == 0 ? 0 : 1;

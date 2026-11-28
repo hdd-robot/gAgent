@@ -1,5 +1,5 @@
 /*
- * AgentFactory.cpp — Fabrique d'agents et serveur de migration
+ * AgentFactory.cpp - Fabrique d'agents et serveur de migration
  */
 
 #include "AgentFactory.hpp"
@@ -18,7 +18,7 @@
 
 namespace gagent {
 
-// ── Singleton ─────────────────────────────────────────────────────────────────
+// -- Singleton -----------------------------------------------------------------
 
 AgentFactory& AgentFactory::instance() {
     static AgentFactory inst;
@@ -35,7 +35,7 @@ Agent* AgentFactory::create(const std::string& type_name) const {
     return it->second();
 }
 
-// ── Serveur de migration ──────────────────────────────────────────────────────
+// -- Serveur de migration ------------------------------------------------------
 
 static std::string mig_readline(int fd)
 {

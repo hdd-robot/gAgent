@@ -1,5 +1,5 @@
 /*
- * test_mailbox_stress.cpp — Lecture concurrente d'une même file : aucune
+ * test_mailbox_stress.cpp - Lecture concurrente d'une même file : aucune
  *                           perte, aucun mauvais aiguillage
  *
  * Défaut corrigé : plusieurs threads de behaviours appelaient zmq_poll /
@@ -8,7 +8,7 @@
  * qu'il le concerne ou non.
  *
  * Scénario (vrai ZeroMQ, un seul processus) : K threads consommateurs
- * réclament chacun « leur » conversation sur la même file ; un thread
+ * réclament chacun 'leur' conversation sur la même file ; un thread
  * émetteur envoie M messages par conversation, entrelacés, plus S messages
  * que personne ne réclame. Le lecteur ZMQ unique (ZmqReader) lit le socket ;
  * la boîte aux lettres aiguille.
@@ -168,6 +168,6 @@ int main(int argc, char** argv)
     const std::string name = "stress-" + std::to_string(::getpid());
     const bool legacy = argc > 1 && std::strcmp(argv[1], "--legacy") == 0;
     std::cout << "=== test_mailbox_stress (" << (legacy ? "ancien schéma" : "boîte aux lettres")
-              << ", " << K << " threads × " << M << " messages) ===\n";
+              << ", " << K << " threads x " << M << " messages) ===\n";
     return legacy ? run_legacy(name) : run_mailbox(name);
 }

@@ -1,4 +1,4 @@
-17 — Intégrer un agent LLM en C++
+17 - Intégrer un agent LLM en C++
 ===================================
 
 Côté C++, un agent LLM utilise ``PythonBehaviour`` à la place d'un
@@ -52,7 +52,7 @@ Constructeur :
        const std::string& my_name,       // nom ACL de cet agent
        const std::string& script_path,   // chemin vers le .py
        const std::string& system_prompt, // personnalité du LLM
-       const std::string& model,         // "gpt-4o-mini", "llama3"…
+       const std::string& model,         // "gpt-4o-mini", "llama3"...
        int                max_tokens,    // longueur max de réponse
        int                max_history,   // tours de conv mémorisés
        int                tick_ms        // intervalle de tick (ms)
@@ -71,7 +71,7 @@ Constructeur :
    * - ``system_prompt``
      - Définit le rôle / la personnalité de l'agent pour le LLM
    * - ``model``
-     - Transmis au script Python — utilisé pour choisir le modèle LLM
+     - Transmis au script Python - utilisé pour choisir le modèle LLM
    * - ``max_tokens``
      - Limite la longueur des réponses générées
    * - ``max_history``
@@ -110,7 +110,7 @@ Deux agents : ``LLMAgent`` répond aux questions via un LLM,
    using namespace gagent::messaging;
    using namespace gagent::python;
 
-   // ── L'agent LLM ──────────────────────────────────────────────────────────────
+   // -- L'agent LLM --------------------------------------------------------------
 
    class LLMAgent : public Agent {
        std::string script_;
@@ -135,7 +135,7 @@ Deux agents : ``LLMAgent`` répond aux questions via un LLM,
        }
    };
 
-   // ── L'agent testeur ───────────────────────────────────────────────────────────
+   // -- L'agent testeur -----------------------------------------------------------
 
    class TesterBehaviour : public Behaviour {
        std::vector<std::string> questions_ = {
@@ -164,7 +164,7 @@ Deux agents : ``LLMAgent`` répond aux questions via un LLM,
            }
 
            if (idx_ >= (int)questions_.size()) {
-               // Toutes les questions posées → arrêter le LLMAgent
+               // Toutes les questions posées -> arrêter le LLMAgent
                ACLMessage cancel(ACLMessage::Performative::CANCEL);
                cancel.setSender(AgentIdentifier{"tester"});
                acl_send("llm-agent", cancel);
@@ -197,7 +197,7 @@ Deux agents : ``LLMAgent`` répond aux questions via un LLM,
        void takeDown() override { acl_unlink("tester"); }
    };
 
-   // ── main ─────────────────────────────────────────────────────────────────────
+   // -- main ---------------------------------------------------------------------
 
    int main(int argc, char* argv[]) {
        std::string script = (argc >= 2) ? argv[1] : "llm_agent.py";
@@ -225,7 +225,7 @@ Lancer l'exemple
    export OPENAI_API_KEY=sk-...
    ./build/examples/llm_agent examples/llm_agent.py
 
-   # Sans clé (mode echo — fonctionne sans LLM)
+   # Sans clé (mode echo - fonctionne sans LLM)
    ./build/examples/llm_agent examples/llm_agent.py
 
    # Avec Ollama (local)
@@ -251,10 +251,10 @@ Robustesse de PythonBehaviour
 
 ``PythonBehaviour`` gère les pannes du processus Python de façon transparente :
 
-- Si Python meurt pendant une écriture → ``EPIPE`` détecté, behaviour terminé proprement
-- Si Python ferme son ``stdout`` → ``read()`` retourne 0, behaviour terminé
-- Si Python ne répond plus → le prochain tick vérifie que le processus est vivant via ``waitpid``
-- Si le LLM lève une exception → le script Python l'attrape et retourne une action d'erreur,
+- Si Python meurt pendant une écriture -> ``EPIPE`` détecté, behaviour terminé proprement
+- Si Python ferme son ``stdout`` -> ``read()`` retourne 0, behaviour terminé
+- Si Python ne répond plus -> le prochain tick vérifie que le processus est vivant via ``waitpid``
+- Si le LLM lève une exception -> le script Python l'attrape et retourne une action d'erreur,
   le processus C++ n'est pas impacté
 
 Plusieurs agents LLM simultanés

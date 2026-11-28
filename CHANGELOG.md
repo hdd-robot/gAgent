@@ -15,7 +15,14 @@ agents LLM fiables (outils, garde-fou, `LlmAgent`, fournisseurs Python,
 enregistrement et rejeu) et validateur de plans PDDL optionnel sur S-Planner
 (`gagent_splanner`). Guide de migration : `doc/pages/migration.rst`.
 
-### Added — validateur de plans PDDL (étape E7b, fin)
+### Changed - licence
+
+- Licence : GNU GPL version 3 ou ultérieure (GPL-3.0-or-later), au lieu de
+  MIT. `LICENSE` contient le texte officiel de la GPL 3. Les fichiers
+  `udp_client_server`, déjà sous GPL version 2 ou ultérieure, sont
+  compatibles.
+
+### Added - validateur de plans PDDL (étape E7b, fin)
 
 - **`gagent_splanner`** (option `-DGAGENT_WITH_SPLANNER=ON`, désactivée
   par défaut ; S-Planner trouvé par `find_package(S-Planner)`) :
@@ -34,33 +41,33 @@ enregistrement et rejeu) et validateur de plans PDDL optionnel sur S-Planner
   `PddlPlanner::analyze` (étapes inutiles, liens) et
   `PddlPlanValidator::Options::reject_removable_steps` ; `LoadOptions`
   (`prune_static_actions`, `retry_without_pruning` : un état qui donne
-  l'autre valeur à un fait statique dont dépendait une action écartée —
-  route qui s'ouvre, blocage qui se lève — fait recharger le problème une
+  l'autre valeur à un fait statique dont dépendait une action écartée -
+  route qui s'ouvre, blocage qui se lève - fait recharger le problème une
   fois sans élagage, trace `pddl_unpruned_load`). `solve` documente
   `std::invalid_argument`.
 - Exemples `pddl_check` (vérifier et calculer des plans, sans LLM) et
   `llm_planner` (agent LLM qui planifie sous le contrôle de S-Planner ; LLM
   de démonstration sans clé, ou `GAGENT_LLM=anthropic|openai|ollama`),
   lancés par CTest. Guide `pages/planning` (installation, utilisation,
-  référence, dépannage) et tutoriel 17 ter « Un agent LLM qui planifie ».
+  référence, dépannage) et tutoriel 17 ter "Un agent LLM qui planifie".
 
-### Added — fournisseurs LLM pour gagent_py (étape E7b)
+### Added - fournisseurs LLM pour gagent_py (étape E7b)
 
 - **`gagent_py.llm`** : `connect("anthropic" | "openai" | "ollama" | "echo")`
-  traduit entre gAgent et l'API du LLM — outils de l'agent C++ passés au
+  traduit entre gAgent et l'API du LLM - outils de l'agent C++ passés au
   format du service, demandes d'outils changées en actions `call`,
   résultats (et refus du garde-fou) renvoyés au LLM, réponse au message
   ACL. `LLM.decide()` / `LLM.on_tool_result()`, agent prêt à l'emploi
   `Assistant`. Historique par conversation, plusieurs outils par tour,
-  limite de tours (`max_rounds`), panne ou refus du modèle → réponse
+  limite de tours (`max_rounds`), panne ou refus du modèle -> réponse
   `failure`. SDK importé seulement s'il est utilisé ; Anthropic par le SDK
   officiel, `claude-opus-5-5` et repli côté serveur par défaut.
 - Noms d'outils : 1 à 64 lettres, chiffres, `_` ou `-` (règle commune aux
   API des LLM ; le point n'est plus accepté).
 - `test_python_llm` (16 tests, faux clients) ; `test_llm_agent` : chaîne
-  complète C++ ↔ `gagent_py.llm` ↔ outils ↔ garde-fou.
+  complète C++ <-> `gagent_py.llm` <-> outils <-> garde-fou.
 
-### Added — LlmAgent (étape E7b)
+### Added - LlmAgent (étape E7b)
 
 - **`python::LlmAgent`** (`<gagent/python/LlmAgent.hpp>`) : un agent LLM par
   héritage. La sous-classe remplit `configure(cfg)` (obligatoire),
@@ -73,7 +80,7 @@ enregistrement et rejeu) et validateur de plans PDDL optionnel sur S-Planner
   réel, behaviour C++ à côté du LLM, rejeu en simulation, outils déclarés
   au mauvais endroit.
 
-### Fixed — trace des agents LLM
+### Fixed - trace des agents LLM
 
 - Les lignes `llm_request`, `llm_timeout` et `llm_replay_miss` portaient
   deux fois la clé `"event"` (le nom de l'événement, puis le type de
@@ -82,7 +89,7 @@ enregistrement et rejeu) et validateur de plans PDDL optionnel sur S-Planner
   désormais dans `"kind"`. `test_python_replay` vérifie qu'aucune ligne ne
   porte deux clés `"event"`.
 
-### Added — garde-fou des agents LLM (étape E7b, pas 3)
+### Added - garde-fou des agents LLM (étape E7b, pas 3)
 
 - **Le LLM propose, les validateurs vérifient, l'agent exécute.**
   `ToolSpec::world_effect` : un tel outil n'est exécuté que si tous les
@@ -93,13 +100,13 @@ enregistrement et rejeu) et validateur de plans PDDL optionnel sur S-Planner
   sur le thread de l'agent, avant un éventuel `runAsync`
   (`ToolRegistry::prepare`).
 - `PythonConfig::validate_send` (désactivé par défaut) : les messages ACL
-  envoyés par le script passent aussi par les validateurs ; refus →
+  envoyés par le script passent aussi par les validateurs ; refus ->
   message non envoyé, événement `action_rejected` au script.
 - `gagent_py` : `ToolResult.rejected_by`, `on_action_rejected()`,
   `ActionRejected`. Traces `action_validated`, `action_rejected`.
 - `test_validators` (23 assertions).
 
-### Added — outils pour les agents LLM (étape E7b, pas 2)
+### Added - outils pour les agents LLM (étape E7b, pas 2)
 
 - **`tools::ToolRegistry`** (`<gagent/tools/ToolRegistry.hpp>`) : outils
   nommés, décrits au format des outils MCP (`name`, `description`,
@@ -118,13 +125,13 @@ enregistrement et rejeu) et validateur de plans PDDL optionnel sur S-Planner
   réel, outil long qui ne bloque pas l'agent, rejeu en simulation avec la
   durée simulée de l'outil.
 
-### Changed — interne
+### Changed - interne
 
 - Le lexeur Flex du parseur FIPA ACL est préfixé (`fipa_acl_`) : plus de
   symboles globaux `yy*` dans `libgagent.so`, donc plus de conflit avec un
   autre lexeur Flex lié au même programme (étape E7b, pas 1).
 
-### Fixed — agents LLM (étape E7a)
+### Fixed - agents LLM (étape E7a)
 
 - **PythonBehaviour : réponses attribuées au mauvais événement.**
   `action()` attendait la réponse du script 5 s au plus ; une réponse plus
@@ -136,10 +143,10 @@ enregistrement et rejeu) et validateur de plans PDDL optionnel sur S-Planner
   désormais coopératif (un thread lit la sortie du script et remet les
   réponses au thread de l'agent).
 
-### Added — agents LLM en simulation (étape E7c)
+### Added - agents LLM en simulation (étape E7c)
 
 - **Enregistrer puis rejouer** les échanges d'un `PythonBehaviour` :
-  `PythonConfig::record_path` (mode réel) écrit une « cassette » (une ligne
+  `PythonConfig::record_path` (mode réel) écrit une "cassette" (une ligne
   JSON par échange : question canonique, réponse, temps de réponse) ;
   `PythonConfig::replay_path` la rejoue en simulation, sans script, en temps
   virtuel. Identifiants de conversation remplacés par ceux en cours ;
@@ -149,7 +156,7 @@ enregistrement et rejeu) et validateur de plans PDDL optionnel sur S-Planner
 - `test_python_replay` (12 assertions) : enregistrement, rejeu, trace
   identique, question absente, latence tirée d'une loi.
 
-### Added — agents LLM (étape E7a)
+### Added - agents LLM (étape E7a)
 
 - Protocole v2 entre `PythonBehaviour` et le script : `id` par événement,
   `{"re": id, "actions": [...]}`, actions spontanées, événement `timeout`.
@@ -166,7 +173,7 @@ enregistrement et rejeu) et validateur de plans PDDL optionnel sur S-Planner
 - `test_python_behaviour` (15 assertions, scripts factices dans
   `tests/python/`).
 
-### Added — simulation (étape E3)
+### Added - simulation (étape E3)
 
 - **`SimTransport`** (`include/gagent/messaging/SimTransport.hpp`) : délai
   tiré d'une loi (`laws::constant`, `uniform`, `exponential`, `lognormal`,
@@ -175,28 +182,28 @@ enregistrement et rejeu) et validateur de plans PDDL optionnel sur S-Planner
   (`Rng::derive(graine, "from->to")`) et tire toujours la perte puis le
   délai. Traces `acl_send`, `acl_recv`, `acl_drop` (`sim_loss`,
   `no_such_agent`).
-- **`SimExecutor` complet** : une file d'événements (instant, séquence) —
+- **`SimExecutor` complet** : une file d'événements (instant, séquence) -
   livraisons, fins de `runAsync`, actions planifiées ; `run()`,
   `runUntil(t)`, `step()` ; `simTransport()` ; détection de boucle à
   instant constant (`sim_livelock`). Les agents ajoutés sans transport
   reçoivent le `SimTransport` ; les agents sans nom sont nommés
   `agent-<i>`.
-- **Garantie de reproductibilité** : même graine et mêmes paramètres →
+- **Garantie de reproductibilité** : même graine et mêmes paramètres ->
   trace JSON Lines identique octet pour octet, dans un même processus ou
   dans deux (`test_sim_determinism`), sur un même binaire et une même
   plateforme.
 - **Protocole FIPA Propose** (`include/gagent/protocols/Propose.hpp`) :
-  `ProposeInitiator` / `ProposeResponder`, annulation (CANCEL → INFORM ou
+  `ProposeInitiator` / `ProposeResponder`, annulation (CANCEL -> INFORM ou
   FAILURE, réponses croisées signalées), décision différée (`Defer` puis
   `respond()`).
 - Tests : `test_sim_transport`, `test_propose`, `test_sim_determinism`,
   `test_sim_protocols` (jumeaux simulés de `test_request`,
   `test_contract_net`, `test_subscribe_notify`).
 
-### Fixed — étape E3
+### Fixed - étape E3
 
 - **`runAsync` en simulation** : le résultat était lisible dès l'appel ;
-  il n'est désormais publié qu'à t + Δ (en temps réel : à la fin du
+  il n'est désormais publié qu'à t + delta (en temps réel : à la fin du
   calcul).
 - **Lecteur ZeroMQ** : livraison par lots de 64 messages au plus, au lieu
   de vider tout l'arriéré avant la première livraison.
@@ -205,7 +212,7 @@ enregistrement et rejeu) et validateur de plans PDDL optionnel sur S-Planner
 - **`SimExecutor`** : son destructeur ne touche plus aux agents, qui
   peuvent avoir été détruits avant lui.
 
-### Changed — modèle d'exécution (étape E1)
+### Changed - modèle d'exécution (étape E1)
 
 - **Behaviours coopératifs.** Le mode réel garde un processus par agent
   (`fork`) ; dans ce processus, un thread d'agent exécute les behaviours à
@@ -219,7 +226,7 @@ enregistrement et rejeu) et validateur de plans PDDL optionnel sur S-Planner
   le réclame : conversation-id, puis protocole, puis autre critère, sinon
   file par défaut. Un agent peut héberger Request, Contract Net et
   Subscribe-Notify sous le même nom (`test_multiprotocol`). La limitation
-  « agents multi-protocoles » du README est levée.
+  "agents multi-protocoles" du README est levée.
 - **Protocoles** Request, Contract Net et Subscribe-Notify réécrits en
   automates : leurs délais sont des échéances en temps de l'exécuteur.
   API publique inchangée ; `tick_ms` / `poll_ms` deviennent l'attente
@@ -236,7 +243,7 @@ enregistrement et rejeu) et validateur de plans PDDL optionnel sur S-Planner
   termine, puis `takeDown()` est appelé avant la sortie (auparavant, sortie
   immédiate sans `takeDown()`).
 
-### Added — modèle d'exécution (étape E1)
+### Added - modèle d'exécution (étape E1)
 
 - `Executor`, `RealExecutor` (un agent par processus, pool pour
   `runAsync`), `SimExecutor` minimal (temps virtuel, un thread ; complété
@@ -258,7 +265,7 @@ enregistrement et rejeu) et validateur de plans PDDL optionnel sur S-Planner
 ### Fixed
 
 - **Dernier message perdu quand un agent se termine** (cause de l'échec
-  intermittent de `test_contract_net`, « 2 REFUSE reçus », 2 fois sur 50).
+  intermittent de `test_contract_net`, "2 REFUSE reçus", 2 fois sur 50).
   `doDelete()` appelait `transport().flush()` puis `_exit(0)` ; or `acl_flush()`
   se contentait de `zmq_close()`, qui rend la main sans attendre : le linger
   ZMQ n'est respecté que par `zmq_ctx_term()`. `_exit` tuait donc les threads
@@ -280,13 +287,13 @@ enregistrement et rejeu) et validateur de plans PDDL optionnel sur S-Planner
   (comportement indéfini, un socket ZMQ n'étant pas thread-safe). Ils sont
   maintenant sérialisés par socket, et `acl_unlink()` attend la fin d'une
   lecture en cours avant de fermer le socket. Dans un agent, un seul thread
-  lit désormais le socket (voir « Changed »).
+  lit désormais le socket (voir "Changed").
 
 - **Moniteur UDP** : `sendMsgMonitor()` envoyait toujours 1 024 octets à
   partir d'un message plus court (lecture hors du tampon). Il envoie
   désormais le texte et son zéro final.
 
-- **`OneShotBehaviour` — `action()` n'était jamais exécutée.** L'ordonnanceur
+- **`OneShotBehaviour` - `action()` n'était jamais exécutée.** L'ordonnanceur
   (`Agent::exthread`) testait `done()` *avant* d'appeler `action()` ; comme
   `OneShotBehaviour::done()` retourne `true`, le behaviour était inerte alors
   qu'il est documenté dans quatre tutoriels. La boucle est désormais
@@ -294,29 +301,29 @@ enregistrement et rejeu) et validateur de plans PDDL optionnel sur S-Planner
   fois, ce qui correspond déjà à l'ordre utilisé par `SequentialBehaviour`
   et `FSMBehaviour` pour leurs sous-behaviours.
 
-- **`ParallelBehaviour`** — même inversion `done()`/`action()` sur les enfants :
+- **`ParallelBehaviour`** - même inversion `done()`/`action()` sur les enfants :
   un `OneShotBehaviour` enfant n'était jamais exécuté. Les enfants terminés sont
   maintenant suivis explicitement, `onEnd()` n'est appelé qu'une seule fois par
   enfant, et `done()` s'appuie sur cet état.
 
-- **`Agent::getAttribut()`** — retournait systématiquement une chaîne vide sans
+- **`Agent::getAttribut()`** - retournait systématiquement une chaîne vide sans
   consulter la table des attributs. Retourne maintenant la valeur posée par
   `setAttribut()` (chaîne vide si l'attribut n'existe pas).
 
-- **`Agent::removeBehaviour()`** — déclarée dans `Agent.hpp` mais jamais définie :
+- **`Agent::removeBehaviour()`** - déclarée dans `Agent.hpp` mais jamais définie :
   toute utilisation provoquait une erreur de link. Implémentée dans `Agent.cpp`
   (retrait de la liste d'exécution ; à appeler avant `init()`).
 
-- **`WakerBehaviour`** — garde sur un timer déjà à zéro (le décrément d'un
+- **`WakerBehaviour`** - garde sur un timer déjà à zéro (le décrément d'un
   `unsigned int` nul repartait à `UINT_MAX`).
 
 ### Added
 
-- **`test_exit_flush`** — 20 tours : un agent envoie 20 messages puis se
+- **`test_exit_flush`** - 20 tours : un agent envoie 20 messages puis se
   termine aussitôt par `doDelete()` ; aucun des 400 messages ne doit manquer
   (avant correction : jusqu'à 18 perdus par exécution).
 
-- **Socle temps et hasard (refonte du modèle d'exécution, étape E0)** — aucun
+- **Socle temps et hasard (refonte du modèle d'exécution, étape E0)** - aucun
   changement de comportement :
   - `gagent::time` (`include/gagent/time/Clock.hpp`) : `IClock`, `RealClock`,
     `VirtualClock`, `currentClock()` par thread et `ClockScope` ; temps entier
@@ -331,12 +338,12 @@ enregistrement et rejeu) et validateur de plans PDDL optionnel sur S-Planner
     `"vt_us"` après `"ts"` ; `setJsonSink()` pour écrire les lignes JSON dans
     un flux. Format inchangé en temps réel.
   - Option CMake `GAGENT_SANITIZE` (`thread`, `address`, `undefined`).
-  - `test_clock_random` — 54 assertions : vecteurs de référence SplitMix64,
+  - `test_clock_random` - 54 assertions : vecteurs de référence SplitMix64,
     xoshiro256** et FNV-1a, statistiques des lois sur 10^6 tirages, format
     ISO 8601 comparé à `gmtime()`, trace JSON identique octet pour octet à
     graine égale.
 
-- **`test_behaviours`** — 13 assertions couvrant l'exécution unique de
+- **`test_behaviours`** - 13 assertions couvrant l'exécution unique de
   `OneShotBehaviour` via l'ordonnanceur, `removeBehaviour()`, le cycle
   `addAttribut`/`setAttribut`/`getAttribut`, et les composites
   `ParallelBehaviour` / `SequentialBehaviour` avec enfants `OneShot`.
@@ -347,53 +354,53 @@ enregistrement et rejeu) et validateur de plans PDDL optionnel sur S-Planner
 
 ### Added
 
-- **`ITransport`** (`include/gagent/messaging/ITransport.hpp`) — interface abstraite
+- **`ITransport`** (`include/gagent/messaging/ITransport.hpp`) - interface abstraite
   de transport FIPA : `bind`, `send`, `receive`, `unlink`, `flush`. Permet de brancher
   n'importe quel mécanisme de transport sans toucher aux protocoles.
 
-- **`ZmqTransport`** (`include/gagent/messaging/ZmqTransport.hpp`) — implémentation
+- **`ZmqTransport`** (`include/gagent/messaging/ZmqTransport.hpp`) - implémentation
   ZeroMQ de `ITransport`. Délègue aux fonctions `acl_*` de `AclMQ.hpp`.
   Instancié automatiquement par `Agent` si aucun transport n'est injecté.
 
-- **`MockTransport` + `MockBus`** (`include/gagent/messaging/MockTransport.hpp`) —
+- **`MockTransport` + `MockBus`** (`include/gagent/messaging/MockTransport.hpp`) -
   transport en mémoire partagée pour les tests unitaires. `receive()` retourne
   immédiatement sans bloquer, ce qui permet de piloter les state machines tick par tick.
 
-- **`Agent::transport()`** / **`Agent::setTransport()`** — accès et injection du
+- **`Agent::transport()`** / **`Agent::setTransport()`** - accès et injection du
   transport de messagerie. Appeler `setTransport()` avant `init()` pour substituer
-  `ZmqTransport` par un transport custom (email, HTTP, mock…).
+  `ZmqTransport` par un transport custom (email, HTTP, mock...).
 
-- **`RequestParticipant::prepareAgree()`** — callback conforme FIPA SC00026H §3.4.
+- **`RequestParticipant::prepareAgree()`** - callback conforme FIPA SC00026H §3.4.
   Retourner `true` pour envoyer `AGREE` immédiatement (traitement long), puis laisser
   `handleRequest()` s'exécuter avant d'envoyer `INFORM`/`FAILURE`.
 
-- **`RequestParticipant::onStart()`** — pré-bind du socket de réception dès le
+- **`RequestParticipant::onStart()`** - pré-bind du socket de réception dès le
   démarrage du behaviour (évite la perte du premier message).
 
-- **`test_mock_transport`** — 4 scénarios, 17 assertions, temps d'exécution < 0.1s :
+- **`test_mock_transport`** - 4 scénarios, 17 assertions, temps d'exécution < 0.1s :
   Request sync, Request AGREE+INFORM, Request REFUSE, ContractNet complet.
 
-- **`zmq_log_error()`** (`AclMQ.hpp`) — helper de log JSON pour les erreurs ZMQ
+- **`zmq_log_error()`** (`AclMQ.hpp`) - helper de log JSON pour les erreurs ZMQ
   (`zmq_socket`, `zmq_bind`, `zmq_connect`).
 
 ### Changed
 
-- **Protocoles FIPA** (`ContractNet`, `Request`, `SubscribeNotify`) — utilisent
+- **Protocoles FIPA** (`ContractNet`, `Request`, `SubscribeNotify`) - utilisent
   `this_agent->transport()` au lieu d'appeler directement les fonctions ZMQ.
   Aucun changement d'API pour le code utilisateur existant.
 
-- **`PythonBehaviour`** — utilise `this_agent->transport()` pour `send`/`receive`.
+- **`PythonBehaviour`** - utilise `this_agent->transport()` pour `send`/`receive`.
 
-- **`Agent::_init()`** — fork fatal : `fork() == -1` lève `InitializationException`
+- **`Agent::_init()`** - fork fatal : `fork() == -1` lève `InitializationException`
   au lieu de continuer silencieusement.
 
-- **`AMSClient::write()`** — résultat de `write()` vérifié, retour d'erreur si
+- **`AMSClient::write()`** - résultat de `write()` vérifié, retour d'erreur si
   écriture incomplète.
 
-- **`AgentFactory`** — appels `::write()` sur fd de migration marqués `(void)` (réponse
+- **`AgentFactory`** - appels `::write()` sur fd de migration marqués `(void)` (réponse
   intentionnellement ignorée, connexion peut être en train de fermer).
 
-- **`acl_receive()`** — retry sur `EINTR` (signal reçu pendant `zmq_poll`) au lieu
+- **`acl_receive()`** - retry sur `EINTR` (signal reçu pendant `zmq_poll`) au lieu
   de retourner `nullopt` immédiatement.
 
 - Mode dégradé AMS : l'agent démarre sans exception si l'AMS est absent, log
@@ -401,13 +408,13 @@ enregistrement et rejeu) et validateur de plans PDDL optionnel sur S-Planner
 
 ### Removed
 
-- **`Agent::control_message()`** — thread mort (boucle infinie sur une POSIX mqueue
+- **`Agent::control_message()`** - thread mort (boucle infinie sur une POSIX mqueue
   que personne n'écrit). Suppression du thread, de la méthode et de sa déclaration.
 
-- **`SIG_AGENT_INFORM_PARENT`** — macro en collision avec `SIG_AGENT_TRANSIT`
+- **`SIG_AGENT_INFORM_PARENT`** - macro en collision avec `SIG_AGENT_TRANSIT`
   (même valeur `__SIGRTMIN+7`), jamais utilisée.
 
-- **`CommunicationManager` CORBA** — stubs et infrastructure inutilisés supprimés.
+- **`CommunicationManager` CORBA** - stubs et infrastructure inutilisés supprimés.
 
 ---
 

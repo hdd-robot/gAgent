@@ -1,5 +1,5 @@
 /*
- * view/main.cpp — Serveur HTTP minimal pour la visualisation gAgent
+ * view/main.cpp - Serveur HTTP minimal pour la visualisation gAgent
  *
  * Usage :
  *   agentview [port]          (défaut : 8080)
@@ -10,10 +10,10 @@
  *   GAGENT_AMS_SOCK           socket AMS            (défaut /tmp/gagent_ams.sock)
  *
  * API :
- *   GET /           → page HTML (visualisation SVG + JS)
- *   GET /api/agents → JSON Environnement (list_visual_agents)
- *   GET /api/ams    → JSON liste AMS
- *   GET /api/nsap   → JSON pile NSAP
+ *   GET /           -> page HTML (visualisation SVG + JS)
+ *   GET /api/agents -> JSON Environnement (list_visual_agents)
+ *   GET /api/ams    -> JSON liste AMS
+ *   GET /api/nsap   -> JSON pile NSAP
  */
 
 #include <gagent/platform/EnvClient.hpp>
@@ -35,14 +35,14 @@
 
 using namespace gagent::platform;
 
-// ── Embedded HTML page ────────────────────────────────────────────────────────
+// -- Embedded HTML page --------------------------------------------------------
 
 static const char HTML_PAGE[] = R"HTML(<!DOCTYPE html>
 <html lang="fr">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>gAgent — Visualisation</title>
+<title>gAgent - Visualisation</title>
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
   body { font-family: 'Segoe UI', sans-serif; background: #1a1a2e; color: #e0e0e0; }
@@ -76,7 +76,7 @@ static const char HTML_PAGE[] = R"HTML(<!DOCTYPE html>
 <header>
   <h1>gAgent Visualization</h1>
   <span id="agent-count">0 agents</span>
-  <span id="status" class="err">connecting…</span>
+  <span id="status" class="err">connecting...</span>
 </header>
 <main>
   <div id="canvas-wrap">
@@ -85,11 +85,11 @@ static const char HTML_PAGE[] = R"HTML(<!DOCTYPE html>
   <div id="sidebar">
     <div class="card">
       <h2>Agents visuels</h2>
-      <div id="agent-list"><em style="color:#666">–</em></div>
+      <div id="agent-list"><em style="color:#666">-</em></div>
     </div>
     <div class="card">
       <h2>AMS</h2>
-      <div id="ams-list"><em style="color:#666">–</em></div>
+      <div id="ams-list"><em style="color:#666">-</em></div>
     </div>
     <div class="card">
       <h2>Rafraîchissement</h2>
@@ -101,13 +101,13 @@ static const char HTML_PAGE[] = R"HTML(<!DOCTYPE html>
   </div>
 </main>
 <script>
-// ── Rendering helpers ─────────────────────────────────────────────────────────
+// -- Rendering helpers ---------------------------------------------------------
 
 function agentShape(a) {
   const cx = a.x, cy = a.y;
   const rx = (a.size_x || a.size || 10), ry = (a.size_y || a.size || 10);
   const color = a.color || '#4fc3f7';
-  const title = `<title>${a.name || a.id} — ${a.val || ''}</title>`;
+  const title = `<title>${a.name || a.id} - ${a.val || ''}</title>`;
 
   let el;
   switch (a.shape) {
@@ -166,7 +166,7 @@ function star_pts(cx, cy, outer, inner) {
   return pts.join(' ');
 }
 
-// ── State ─────────────────────────────────────────────────────────────────────
+// -- State ---------------------------------------------------------------------
 
 let interval = null;
 let refreshMs = 500;
@@ -174,7 +174,7 @@ let refreshMs = 500;
 const svg    = document.getElementById('world');
 const status = document.getElementById('status');
 
-// ── Fetch & render ────────────────────────────────────────────────────────────
+// -- Fetch & render ------------------------------------------------------------
 
 async function refresh() {
   try {
@@ -198,7 +198,7 @@ async function refresh() {
     const agList = agents.map(a => {
       const dot = `<span class="dot" style="background:${a.color||'#4fc3f7'}"></span>`;
       return `<div class="agent-row"><span>${dot}${a.name||a.id}</span><span style="color:#888">${a.val||''}</span></div>`;
-    }).join('') || '<em style="color:#666">–</em>';
+    }).join('') || '<em style="color:#666">-</em>';
     document.getElementById('agent-list').innerHTML = agList;
 
     status.textContent = 'live';
@@ -207,10 +207,10 @@ async function refresh() {
     status.textContent = 'env offline';
     status.className = 'err';
     svg.innerHTML = '';
-    document.getElementById('agent-list').innerHTML = '<em style="color:#666">–</em>';
+    document.getElementById('agent-list').innerHTML = '<em style="color:#666">-</em>';
   }
 
-  // AMS (non-blocking — no throw if absent)
+  // AMS (non-blocking - no throw if absent)
   try {
     const amsRes = await fetch('/api/ams');
     if (amsRes.ok) {
@@ -218,7 +218,7 @@ async function refresh() {
       const rows = (amsData.agents || []).map(a => {
         const sc = `state-${a.state}`;
         return `<div class="agent-row"><span>${a.name}</span><span class="${sc}">${a.state}</span></div>`;
-      }).join('') || '<em style="color:#666">–</em>';
+      }).join('') || '<em style="color:#666">-</em>';
       document.getElementById('ams-list').innerHTML = rows;
     }
   } catch { /* AMS offline is non-fatal */ }
@@ -243,7 +243,7 @@ refresh();
 </html>
 )HTML";
 
-// ── HTTP helpers ──────────────────────────────────────────────────────────────
+// -- HTTP helpers --------------------------------------------------------------
 
 static void send_response(int fd,
                            int code,
@@ -289,7 +289,7 @@ static void drain_headers(int fd)
     }
 }
 
-// ── AMS list → JSON ───────────────────────────────────────────────────────────
+// -- AMS list > JSON -----------------------------------------------------------
 
 static std::string ams_to_json()
 {
@@ -310,7 +310,7 @@ static std::string ams_to_json()
     return js.str();
 }
 
-// ── Per-client handler ────────────────────────────────────────────────────────
+// -- Per-client handler --------------------------------------------------------
 
 static void handle_client(int fd)
 {
@@ -355,7 +355,7 @@ static void handle_client(int fd)
     ::close(fd);
 }
 
-// ── main ──────────────────────────────────────────────────────────────────────
+// -- main ----------------------------------------------------------------------
 
 int main(int argc, char* argv[])
 {

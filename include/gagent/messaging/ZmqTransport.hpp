@@ -1,5 +1,5 @@
 /*
- * ZmqTransport.hpp — Implémentation ZeroMQ de ITransport
+ * ZmqTransport.hpp - Implémentation ZeroMQ de ITransport
  *
  * Délègue aux fonctions acl_*_direct / acl_send / acl_flush de AclMQ.hpp.
  * Livraison poussée (bindPush) : les noms sont confiés au lecteur unique du

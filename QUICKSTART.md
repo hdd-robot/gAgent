@@ -1,4 +1,4 @@
-# gAgent — Démarrage rapide
+# gAgent - Démarrage rapide
 
 ## Prérequis
 
@@ -71,7 +71,7 @@ using namespace gagent;
 using namespace gagent::protocols;
 using namespace gagent::messaging;
 
-// ── Serveur de calcul ──────────────────────────────────────────────────────
+// -- Serveur de calcul ------------------------------------------------------
 
 class CalcServer : public RequestParticipant {
     int count_ = 0;
@@ -80,7 +80,7 @@ public:
 
     ACLMessage handleRequest(const ACLMessage& req) override {
         count_++;
-        // Exemple : "add(3,4)" → "7"
+        // Exemple : "add(3,4)" -> "7"
         auto reply = req.createReply(ACLMessage::Performative::INFORM);
         reply.setContent("7");
         return reply;
@@ -94,7 +94,7 @@ public:
     void takeDown() override { acl_unlink("server"); }
 };
 
-// ── Client ─────────────────────────────────────────────────────────────────
+// -- Client -----------------------------------------------------------------
 
 class CalcClient : public RequestInitiator {
 public:
@@ -115,7 +115,7 @@ public:
     void takeDown() override { acl_unlink("client"); }
 };
 
-// ── main ───────────────────────────────────────────────────────────────────
+// -- main -------------------------------------------------------------------
 
 int main() {
     AgentCore::initAgentSystem();
@@ -146,11 +146,11 @@ class SlowServer : public RequestParticipant {
 public:
     SlowServer(Agent* ag) : RequestParticipant(ag, "slow-server") {}
 
-    // Retourner true → framework envoie AGREE automatiquement
+    // Retourner true -> framework envoie AGREE automatiquement
     bool prepareAgree(const ACLMessage&) override { return true; }
 
     ACLMessage handleRequest(const ACLMessage& req) override {
-        // Ce bloc peut bloquer — le client a déjà reçu AGREE
+        // Ce bloc peut bloquer - le client a déjà reçu AGREE
         std::this_thread::sleep_for(std::chrono::seconds(5));
         auto reply = req.createReply(ACLMessage::Performative::INFORM);
         reply.setContent("résultat après traitement long");
@@ -184,7 +184,7 @@ meilleur exécutant pour une tâche via un système d'appel d'offres.
 #include <gagent/protocols/ContractNet.hpp>
 using namespace gagent::protocols;
 
-// ── Initiateur (manager) ───────────────────────────────────────────────────
+// -- Initiateur (manager) ---------------------------------------------------
 
 class TaskManager : public ContractNetInitiator {
 public:
@@ -220,7 +220,7 @@ private:
     }
 };
 
-// ── Participant (worker) ───────────────────────────────────────────────────
+// -- Participant (worker) ---------------------------------------------------
 
 class Worker : public ContractNetParticipant {
     int cost_;
@@ -297,7 +297,7 @@ public:
     void setup() override {}
 };
 
-// ── Test ───────────────────────────────────────────────────────────────────
+// -- Test -------------------------------------------------------------------
 
 auto bus = std::make_shared<MockBus>();
 StubAgent alice(std::make_shared<MockTransport>(bus));
@@ -326,10 +326,10 @@ Server    srv(&bob);
 
 req.onStart();  srv.onStart();
 req.action();   // envoie REQUEST
-srv.action();   // reçoit REQUEST → envoie INFORM
-req.action();   // reçoit INFORM → handleInform()
+srv.action();   // reçoit REQUEST -> envoie INFORM
+req.action();   // reçoit INFORM -> handleInform()
 
-assert(inform_received);  // ✓
+assert(inform_received);  // OK
 ```
 
 ---
@@ -354,7 +354,7 @@ export LD_LIBRARY_PATH=/chemin/vers/gAgent/build/src:$LD_LIBRARY_PATH
 ```
 
 **Agents qui ne se voient pas :**
-- Vérifier que les noms de queue correspondent (`acl_bind("bob")` ↔ `acl_send("bob", ...)`)
+- Vérifier que les noms de queue correspondent (`acl_bind("bob")` <-> `acl_send("bob", ...)`)
 - En mode cluster, lancer `agentplatform` pour que l'AMS soit disponible
 
 **Timeout systématique :**
@@ -365,6 +365,6 @@ export LD_LIBRARY_PATH=/chemin/vers/gAgent/build/src:$LD_LIBRARY_PATH
 
 ## Prochaines étapes
 
-- [README.md](README.md) — documentation complète
-- [examples/](examples/) — exemples concrets
-- [tests/](tests/) — lire les tests pour voir des patterns d'usage
+- [README_fr.md](README_fr.md) - documentation complète (en anglais : [README.md](README.md))
+- [examples/](examples/) - exemples concrets
+- [tests/](tests/) - lire les tests pour voir des patterns d'usage

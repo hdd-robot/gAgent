@@ -1,5 +1,5 @@
 /*
- * AMSClient.hpp — Client de l'Agent Management System
+ * AMSClient.hpp - Client de l'Agent Management System
  *
  * En mode local : socket Unix.
  * En mode cluster : socket TCP vers le master.
@@ -29,13 +29,13 @@ struct AgentInfo {
 
 class AMSClient {
 public:
-    // Enregistre l'agent — retourne true si succès
+    // Enregistre l'agent - retourne true si succès
     bool registerAgent(const std::string& name,
                        int               pid,
                        const std::string& endpoint);
 
     // Enregistre ou met à jour l'endpoint de routage (utilisé par acl_bind)
-    // Toujours succède — crée ou écrase l'entrée existante
+    // Toujours succède - crée ou écrase l'entrée existante
     void registerEndpoint(const std::string& name,
                           int               pid,
                           const std::string& endpoint);

@@ -1,4 +1,4 @@
-21 — Logging et débogage
+21 - Logging et débogage
 =========================
 
 Déboguer un système multi-agent est plus difficile qu'un programme
@@ -55,7 +55,7 @@ Ce qui est enregistré automatiquement
    * - ``agent_stop``
      - Nom de l'agent + PID à l'arrêt
    * - ``agent_lifecycle``
-     - Transitions d'état : ``active``, ``suspended``, ``waiting``…
+     - Transitions d'état : ``active``, ``suspended``, ``waiting``...
    * - ``acl_send``
      - Expéditeur, destinataire, performative, conversation_id, contenu (120 car. max)
    * - ``acl_recv``
@@ -66,8 +66,8 @@ Exemple de log JSON :
 .. code-block:: json
 
    {"ts":"2026-03-24T14:32:05.001Z","event":"agent_start","agent":"coordinateur","pid":"12347"}
-   {"ts":"2026-03-24T14:32:05.012Z","event":"acl_send","from":"coordinateur","to":"transporteur-a","perf":"cfp","conv":"cnp-coord-75727","content":"livraison Paris→Lyon"}
-   {"ts":"2026-03-24T14:32:05.045Z","event":"acl_recv","to":"transporteur-a","from":"coordinateur","perf":"cfp","conv":"cnp-coord-75727","content":"livraison Paris→Lyon"}
+   {"ts":"2026-03-24T14:32:05.012Z","event":"acl_send","from":"coordinateur","to":"transporteur-a","perf":"cfp","conv":"cnp-coord-75727","content":"livraison Paris->Lyon"}
+   {"ts":"2026-03-24T14:32:05.045Z","event":"acl_recv","to":"transporteur-a","from":"coordinateur","perf":"cfp","conv":"cnp-coord-75727","content":"livraison Paris->Lyon"}
    {"ts":"2026-03-24T14:32:05.089Z","event":"acl_send","from":"transporteur-a","to":"coordinateur","perf":"propose","conv":"cnp-coord-75727","content":"95"}
 
 Ajouter ses propres événements
@@ -153,7 +153,7 @@ Stratégies de débogage courantes
 
 **Problème : les messages arrivent dans le mauvais ordre**
 
-Les agents sont des processus parallèles — l'ordre d'exécution n'est
+Les agents sont des processus parallèles - l'ordre d'exécution n'est
 pas garanti. Utilisez les ``conversation_id`` pour corréler les
 échanges, et les timeouts pour gérer les cas où un message est en retard.
 
@@ -185,7 +185,7 @@ d'ajouter des behaviours.
 .. code-block:: cpp
 
    void setup() override {
-       acl_bind("mon-agent");   // ← en premier
+       acl_bind("mon-agent");   // <- en premier
        addBehaviour(new MonBehaviour(this));
    }
 
@@ -198,11 +198,11 @@ une vision complète :
 
 .. code-block:: bash
 
-   # Terminal 1 — logs en temps réel
+   # Terminal 1 - logs en temps réel
    tail -f gagent.jsonl | jq 'select(.event | startswith("acl"))'
 
-   # Terminal 2 — état des agents
+   # Terminal 2 - état des agents
    ./bin/agentmanager watch 500
 
-   # Terminal 3 — votre simulation
+   # Terminal 3 - votre simulation
    GAGENT_LOG=gagent.jsonl ./build/ma_simulation

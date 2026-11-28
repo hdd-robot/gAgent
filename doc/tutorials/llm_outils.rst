@@ -1,4 +1,4 @@
-17 bis — Outils et garde-fou : le LLM propose, l'agent vérifie
+17 bis - Outils et garde-fou : le LLM propose, l'agent vérifie
 ================================================================
 
 Un LLM raisonne bien en langage naturel, mais il peut se tromper avec
@@ -10,14 +10,14 @@ gAgent sépare donc trois rôles :
 
 .. code-block:: text
 
-   LLM : « je veux faire X »            (il propose)
-           │
-           ▼
+   LLM : "je veux faire X"            (il propose)
+           |
+           v
    Validateurs de l'agent : X est-il correct ?   (ils vérifient)
-           │
-      oui ─┴─ non
-      │        │
-      ▼        ▼
+           |
+      oui -+- non
+      |        |
+      v        v
    l'agent     rien n'est fait ; le LLM reçoit la raison
    exécute X   et peut proposer autre chose
 
@@ -25,7 +25,7 @@ Ce tutoriel construit pas à pas un **coordinateur** piloté par un LLM, qui
 confie des tâches à des exécutants. Il dispose d'un outil ``assign`` ; un
 validateur refuse de confier plus de deux tâches à un même exécutant.
 
-Étape 1 — Un agent LLM
+Étape 1 - Un agent LLM
 ----------------------
 
 Un agent LLM est un agent gAgent : on hérite de ``python::LlmAgent`` et on
@@ -50,7 +50,7 @@ indique le script Python qui parle au LLM.
        // étapes 2 et 3 ci-dessous
    };
 
-Étape 2 — Un outil
+Étape 2 - Un outil
 ------------------
 
 Un outil est une fonction C++ que le LLM peut demander d'exécuter. On le
@@ -74,21 +74,21 @@ donc par le garde-fou.
            outils.add(assign, [this](const std::string& args) {
                auto a = nlohmann::json::parse(args);
                ++charge_[a["worker"]];
-               // ... envoyer la tâche à l'exécutant (message ACL, protocole Propose…)
+               // ... envoyer la tâche à l'exécutant (message ACL, protocole Propose...)
                return tools::ToolResult::success(R"({"ok":true})");
            });
        }
 
 Avant d'appeler la fonction, gAgent vérifie que les arguments forment un
 objet JSON, que ``task`` et ``worker`` sont présents et que ce sont des
-chaînes. Sinon, le LLM reçoit l'erreur (« argument manquant : worker ») et
+chaînes. Sinon, le LLM reçoit l'erreur ("argument manquant : worker") et
 peut corriger son appel.
 
-Étape 3 — Le garde-fou
+Étape 3 - Le garde-fou
 ----------------------
 
 Un validateur est une règle de l'application. Il voit l'action proposée
-(agent, outil, arguments) et répond « accepte » ou « refuse, parce que… ».
+(agent, outil, arguments) et répond "accepte" ou "refuse, parce que...".
 
 .. code-block:: cpp
 
@@ -108,7 +108,7 @@ Plusieurs validateurs peuvent être ajoutés ; ils sont consultés dans
 l'ordre, le premier refus l'emporte, et un validateur qui lève une
 exception refuse.
 
-Étape 4 — Le script : brancher un LLM
+Étape 4 - Le script : brancher un LLM
 -------------------------------------
 
 Côté Python, ``gagent_py.llm`` fait la traduction avec le LLM choisi :
@@ -134,7 +134,7 @@ Lancement :
 Ce qui se passe
 ---------------
 
-Un agent envoie au coordinateur « confie la tâche t3 à A », alors que A en
+Un agent envoie au coordinateur "confie la tâche t3 à A", alors que A en
 a déjà deux :
 
 .. code-block:: json
@@ -182,5 +182,5 @@ Pour aller plus loin
 - Outil long (planificateur, calcul) : ``spec.long_running = true`` ; il
   s'exécute sans bloquer l'agent, et en simulation son résultat arrive
   après ``spec.sim_duration``.
-- Référence complète : :doc:`../pages/python_agent` (sections « Outils »,
-  « Garde-fou » et « Fournisseurs »).
+- Référence complète : :doc:`../pages/python_agent` (sections "Outils",
+  "Garde-fou" et "Fournisseurs").

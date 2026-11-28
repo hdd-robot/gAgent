@@ -1,5 +1,5 @@
 /*
- * DFService.cpp — Enregistrement de services auprès du DF de la plateforme
+ * DFService.cpp - Enregistrement de services auprès du DF de la plateforme
  */
 
 #include "DFService.hpp"

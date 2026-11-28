@@ -83,7 +83,7 @@ target_link_libraries(gagent
 
 target_include_directories(gagent PRIVATE ${ZMQ_INCLUDE_DIRS})
 
-# ── Installation ────────────────────────────────────────────────────────────
+# -- Installation ------------------------------------------------------------
 include(CMakePackageConfigHelpers)
 
 install(TARGETS gagent
@@ -104,7 +104,7 @@ else()
     )
 endif()
 
-# ── gagent_splanner (optionnel) ─────────────────────────────────────────────
+# -- gagent_splanner (optionnel) ---------------------------------------------
 # Validateur de plans PDDL et outil de planification, sur S-Planner. S-Planner
 # (bibliothèque statique) est copié dans libgagent_splanner.so : il n'est
 # nécessaire qu'à la compilation. Seule l'API de gAgent est exportée

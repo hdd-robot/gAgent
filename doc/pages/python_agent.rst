@@ -2,7 +2,7 @@ Agents Python et LLM
 =====================
 
 ``PythonBehaviour`` permet de déléguer la logique d'un agent C++ à un script
-Python. Le script peut appeler n'importe quel LLM (OpenAI, Anthropic, Ollama…)
+Python. Le script peut appeler n'importe quel LLM (OpenAI, Anthropic, Ollama...)
 pour prendre des décisions basées sur des messages FIPA ACL.
 
 Architecture
@@ -11,18 +11,18 @@ Architecture
 .. code-block:: text
 
    Agent C++ (cycle de vie FIPA)
-   ├── enregistré dans AMS / DF
-   ├── reçoit / envoie des ACLMessage
-   ├── gère suspend / wake / delete
-   │
-   └── PythonBehaviour::action()
-           │  stdin / stdout  (JSON newline-delimited)
-           ▼
+   +-- enregistré dans AMS / DF
+   +-- reçoit / envoie des ACLMessage
+   +-- gère suspend / wake / delete
+   |
+   +-- PythonBehaviour::action()
+           |  stdin / stdout  (JSON newline-delimited)
+           v
        Script Python
-       ├── reçoit les événements (message, tick…)
-       ├── maintient l'historique de conversation
-       ├── appelle un LLM
-       └── retourne des actions (send, delete, noop…)
+       +-- reçoit les événements (message, tick.)
+       +-- maintient l'historique de conversation
+       +-- appelle un LLM
+       +-- retourne des actions (send, delete, noop.)
 
 Le processus Python est lancé par ``fork + exec`` au démarrage du behaviour.
 L'agent **n'attend pas** le script : un thread lit sa sortie et remet chaque
@@ -69,7 +69,7 @@ outils et son garde-fou ; seule ``configure()`` est obligatoire.
      - Obligatoire. Script, interpréteur, prompt, modèle, délais, cassette
        (champs de ``PythonConfig``, ci-dessous).
    * - ``declareTools(outils)``
-     - Outils proposés au LLM (section « Outils »).
+     - Outils proposés au LLM (section "Outils").
    * - ``declareValidators(outils)``
      - Garde-fou des outils qui agissent sur le monde.
    * - ``setupBehaviours()``
@@ -88,7 +88,7 @@ Pour ajouter un LLM à un agent quelconque, à côté d'autres comportements,
 Protocole JSON (v2)
 -------------------
 
-**C++ → Python** : une ligne JSON par événement sur stdin, chacune avec un
+**C++ -> Python** : une ligne JSON par événement sur stdin, chacune avec un
 ``id``.
 
 .. code-block:: json
@@ -99,7 +99,7 @@ Protocole JSON (v2)
    {"event":"timeout","id":7}
    {"event":"stop","id":9}
 
-**Python → C++** : la réponse rappelle l'``id`` (``re``) et porte une
+**Python -> C++** : la réponse rappelle l'``id`` (``re``) et porte une
 **liste** d'actions ; sans ``re``, les actions sont spontanées.
 
 .. code-block:: json
@@ -112,7 +112,7 @@ Actions : ``noop``, ``send``, ``delete``, ``suspend``, ``wake``, ``call``
 
 **Réponse trop lente.** Chaque événement a un délai
 (``PythonConfig::request_timeout_ms``, 30 s par défaut). À expiration, le
-script reçoit ``{"event":"timeout","id":…}`` et une réponse arrivée ensuite
+script reçoit ``{"event":"timeout","id":...}`` et une réponse arrivée ensuite
 pour cet ``id`` est **ignorée** (tracée ``llm_late_response``) : une réponse
 n'est jamais attribuée au mauvais événement.
 
@@ -179,9 +179,9 @@ Ce que vérifie gAgent avant d'appeler la fonction : l'outil existe, les
 arguments forment un objet JSON, les champs de ``required`` sont présents
 et les champs décrits dans ``properties`` ont le bon type simple (``string``,
 ``number``, ``integer``, ``boolean``, ``object``, ``array``, ``null``). Le
-reste du schéma est transmis au LLM sans être vérifié. Toute erreur — outil
+reste du schéma est transmis au LLM sans être vérifié. Toute erreur - outil
 inconnu, arguments invalides, exception levée par la fonction, résultat qui
-n'est pas du JSON — revient au script avec ``ok: false`` et la raison : le
+n'est pas du JSON - revient au script avec ``ok: false`` et la raison : le
 LLM peut corriger son appel.
 
 **Outil long.** Avec ``spec.long_running = true``, la fonction s'exécute sur
@@ -200,7 +200,7 @@ Garde-fou : le LLM propose, les validateurs vérifient, l'agent exécute
 
 Un LLM peut proposer une action impossible ou interdite. Un outil marqué
 ``world_effect`` (il agit sur le monde : confier une tâche, accepter un
-contrat, déplacer un objet…) n'est exécuté que si **tous les validateurs**
+contrat, déplacer un objet...) n'est exécuté que si **tous les validateurs**
 du registre l'acceptent. Sinon, la fonction de l'outil n'est pas appelée,
 et le LLM reçoit la raison du refus pour proposer autre chose.
 
@@ -246,8 +246,8 @@ partir d'une simple fonction. Il voit l'agent, l'outil et les arguments
 **Messages ACL.** Par défaut, les messages envoyés par le script (action
 ``send``) ne sont pas contrôlés. Avec ``PythonConfig::validate_send =
 true``, ils passent aussi par les validateurs, comme une action ``send``
-(arguments ``{"to": …, "msg": {…}}``). Un message refusé n'est pas envoyé ;
-le script reçoit ``{"event":"action_rejected","action":"send",…}``
+(arguments ``{"to": ..., "msg": {...}}``). Un message refusé n'est pas envoyé ;
+le script reçoit ``{"event":"action_rejected","action":"send",...}``
 (``on_action_rejected()`` dans ``gagent_py``).
 
 Traces : ``action_validated`` (action acceptée par les validateurs),
@@ -283,11 +283,11 @@ Constructeur :
    * - Paramètre
      - Description
    * - ``my_name``
-     - Nom de la queue ACL (``/acl_<my_name>``) — pour recevoir des messages
+     - Nom de la queue ACL (``/acl_<my_name>``) - pour recevoir des messages
    * - ``script_path``
      - Chemin vers le script Python à exécuter
    * - ``system_prompt``
-     - Prompt système envoyé au LLM — définit le rôle / la personnalité de l'agent
+     - Prompt système envoyé au LLM - définit le rôle / la personnalité de l'agent
    * - ``model``
      - Modèle LLM (transmis au script Python via l'événement ``start``)
    * - ``max_tokens``
@@ -297,7 +297,7 @@ Constructeur :
    * - ``tick_ms``
      - Intervalle en ms entre deux ticks quand aucun message n'arrive
 
-Configuration complète (gAgent 2.0) — choisir son Python (venv, conda),
+Configuration complète (gAgent 2.0) - choisir son Python (venv, conda),
 passer des variables d'environnement, régler le délai :
 
 .. code-block:: cpp
@@ -345,7 +345,7 @@ La cassette contient une ligne JSON par échange :
 
    {"request":{"event":"message","msg":{"content":"bonjour","performative":"request","sender":"client"}},
     "conversation_id":"conv-rec-0","reply_with":"rw-rec-0",
-    "response":[{"action":"send","to":"client","msg":{"performative":"inform","content":"…","conversation_id":"conv-rec-0","in_reply_to":"rw-rec-0"}}],
+    "response":[{"action":"send","to":"client","msg":{"performative":"inform","content":"...","conversation_id":"conv-rec-0","in_reply_to":"rw-rec-0"}}],
     "latency_us":50213}
 
 - **La question** est enregistrée sans ce qui varie d'une exécution à
@@ -388,7 +388,7 @@ Exemple d'agent C++ :
        }
    };
 
-Librairie Python — gagent_py
+Librairie Python - gagent_py
 -----------------------------
 
 Le package ``python/gagent_py/`` fournit la classe de base ``Agent`` à utiliser
@@ -476,7 +476,7 @@ Helpers d'action :
      - Suspendre / réveiller l'agent.
    * - ``call_tool(tool, args, call_id=None)``
      - Appeler un outil de l'agent C++ (``call_id`` par défaut : ``c1``,
-       ``c2``…, identique d'une exécution à l'autre).
+       ``c2``..., identique d'une exécution à l'autre).
 
 Classe ACLMessage
 ~~~~~~~~~~~~~~~~~
@@ -488,7 +488,7 @@ Classe ACLMessage
    * - Attribut
      - Description
    * - ``performative``
-     - Type du message (``"request"``, ``"inform"``, ``"cfp"``…)
+     - Type du message (``"request"``, ``"inform"``, ``"cfp"``...)
    * - ``sender``
      - Nom de l'agent émetteur
    * - ``content``
@@ -568,7 +568,7 @@ Le SDK d'un fournisseur n'est importé que s'il est utilisé. Options de
 ``connect`` : ``system`` (prompt ; par défaut celui de ``PythonConfig``),
 ``max_rounds`` (tours d'outils au plus par message, 8 ; au-delà, réponse
 ``failure``), ``max_tokens``, ``client`` (faux client pour les tests), et
-les arguments du client du SDK (``api_key``, ``base_url``…).
+les arguments du client du SDK (``api_key``, ``base_url``...).
 
 Comportement :
 
@@ -677,11 +677,11 @@ Robustesse
 
 ``PythonBehaviour`` gère les cas d'erreur :
 
-- **SIGPIPE ignoré** — si Python meurt pendant un ``write()``, ``EPIPE`` est
+- **SIGPIPE ignoré** - si Python meurt pendant un ``write()``, ``EPIPE`` est
   détecté et ``done_`` est mis à vrai (pas de crash du processus C++).
-- **EOF sur stdout** — si Python ferme son stdout, ``read()`` retourne 0 et
+- **EOF sur stdout** - si Python ferme son stdout, ``read()`` retourne 0 et
   le behaviour se termine proprement.
-- **Sortie inattendue** — ``waitpid(WNOHANG)`` vérifie à chaque tick que le
+- **Sortie inattendue** - ``waitpid(WNOHANG)`` vérifie à chaque tick que le
   processus Python est toujours vivant.
-- **Timeout LLM** — les exceptions OpenAI/réseau sont catchées dans le script
+- **Timeout LLM** - les exceptions OpenAI/réseau sont catchées dans le script
   Python et retournent un message d'erreur sans rompre le protocole.

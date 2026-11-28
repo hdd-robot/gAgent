@@ -1,4 +1,4 @@
-4 — La communication FIPA ACL
+4 - La communication FIPA ACL
 ==============================
 
 Avant d'écrire la moindre ligne de code pour faire communiquer des
@@ -11,8 +11,8 @@ Pourquoi un langage de communication entre agents ?
 
 Quand deux personnes se parlent, elles ne font pas que s'échanger des
 mots. Elles savent instinctivement si l'autre **informe**, **demande**,
-**propose**, **refuse** ou **accepte** quelque chose. Ce contexte — ce
-qu'on appelle l'**intention** derrière les mots — est aussi important
+**propose**, **refuse** ou **accepte** quelque chose. Ce contexte - ce
+qu'on appelle l'**intention** derrière les mots - est aussi important
 que les mots eux-mêmes.
 
 Entre agents informatiques, c'est pareil. Si un agent envoie le message
@@ -22,7 +22,7 @@ réponse ? Une question ? Une erreur ? Un identifiant ?
 **FIPA ACL** (Agent Communication Language) est un standard international
 qui résout ce problème. Il définit un format de message structuré où
 chaque message porte explicitement son intention. Les agents n'ont plus
-à deviner — le message dit clairement ce qu'il est.
+à deviner - le message dit clairement ce qu'il est.
 
 .. note::
 
@@ -36,7 +36,7 @@ La notion de performative
 --------------------------
 
 Le mot clé du langage FIPA ACL est la **performative**. C'est
-l'étiquette qui indique l'intention du message — ce que l'émetteur
+l'étiquette qui indique l'intention du message - ce que l'émetteur
 *fait* en envoyant ce message.
 
 Le terme vient de la linguistique : un **énoncé performatif** est une
@@ -48,19 +48,19 @@ En FIPA ACL, chaque message commence par sa performative :
 
 .. code-block:: text
 
-   (inform               ← "je t'informe que..."
+   (inform               <- "je t'informe que..."
     :sender   alice
     :receiver bob
     :content  "la température est de 23°C"
    )
 
-   (request              ← "je te demande de..."
+   (request              <- "je te demande de..."
     :sender   alice
     :receiver bob
     :content  "ouvre la fenêtre"
    )
 
-La performative n'est pas une convention arbitraire — elle engage
+La performative n'est pas une convention arbitraire - elle engage
 l'émetteur. Un agent qui envoie un ``inform`` affirme que l'information
 est vraie. Un agent qui envoie un ``request`` attend réellement une
 action en retour.
@@ -107,7 +107,7 @@ Les performatives disponibles
 gAgent implémente les performatives les plus utilisées du standard FIPA.
 Voici chacune d'elles expliquée avec un exemple du quotidien.
 
-``INFORM`` — informer
+``INFORM`` - informer
 ~~~~~~~~~~~~~~~~~~~~~~
 
 **Ce que ça signifie :** "Je vous annonce quelque chose. Je garantis que
@@ -120,12 +120,12 @@ notification.
 
 .. code-block:: text
 
-   Alice → Bob
+   Alice -> Bob
    (inform
     :content "le capteur 3 mesure 87% d'humidité"
    )
 
-``REQUEST`` — demander
+``REQUEST`` - demander
 ~~~~~~~~~~~~~~~~~~~~~~~
 
 **Ce que ça signifie :** "Je vous demande d'effectuer une action. J'attends
@@ -138,12 +138,12 @@ demain."
 
 .. code-block:: text
 
-   Alice → Bob
+   Alice -> Bob
    (request
     :content "calcule l'itinéraire vers Paris"
    )
 
-``AGREE`` — accepter
+``AGREE`` - accepter
 ~~~~~~~~~~~~~~~~~~~~~
 
 **Ce que ça signifie :** "J'ai reçu votre demande, j'accepte de la traiter.
@@ -156,12 +156,12 @@ L'agent confirme qu'il a accepté la mission avant de renvoyer le résultat.
 
 .. code-block:: text
 
-   Bob → Alice  (en réponse au request)
+   Bob -> Alice  (en réponse au request)
    (agree
     :content "je calcule l'itinéraire, patience..."
    )
 
-``REFUSE`` — refuser
+``REFUSE`` - refuser
 ~~~~~~~~~~~~~~~~~~~~~
 
 **Ce que ça signifie :** "J'ai reçu votre demande, mais je ne peux pas ou
@@ -175,12 +175,12 @@ honorer.
 
 .. code-block:: text
 
-   Bob → Alice  (en réponse au request)
+   Bob -> Alice  (en réponse au request)
    (refuse
     :content "itinéraire impossible : destination inconnue"
    )
 
-``FAILURE`` — échec
+``FAILURE`` - échec
 ~~~~~~~~~~~~~~~~~~~~
 
 **Ce que ça signifie :** "J'avais accepté votre demande, j'ai essayé, mais
@@ -194,12 +194,12 @@ aboutir.
 
 .. code-block:: text
 
-   Bob → Alice  (après un agree)
+   Bob -> Alice  (après un agree)
    (failure
     :content "service de cartographie indisponible"
    )
 
-``CFP`` — appel à propositions
+``CFP`` - appel à propositions
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 **Ce que ça signifie :** "J'ai une tâche à faire réaliser. Qui peut la
@@ -213,12 +213,12 @@ envoie un CFP à plusieurs agents et attend leurs propositions.
 
 .. code-block:: text
 
-   Coordinateur → [Transporteur A, Transporteur B, Transporteur C]
+   Coordinateur -> [Transporteur A, Transporteur B, Transporteur C]
    (cfp
-    :content "livraison Paris→Lyon, 500kg, pour demain"
+    :content "livraison Paris->Lyon, 500kg, pour demain"
    )
 
-``PROPOSE`` — proposer
+``PROPOSE`` - proposer
 ~~~~~~~~~~~~~~~~~~~~~~~
 
 **Ce que ça signifie :** "En réponse à votre appel d'offres, voici ce que
@@ -232,12 +232,12 @@ proposition.
 
 .. code-block:: text
 
-   Transporteur A → Coordinateur
+   Transporteur A -> Coordinateur
    (propose
     :content "je peux livrer pour 120€"
    )
 
-``ACCEPT_PROPOSAL`` — accepter une proposition
+``ACCEPT_PROPOSAL`` - accepter une proposition
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 **Ce que ça signifie :** "Votre proposition est retenue. Vous avez le contrat."
@@ -250,12 +250,12 @@ l'appel d'offres.
 
 .. code-block:: text
 
-   Coordinateur → Transporteur A
+   Coordinateur -> Transporteur A
    (accept-proposal
     :content "proposition retenue, procède à la livraison"
    )
 
-``REJECT_PROPOSAL`` — rejeter une proposition
+``REJECT_PROPOSAL`` - rejeter une proposition
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 **Ce que ça signifie :** "Votre proposition n'a pas été retenue."
@@ -268,12 +268,12 @@ la proposition n'a pas été sélectionnée.
 
 .. code-block:: text
 
-   Coordinateur → Transporteur B
+   Coordinateur -> Transporteur B
    (reject-proposal
     :content "une meilleure offre a été retenue"
    )
 
-``SUBSCRIBE`` — s'abonner
+``SUBSCRIBE`` - s'abonner
 ~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 **Ce que ça signifie :** "Je veux être prévenu chaque fois qu'un
@@ -287,12 +287,12 @@ abonné recevra des ``inform`` automatiques à chaque mise à jour.
 
 .. code-block:: text
 
-   Moniteur → Capteur
+   Moniteur -> Capteur
    (subscribe
     :content "notifie-moi à chaque changement de température"
    )
 
-``CANCEL`` — annuler
+``CANCEL`` - annuler
 ~~~~~~~~~~~~~~~~~~~~~
 
 **Ce que ça signifie :** "Annulez la demande que je vous avais faite
@@ -305,12 +305,12 @@ une demande en cours.
 
 .. code-block:: text
 
-   Moniteur → Capteur
+   Moniteur -> Capteur
    (cancel
     :content "fin de la surveillance"
    )
 
-``NOT_UNDERSTOOD`` — non compris
+``NOT_UNDERSTOOD`` - non compris
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 **Ce que ça signifie :** "J'ai reçu votre message mais je n'ai pas
@@ -323,7 +323,7 @@ ne peut pas être interprété.
 
 .. code-block:: text
 
-   Bob → Alice
+   Bob -> Alice
    (not-understood
     :content "performative inconnue dans ce contexte"
    )
@@ -331,67 +331,67 @@ ne peut pas être interprété.
 Comment les performatives s'enchaînent
 ---------------------------------------
 
-Les performatives ne s'utilisent pas isolément — elles s'enchaînent
+Les performatives ne s'utilisent pas isolément - elles s'enchaînent
 selon des **protocoles** définis par le standard FIPA. Chaque protocole
 décrit le dialogue complet entre agents : qui parle en premier, quelles
 réponses sont possibles, comment ça se termine.
 
-**Protocole Request** — le plus simple :
+**Protocole Request** - le plus simple :
 
 .. code-block:: text
 
    Alice                          Bob
-     │                             │
-     │──── REQUEST ───────────────►│
-     │                             │  (Bob traite la demande)
-     │◄─── INFORM ─────────────────│  succès
-     │  ou REFUSE                  │  refus
-     │  ou FAILURE                 │  échec après acceptation
-     │  ou AGREE + INFORM          │  acceptation différée
+     |                             |
+     |---- REQUEST --------------->|
+     |                             |  (Bob traite la demande)
+     |<--- INFORM -----------------|  succès
+     |  ou REFUSE                  |  refus
+     |  ou FAILURE                 |  échec après acceptation
+     |  ou AGREE + INFORM          |  acceptation différée
 
-**Protocole Contract Net** — la négociation :
+**Protocole Contract Net** - la négociation :
 
 .. code-block:: text
 
    Coordinateur          Agent A        Agent B        Agent C
-        │                   │              │              │
-        │──── CFP ──────────►──────────────►──────────────►
-        │                   │              │              │
-        │◄─── PROPOSE ───────│              │              │
-        │◄─── PROPOSE ───────────────────── │              │
-        │◄─── REFUSE ────────────────────────────────────── │
-        │                   │              │              │
-        │  (sélection du meilleur)
-        │                   │              │
-        │──── ACCEPT ────────►              │
-        │──── REJECT ───────────────────────►
+        |                   |              |              |
+        |---- CFP ---------->-------------->-------------->
+        |                   |              |              |
+        |<--- PROPOSE -------|              |              |
+        |<--- PROPOSE --------------------- |              |
+        |<--- REFUSE -------------------------------------- |
+        |                   |              |              |
+        |  (sélection du meilleur)
+        |                   |              |
+        |---- ACCEPT -------->              |
+        |---- REJECT ----------------------->
 
-**Protocole Subscribe-Notify** — l'abonnement :
+**Protocole Subscribe-Notify** - l'abonnement :
 
 .. code-block:: text
 
    Moniteur                       Capteur
-     │                              │
-     │──── SUBSCRIBE ──────────────►│
-     │◄─── AGREE ───────────────────│  abonnement accepté
-     │                              │
-     │◄─── INFORM ──────────────────│  notification 1
-     │◄─── INFORM ──────────────────│  notification 2
-     │◄─── INFORM ──────────────────│  notification 3
-     │                              │
-     │──── CANCEL ─────────────────►│  fin de l'abonnement
+     |                              |
+     |---- SUBSCRIBE -------------->|
+     |<--- AGREE -------------------|  abonnement accepté
+     |                              |
+     |<--- INFORM ------------------|  notification 1
+     |<--- INFORM ------------------|  notification 2
+     |<--- INFORM ------------------|  notification 3
+     |                              |
+     |---- CANCEL ----------------->|  fin de l'abonnement
 
 Ce qu'il faut retenir
 ----------------------
 
 - Chaque message a une **performative** qui dit clairement ce qu'il est.
 - Les messages sont reliés entre eux par un **identifiant de
-  conversation** — les agents savent à quel échange appartient chaque
+  conversation** - les agents savent à quel échange appartient chaque
   message.
 - Les performatives s'enchaînent selon des **protocoles** standardisés
-  — les tutoriels suivants montrent comment les utiliser concrètement.
+  - les tutoriels suivants montrent comment les utiliser concrètement.
 - Un agent n'est jamais obligé de répondre avec une performative
-  spécifique — s'il ne comprend pas, il répond ``NOT_UNDERSTOOD``.
+  spécifique - s'il ne comprend pas, il répond ``NOT_UNDERSTOOD``.
   S'il ne peut pas, il répond ``REFUSE``.
 
 Dans les tutoriels suivants, vous allez voir comment envoyer et recevoir

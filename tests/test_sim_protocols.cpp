@@ -1,7 +1,7 @@
 /*
- * test_sim_protocols.cpp — Jumeaux simulés des tests d'intégration
+ * test_sim_protocols.cpp - Jumeaux simulés des tests d'intégration
  *                          (test_request, test_contract_net,
- *                          test_subscribe_notify) — étape E3
+ *                          test_subscribe_notify) - étape E3
  *
  * Mêmes scénarios, en SimExecutor + SimTransport (1 ms par trajet) : les
  * issues sont les mêmes qu'en ZeroMQ, et les instants virtuels sont exacts.
@@ -56,7 +56,7 @@ static void simulate(std::vector<Node*> nodes, std::int64_t until_ms)
     sim.runUntil(time::fromMicros(until_ms * 1000));
 }
 
-// ── Request ──────────────────────────────────────────────────────────────────
+// -- Request ------------------------------------------------------------------
 
 struct Outcome { std::string kind; std::string content; std::int64_t at = -1; bool agreed = false; };
 
@@ -99,7 +99,7 @@ static void test_request()
 {
     std::cout << "\n--- Request (jumeau de test_request) ---\n";
     auto s = request(ACLMessage::Performative::INFORM, true);
-    check(s.kind == "inform" && s.content == "7" && s.at == 2, "succès : INFORM « 7 » à 2 ms");
+    check(s.kind == "inform" && s.content == "7" && s.at == 2, "succès : INFORM '7' à 2 ms");
     auto r = request(ACLMessage::Performative::REFUSE, true);
     check(r.kind == "refuse" && r.at == 2, "refus : REFUSE à 2 ms");
     auto t = request(ACLMessage::Performative::INFORM, false);
@@ -110,7 +110,7 @@ static void test_request()
     check(a.agreed && a.kind == "inform" && a.at == 2, "AGREE puis INFORM (FIPA SC00026H §3.4)");
 }
 
-// ── Contract Net ─────────────────────────────────────────────────────────────
+// -- Contract Net -------------------------------------------------------------
 
 struct Carrier : ContractNetParticipant {
     int price; bool refuse;
@@ -177,7 +177,7 @@ static void test_contract_net()
     }
 }
 
-// ── Subscribe-Notify ─────────────────────────────────────────────────────────
+// -- Subscribe-Notify ---------------------------------------------------------
 
 struct SubResult { int notifies = 0; bool refused = false; bool last_inform = false; bool cancel_sent = false; };
 
@@ -218,7 +218,7 @@ static void test_subscribe()
         Node m("monitor", [&](Agent* x) { x->addBehaviour(new Monitor(x, "monitor", r, 3)); });
         simulate({&s, &m}, 20'000);
         check(r.notifies == 4 && r.cancel_sent && r.last_inform,
-              "3 avis, CANCEL, puis l'avis final « fin-abonnement »");
+              "3 avis, CANCEL, puis l'avis final 'fin-abonnement'");
         check(pub->subscribes == 1 && pub->cancels == 1 && pub->subscriberCount() == 0,
               "le publisher a vu 1 SUBSCRIBE et 1 CANCEL, plus aucun abonné");
     }
@@ -240,7 +240,7 @@ static void test_subscribe()
     }
 }
 
-// ── Échéance d'une heure virtuelle ──────────────────────────────────────────
+// -- Échéance d'une heure virtuelle ------------------------------------------
 
 static void test_long_deadline()
 {

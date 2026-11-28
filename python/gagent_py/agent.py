@@ -1,24 +1,24 @@
 """
-gagent_py.agent — Classe de base pour les agents Python gAgent
+gagent_py.agent - Classe de base pour les agents Python gAgent
 
 Protocole stdin/stdout (une ligne JSON par événement ou réponse).
 
 Protocole v2 (gAgent 2.0, annoncé par "protocol": 2 dans l'événement start) :
 
-  C++ → Python : chaque événement porte un "id"
+  C++ -> Python : chaque événement porte un "id"
     {"event":"start","id":0,"protocol":2,"system_prompt":"...","model":"...",...}
     {"event":"message","id":7,"msg":{"performative":"request","sender":"alice",...}}
     {"event":"tick","id":8}
     {"event":"timeout","id":7}     # le C++ a renoncé à la réponse à 7
     {"event":"stop","id":9}
 
-  Python → C++ : la réponse rappelle l'id et porte une liste d'actions ;
+  Python -> C++ : la réponse rappelle l'id et porte une liste d'actions ;
   sans "re", les actions sont spontanées (self.emit()).
     {"re":7,"actions":[{"action":"send","to":"bob","msg":{...}}, ...]}
     {"actions":[...]}
 
 Protocole v1 (gAgent 1.x, start sans "protocol") : une action par
-événement, sans id — {"action":"send",...}. La bibliothèque choisit le
+événement, sans id - {"action":"send",...}. La bibliothèque choisit le
 format d'après l'événement start ; le code de l'agent ne change pas.
 
 Actions : noop, send, delete, suspend, wake, call. Un handler renvoie None
@@ -103,11 +103,11 @@ class Agent:
     Classe de base pour un agent Python gAgent.
 
     Attributs disponibles dans on_start() et les handlers :
-      self.config         — dict de configuration envoyé par le C++
-      self.system_prompt  — prompt système (depuis config ou défaut)
-      self.model          — modèle LLM (depuis config ou défaut)
-      self.max_tokens     — longueur max de réponse
-      self.max_history    — nb max de tours de conversation conservés
+      self.config         - dict de configuration envoyé par le C++
+      self.system_prompt  - prompt système (depuis config ou défaut)
+      self.model          - modèle LLM (depuis config ou défaut)
+      self.max_tokens     - longueur max de réponse
+      self.max_history    - nb max de tours de conversation conservés
 
     Surcharger les méthodes on_start, on_message, on_tick, on_timeout,
     on_stop. Retourner None (aucune action), une action (dict) ou une
@@ -123,7 +123,7 @@ class Agent:
         MonAgent().run()
     """
 
-    # ── Actions helpers ──────────────────────────────────────────────
+    # -- Actions helpers ----------------------------------------------
 
     def send(self, to: str, performative: str, content: str, **kwargs) -> dict:
         """Envoyer un message ACL à un autre agent."""
@@ -161,7 +161,7 @@ class Agent:
                   call_id: Optional[str] = None) -> dict:
         """
         Appeler un outil de l'agent C++. Le résultat arrive dans
-        on_tool_result() avec le même call_id (par défaut "c1", "c2"…,
+        on_tool_result() avec le même call_id (par défaut "c1", "c2"...,
         identique d'une exécution à l'autre).
         """
         if call_id is None:
@@ -169,7 +169,7 @@ class Agent:
             call_id = f"c{self._call_seq}"
         return {"action": "call", "tool": tool, "args": args or {}, "call_id": call_id}
 
-    # ── À surcharger ─────────────────────────────────────────────────
+    # -- À surcharger -------------------------------------------------
 
     def on_start(self) -> Result:
         """Appelé une fois au démarrage, après que self.config est disponible."""
@@ -200,7 +200,7 @@ class Agent:
     def on_stop(self) -> None:
         """Appelé avant l'arrêt."""
 
-    # ── Actions spontanées ───────────────────────────────────────────
+    # -- Actions spontanées -------------------------------------------
 
     def emit(self, actions: Result) -> None:
         """
@@ -211,7 +211,7 @@ class Agent:
         if self.protocol >= 2 and lst:
             self._write({"actions": lst})
 
-    # ── Boucle principale ─────────────────────────────────────────────
+    # -- Boucle principale ---------------------------------------------
 
     def run(self) -> None:
         """Démarre la boucle événementielle (bloquant)."""
@@ -271,7 +271,7 @@ class Agent:
 
             self._respond(self.current_event_id, result)
 
-    # ── Format des réponses ──────────────────────────────────────────
+    # -- Format des réponses ------------------------------------------
 
     _lock = threading.Lock()
 

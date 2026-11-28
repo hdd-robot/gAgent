@@ -1,14 +1,14 @@
 /*
- * test_python_replay.cpp — Enregistrer puis rejouer les échanges LLM (E7c)
+ * test_python_replay.cpp - Enregistrer puis rejouer les échanges LLM (E7c)
  *
  *   1. Enregistrement (mode réel, script factice) : une ligne par échange,
  *      question sans identifiant de conversation, temps de réponse > 0
  *   2. Rejeu (SimExecutor, aucun script) : bonnes réponses, identifiants de
  *      la conversation courante, question répétée rejouée dans l'ordre,
  *      livraison à l'instant virtuel enregistré
- *   3. Deux rejeux → trace JSON identique octet pour octet
- *   4. Question absente → llm_replay_miss, puis expiration au délai ; une
- *      seule clé « event » par ligne de trace
+ *   3. Deux rejeux -> trace JSON identique octet pour octet
+ *   4. Question absente -> llm_replay_miss, puis expiration au délai ; une
+ *      seule clé 'event' par ligne de trace
  *   5. replay_latency remplace le temps enregistré
  */
 
@@ -68,7 +68,7 @@ static ACLMessage question(const std::string& content, const std::string& conv,
 
 const std::vector<std::string> QUESTIONS = {"bonjour", "plan ?", "bonjour"};
 
-// ── 1. Enregistrement (mode réel) ───────────────────────────────────────────
+// -- 1. Enregistrement (mode réel) -------------------------------------------
 
 class Plain : public Agent {
 public:
@@ -128,14 +128,14 @@ static void record_cassette(const std::string& path)
           "temps de réponse > 0 et identifiants d'origine gardés à part");
 }
 
-// ── 2-5. Rejeu (simulation) ─────────────────────────────────────────────────
+// -- 2-5. Rejeu (simulation) -------------------------------------------------
 
 struct Reply {
     std::string  content, conv, in_reply_to;
     std::int64_t at_ms;
 };
 
-/** Pose les questions à t = 0, 1 s, 2 s… et note les réponses. */
+/** Pose les questions à t = 0, 1 s, 2 s... et note les réponses. */
 class Client : public Behaviour {
 public:
     Client(Agent* ag, std::vector<std::string> qs, std::vector<Reply>& out)
@@ -245,7 +245,7 @@ int main()
             if (count(l, "\"event\":") != 1) ++bad;
         }
         check(n > 0 && bad == 0 && count(t4, "\"kind\":\"message\"") >= 1,
-              "trace : une seule clé « event » par ligne (type de requête dans « kind ») ; " +
+              "trace : une seule clé 'event' par ligne (type de requête dans 'kind') ; " +
               std::to_string(bad) + " ligne(s) fautive(s) sur " + std::to_string(n));
     }
 

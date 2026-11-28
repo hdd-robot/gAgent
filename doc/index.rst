@@ -1,8 +1,8 @@
-gAgent — Plateforme Multi-Agent FIPA
+gAgent - Plateforme Multi-Agent FIPA
 =====================================
 
 **gAgent** est une plateforme multi-agent C++17 conforme au standard FIPA ACL,
-conçue pour la **planification neuro-symbolique** — combinaison de planificateurs
+conçue pour la **planification neuro-symbolique** - combinaison de planificateurs
 symboliques (HTN/PDDL) et d'agents neuraux (LLM).
 
 .. toctree::

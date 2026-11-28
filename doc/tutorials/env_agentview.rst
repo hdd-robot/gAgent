@@ -1,4 +1,4 @@
-13 — Visualiser avec agentview
+13 - Visualiser avec agentview
 ===============================
 
 ``agentview`` est le serveur de visualisation web intégré à gAgent. Il
@@ -27,13 +27,13 @@ Ordre de lancement recommandé
 
 .. code-block:: bash
 
-   # Terminal 1 — plateforme FIPA (optionnel, pour AMS/DF)
+   # Terminal 1 - plateforme FIPA (optionnel, pour AMS/DF)
    ./bin/agentplatform
 
-   # Terminal 2 — visualisation
+   # Terminal 2 - visualisation
    ./bin/agentview
 
-   # Terminal 3 — votre simulation
+   # Terminal 3 - votre simulation
    ./build/ma_simulation
 
 Comment ça fonctionne
@@ -109,7 +109,7 @@ et ``attributUpdated()``.
        set_pos(this_agent, x_, y_);
    }
 
-Exemple — agent qui change de couleur selon son état
+Exemple - agent qui change de couleur selon son état
 ------------------------------------------------------
 
 .. code-block:: cpp

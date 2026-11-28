@@ -1,10 +1,10 @@
 """Script factice qui se sert des outils de l'agent C++.
 
-Message « tools? » : répond la liste des outils reçue au démarrage.
-{"tool": nom, "args": {...}} → appelle l'outil, puis répond son résultat
-(JSON), « refus(<validateur>): <raison> » ou « erreur: <raison> ».
-{"send_to": nom, "content": texte} → envoie ce message ; s'il est refusé
-par un validateur, répond « rejeté(<validateur>): <raison> ».
+Message 'tools?' : répond la liste des outils reçue au démarrage.
+{"tool": nom, "args": {...}} -> appelle l'outil, puis répond son résultat
+(JSON), 'refus(<validateur>): <raison>' ou 'erreur: <raison>'.
+{"send_to": nom, "content": texte} -> envoie ce message ; s'il est refusé
+par un validateur, répond 'rejeté(<validateur>): <raison>'.
 """
 import json, os, sys
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "python"))
@@ -13,7 +13,7 @@ import gagent_py
 
 class ToolUser(gagent_py.Agent):
     def on_start(self):
-        self.waiting = {}   # call_id → message à qui répondre
+        self.waiting = {}   # call_id -> message à qui répondre
 
     def on_message(self, msg):
         if msg.content == "tools?":

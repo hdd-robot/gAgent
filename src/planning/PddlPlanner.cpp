@@ -1,5 +1,5 @@
 /*
- * PddlPlanner.cpp — pont entre gAgent et S-Planner.
+ * PddlPlanner.cpp - pont entre gAgent et S-Planner.
  * Voir include/gagent/planning/PddlPlanner.hpp.
  */
 
@@ -69,7 +69,7 @@ struct PddlPlanner::Impl {
             const splanner::PlanningTask* full = unpruned();
             if (!full) throw;
             retried = true;
-            return f(*full);   // même erreur (prédicat inconnu…) : elle remonte
+            return f(*full);   // même erreur (prédicat inconnu...) : elle remonte
         }
     }
 };
@@ -84,7 +84,7 @@ std::string trim(const std::string& s)
     return s.substr(b, e - b);
 }
 
-/** « (on a b) » → positif ; « (not (on a b)) » → négatif. Lève std::invalid_argument. */
+/** '(on a b)' -> positif ; '(not (on a b))' -> négatif. Lève std::invalid_argument. */
 void parse_literal(const std::string& text, splanner::Goal& goal)
 {
     const std::string t = trim(text);
@@ -268,7 +268,7 @@ PddlPlanner::Plan PddlPlanner::solve(const Query& query, const SolveOptions& opt
 std::string PddlPlanner::domainName() const  { return impl_->task.domainName(); }
 std::string PddlPlanner::problemName() const { return impl_->task.problemName(); }
 
-// ── Validateur ───────────────────────────────────────────────────────────────
+// -- Validateur ---------------------------------------------------------------
 
 PddlPlanValidator::PddlPlanValidator(std::shared_ptr<const PddlPlanner> planner)
     : PddlPlanValidator(std::move(planner), Options{}) {}
@@ -286,7 +286,7 @@ tools::Verdict PddlPlanValidator::validate(const tools::ProposedAction& action)
     const json args = json::parse(action.args_json, nullptr, false);
     auto it = args.is_object() ? args.find(options_.plan_field) : args.end();
     if (it == args.end())
-        return tools::Verdict::reject("pas de plan (champ « " + options_.plan_field + " »)");
+        return tools::Verdict::reject("pas de plan (champ '" + options_.plan_field + "')");
 
     std::vector<std::string> steps;
     if (it->is_string()) {
@@ -321,7 +321,7 @@ tools::Verdict PddlPlanValidator::validate(const tools::ProposedAction& action)
     return tools::Verdict::reject(reason);
 }
 
-// ── Outil de planification ──────────────────────────────────────────────────
+// -- Outil de planification --------------------------------------------------
 
 void addPlanTool(tools::ToolRegistry& registry, std::shared_ptr<const PddlPlanner> planner,
                  PlanToolOptions options)
@@ -358,7 +358,7 @@ void addPlanTool(tools::ToolRegistry& registry, std::shared_ptr<const PddlPlanne
         } else if (goal_fn) {
             q.goal = goal_fn();
         }
-        const PddlPlanner::Plan p = planner->solve(q, solve);   // requête invalide : lève → échec
+        const PddlPlanner::Plan p = planner->solve(q, solve);   // requête invalide : lève -> échec
         json out;
         out["status"] = p.status;
         out["plan"]   = p.steps;

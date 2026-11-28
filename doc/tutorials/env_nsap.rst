@@ -1,4 +1,4 @@
-14 — Les NSAPs : capturer et rejouer l'état
+14 - Les NSAPs : capturer et rejouer l'état
 ============================================
 
 Un **NSAP** (*Network Service Access Point*) est, dans gAgent, un
@@ -9,11 +9,11 @@ de chaque agent, horodatés et empilés en mémoire.
 À quoi ça sert ?
 -----------------
 
-- **Déboguer une simulation** — vous capturez l'état juste avant un
+- **Déboguer une simulation** - vous capturez l'état juste avant un
   événement anormal, puis vous le restaurez pour rejouer la scène.
-- **Analyser des instants clés** — comparer l'état à t=0, t=30s,
+- **Analyser des instants clés** - comparer l'état à t=0, t=30s,
   t=60s sans avoir à tout relancer.
-- **Implémenter un "undo"** — permettre à une simulation interactive
+- **Implémenter un "undo"** - permettre à une simulation interactive
   de revenir à un état précédent.
 
 La pile NSAP
@@ -36,9 +36,9 @@ Trois opérations sont disponibles :
    * - ``clear_nsap()``
      - Vide toute la pile sans modifier l'état courant.
    * - ``get_nsaps()``
-     - Retourne l'index de la pile : ``{numéro → timestamp}``.
+     - Retourne l'index de la pile : ``{numéro -> timestamp}``.
 
-Exemple — capturer et restaurer
+Exemple - capturer et restaurer
 ---------------------------------
 
 Voici un environnement qui capture un snapshot toutes les 5 secondes,
@@ -67,7 +67,7 @@ et restaure le premier en fin de simulation :
 
                // Capturer un snapshot toutes les 5 secondes
                tick_++;
-               if (tick_ % 50 == 0) {  // 50 × 100ms = 5s
+               if (tick_ % 50 == 0) {  // 50 x 100ms = 5s
                    int n = push_nsap();
                    std::cout << "[Env] snapshot #" << n
                              << " capturé" << std::endl;
@@ -116,7 +116,7 @@ et le retire :
    }
 
 Après ``pull_nsap()``, ``make_agent()`` reconstruira la liste des agents
-visuels à partir de l'état restauré — ``agentview`` affichera alors la
+visuels à partir de l'état restauré - ``agentview`` affichera alors la
 carte telle qu'elle était au moment du snapshot.
 
 Consulter les NSAPs depuis agentview
@@ -152,4 +152,4 @@ Résumé
    * - ``clear_nsap()``
      - Vide toute la pile
    * - ``get_nsaps()``
-     - Retourne l'index ``{seq → timestamp}``
+     - Retourne l'index ``{seq -> timestamp}``

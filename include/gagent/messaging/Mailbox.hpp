@@ -1,8 +1,8 @@
 /*
- * Mailbox.hpp — Boîte aux lettres d'une file : un seul lecteur + aiguillage
+ * Mailbox.hpp - Boîte aux lettres d'une file : un seul lecteur + aiguillage
  *
  * Problème corrigé
- * ────────────────
+ * ----------------
  * Avant la boîte aux lettres, chaque behaviour appelait directement
  * transport().receive(nom) : plusieurs threads lisaient le même socket ZMQ
  * PULL (comportement indéfini), et le premier réveillé emportait le message,
@@ -10,21 +10,21 @@
  * écarté, donc perdu.
  *
  * Principe
- * ────────
+ * --------
  *  - Une Mailbox par nom de file (Agent::mailbox(nom)). Elle est seule à
  *    recevoir les messages de ce nom :
- *      · livraison poussée (ITransport::bindPush) : le transport dépose
- *        chaque message par push() — lecteur ZMQ unique du processus,
+ *      - livraison poussée (ITransport::bindPush) : le transport dépose
+ *        chaque message par push() - lecteur ZMQ unique du processus,
  *        MockTransport synchrone, simulation ;
- *      · repli pour un transport sans livraison poussée : un thread propre à
+ *      - repli pour un transport sans livraison poussée : un thread propre à
  *        la boîte appelle transport.receive(nom).
  *  - Chaque behaviour ouvre une Inbox et y attache des règles
  *    (MessageTemplate). Un message est aiguillé vers une seule Inbox :
  *
  *      1. règle portant un conversation-id égal à celui du message ;
  *      2. sinon, règle portant le protocole du message ;
- *      3. sinon, règle sans conversation-id ni protocole (performative…) ;
- *      4. sinon, file par défaut (« non réclamés »).
+ *      3. sinon, règle sans conversation-id ni protocole (performative...) ;
+ *      4. sinon, file par défaut ('non réclamés').
  *
  *    À rang égal, la règle enregistrée la première l'emporte.
  *  - L'aiguillage est évalué à la lecture, contre les règles courantes : un
@@ -61,12 +61,12 @@
 namespace gagent {
 namespace messaging {
 
-// ── MessageTemplate ──────────────────────────────────────────────────────────
+// -- MessageTemplate ----------------------------------------------------------
 
 /**
  * @brief Critère de sélection d'un message (équivalent du MessageTemplate JADE).
  *
- * Un champ vide signifie « indifférent ». Le rang d'aiguillage d'une règle
+ * Un champ vide signifie 'indifférent'. Le rang d'aiguillage d'une règle
  * dépend des champs renseignés (voir tier()).
  */
 struct MessageTemplate {
@@ -90,7 +90,7 @@ struct MessageTemplate {
     static MessageTemplate any() { return {}; }
 };
 
-// ── Mailbox ──────────────────────────────────────────────────────────────────
+// -- Mailbox ------------------------------------------------------------------
 
 class Mailbox : public std::enable_shared_from_this<Mailbox> {
 public:
@@ -174,13 +174,13 @@ private:
     std::vector<InboxId>        unclaimed_listeners_;
     InboxId                     next_id_ = 1;
 
-    // Repli « transport sans livraison poussée »
+    // Repli 'transport sans livraison poussée'
     std::unique_ptr<std::thread> receiver_;
     pid_t                        receiver_pid_ = 0;
     bool                         stopping_     = false;
 };
 
-// ── Inbox ────────────────────────────────────────────────────────────────────
+// -- Inbox --------------------------------------------------------------------
 
 /**
  * @brief Poignée RAII sur une Inbox d'une Mailbox.

@@ -2,7 +2,7 @@ Vue d'ensemble
 ==============
 
 **gAgent** (*generative Agent*) est une plateforme multi-agent C++17 basée sur
-le standard **FIPA ACL** (Foundation for Intelligent Physical Agents — Agent
+le standard **FIPA ACL** (Foundation for Intelligent Physical Agents - Agent
 Communication Language).
 
 Objectif
@@ -14,24 +14,24 @@ langage (LLM), via des agents qui communiquent en FIPA ACL.
 
 .. code-block:: text
 
-   ┌──────────────────────────────────────────────────┐
-   │                   gAgent Platform                │
-   │                                                  │
-   │   ┌─────────┐  ACL/FIPA  ┌─────────────────┐    │
-   │   │  Alice  │ ─────────► │      Bob        │    │
-   │   │ (Agent) │ ◄───────── │ (PlannerAgent)  │    │
-   │   └─────────┘  REQUEST/  └────────┬────────┘    │
-   │                 INFORM            │              │
-   │                              HTN/PDDL            │
-   │                              Planner             │
-   └──────────────────────────────────────────────────┘
+   +--------------------------------------------------+
+   |                   gAgent Platform                |
+   |                                                  |
+   |   +---------+  ACL/FIPA  +-----------------+    |
+   |   |  Alice  | ---------> |      Bob        |    |
+   |   | (Agent) | <--------- | (PlannerAgent)  |    |
+   |   +---------+  REQUEST/  +--------+--------+    |
+   |                 INFORM            |              |
+   |                              HTN/PDDL            |
+   |                              Planner             |
+   +--------------------------------------------------+
 
 Architecture technique
 ----------------------
 
 Chaque agent tourne dans son **propre processus** (``fork()``). La communication
 inter-agent se fait via **ZeroMQ PUSH/PULL** : chaque agent possède un socket
-PULL lié à ``ipc:///tmp/acl_<nom>`` (ou ``tcp://…`` pour le multi-machine).
+PULL lié à ``ipc:///tmp/acl_<nom>`` (ou ``tcp://...`` pour le multi-machine).
 
 Modules
 -------

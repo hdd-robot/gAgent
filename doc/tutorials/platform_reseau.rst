@@ -1,4 +1,4 @@
-21 — Tutoriel : premier déploiement réseau
+21 - Tutoriel : premier déploiement réseau
 ===========================================
 
 Ce tutoriel guide pas-à-pas le déploiement d'un SMA sur deux machines
@@ -23,7 +23,7 @@ physiques (ou deux VMs). À la fin, un agent ``ping`` sur la machine A
 
 ---
 
-Étape 1 — Ouvrir les ports
+Étape 1 - Ouvrir les ports
 ---------------------------
 
 Sur **les deux machines**, ouvrez les ports nécessaires :
@@ -44,12 +44,12 @@ Vérifiez la connectivité avant de continuer :
 
 .. code-block:: bash
 
-   # Depuis la machine B — doit répondre
+   # Depuis la machine B - doit répondre
    nc -zv 192.168.1.10 40011
 
 ---
 
-Étape 2 — Démarrer la plateforme master (Machine A)
+Étape 2 - Démarrer la plateforme master (Machine A)
 -----------------------------------------------------
 
 Sur la **machine A**, ouvrez un terminal dédié :
@@ -66,7 +66,7 @@ Sortie attendue :
    [AMS] socket TCP prêt sur port 40011
    [DF] socket Unix prêt : /tmp/gagent_df.sock
    [DF] socket TCP prêt sur port 40012
-   [Platform] master démarré — IP=192.168.1.10 AMS TCP:40011 DF TCP:40012
+   [Platform] master démarré - IP=192.168.1.10 AMS TCP:40011 DF TCP:40012
    [platform] configuration écrite dans /tmp/gagent.cfg
    [Platform] en attente (Ctrl+C pour arrêter)...
 
@@ -81,7 +81,7 @@ Le fichier ``/tmp/gagent.cfg`` est créé sur la machine A :
 
 ---
 
-Étape 3 — Démarrer la plateforme esclave (Machine B)
+Étape 3 - Démarrer la plateforme esclave (Machine B)
 ------------------------------------------------------
 
 Sur la **machine B**, ouvrez un terminal dédié :
@@ -96,7 +96,7 @@ Sortie attendue :
 
    [AMS] socket Unix prêt : /tmp/gagent_ams.sock
    [DF] socket Unix prêt : /tmp/gagent_df.sock
-   [Platform] esclave démarré — IP=192.168.1.20 master=192.168.1.10:40011
+   [Platform] esclave démarré - IP=192.168.1.20 master=192.168.1.10:40011
    [platform] configuration écrite dans /tmp/gagent.cfg
    [Platform] en attente (Ctrl+C pour arrêter)...
 
@@ -118,7 +118,7 @@ Le fichier ``/tmp/gagent.cfg`` est créé sur la machine B :
 
 ---
 
-Étape 4 — Vérifier le cluster (Machine A ou B)
+Étape 4 - Vérifier le cluster (Machine A ou B)
 ------------------------------------------------
 
 Depuis **n'importe quelle machine** :
@@ -132,7 +132,7 @@ dès qu'ils seront lancés.
 
 ---
 
-Étape 5 — Écrire les agents
+Étape 5 - Écrire les agents
 -----------------------------
 
 Créez un fichier ``ping_pong.cpp`` (le même binaire sera utilisé sur
@@ -162,7 +162,7 @@ les deux machines) :
    using namespace gagent;
    using namespace gagent::messaging;
 
-   // ── Agent PONG — attend un PING, répond PONG ─────────────────────────────
+   // -- Agent PONG - attend un PING, répond PONG -----------------------------
 
    class PongBehaviour : public CyclicBehaviour {
        int count_ = 0;
@@ -191,7 +191,7 @@ les deux machines) :
        void takeDown() override { acl_unlink("pong"); }
    };
 
-   // ── Agent PING — envoie 5 PING et attend les PONG ────────────────────────
+   // -- Agent PING - envoie 5 PING et attend les PONG ------------------------
 
    class PingBehaviour : public OneShotBehaviour {
    public:
@@ -204,12 +204,12 @@ les deux machines) :
                msg.addReceiver(AgentIdentifier{"pong"});
                msg.setContent("PING " + std::to_string(i));
 
-               std::cout << "[Ping] envoi → pong : PING " << i << std::endl;
+               std::cout << "[Ping] envoi -> pong : PING " << i << std::endl;
                acl_send("pong", msg);
 
                auto rep = acl_receive("ping", 5000);
                if (rep)
-                   std::cout << "[Ping] reçu ← pong : "
+                   std::cout << "[Ping] reçu <- pong : "
                              << rep->getContent() << std::endl;
                else
                    std::cout << "[Ping] timeout !" << std::endl;
@@ -224,7 +224,7 @@ les deux machines) :
        void takeDown() override { acl_unlink("ping"); }
    };
 
-   // ── main ─────────────────────────────────────────────────────────────────
+   // -- main -----------------------------------------------------------------
 
    int main(int argc, char* argv[])
    {
@@ -261,7 +261,7 @@ Et le ``CMakeLists.txt`` associé :
 
 ---
 
-Étape 6 — Compiler et déployer
+Étape 6 - Compiler et déployer
 --------------------------------
 
 Sur **les deux machines** (ou compilez une fois et copiez le binaire) :
@@ -274,18 +274,18 @@ Sur **les deux machines** (ou compilez une fois et copiez le binaire) :
 
 ---
 
-Étape 7 — Lancer les agents
+Étape 7 - Lancer les agents
 -----------------------------
 
 Les plateformes (étapes 2 et 3) doivent être actives.
 
-Sur la **machine B** — lancer l'agent pong en premier :
+Sur la **machine B** - lancer l'agent pong en premier :
 
 .. code-block:: bash
 
    LD_LIBRARY_PATH=~/dist/lib ./build/ping_pong pong
 
-Sur la **machine A** — lancer l'agent ping :
+Sur la **machine A** - lancer l'agent ping :
 
 .. code-block:: bash
 
@@ -310,22 +310,22 @@ Résultat attendu
 
 .. code-block:: text
 
-   [Ping] envoi → pong : PING 1
-   [Ping] reçu ← pong : PONG 1
-   [Ping] envoi → pong : PING 2
-   [Ping] reçu ← pong : PONG 2
-   [Ping] envoi → pong : PING 3
-   [Ping] reçu ← pong : PONG 3
-   [Ping] envoi → pong : PING 4
-   [Ping] reçu ← pong : PONG 4
-   [Ping] envoi → pong : PING 5
-   [Ping] reçu ← pong : PONG 5
+   [Ping] envoi -> pong : PING 1
+   [Ping] reçu <- pong : PONG 1
+   [Ping] envoi -> pong : PING 2
+   [Ping] reçu <- pong : PONG 2
+   [Ping] envoi -> pong : PING 3
+   [Ping] reçu <- pong : PONG 3
+   [Ping] envoi -> pong : PING 4
+   [Ping] reçu <- pong : PONG 4
+   [Ping] envoi -> pong : PING 5
+   [Ping] reçu <- pong : PONG 5
 
 **agentmanager watch (depuis n'importe quelle machine) :**
 
 .. code-block:: text
 
-   gAgent — 14:35:12  (Ctrl+C pour quitter)
+   gAgent - 14:35:12  (Ctrl+C pour quitter)
 
    Agents (2)
    NOM                 PID     ENDPOINT ZMQ                   SLAVE        ÉTAT
@@ -341,20 +341,20 @@ Ce qui se passe en coulisses
 .. code-block:: text
 
    Machine A (ping)                 Master AMS                Machine B (pong)
-   ─────────────────               ───────────────            ─────────────────
-   acl_bind("ping")  ──REGISTER──► enregistre ping
+   -----------------               ---------------            -----------------
+   acl_bind("ping")  --REGISTER--> enregistre ping
                                                               acl_bind("pong")
-                                   enregistre pong ◄─REGISTER──
-   acl_send("pong") ──LOOKUP ────► renvoie tcp://192.168.1.20:58763
-                    ◄─────────────
-   ZMQ PUSH connect tcp://192.168.1.20:58763 ──────────────► ZMQ PULL (pong)
+                                   enregistre pong <-REGISTER--
+   acl_send("pong") --LOOKUP ----> renvoie tcp://192.168.1.20:58763
+                    <-------------
+   ZMQ PUSH connect tcp://192.168.1.20:58763 --------------> ZMQ PULL (pong)
    (message direct, le master n'est plus dans le chemin)
 
 1. Chaque agent appelle ``acl_bind("nom")`` dans ``onStart()`` : cela lie
    un socket ZMQ ``tcp://*:<port>`` et publie l'endpoint dans le master AMS.
 2. ``acl_send("pong", msg)`` interroge le master AMS une seule fois pour
    obtenir l'endpoint TCP de ``pong``, puis se connecte directement.
-3. Le master n'est **jamais** dans le chemin des messages — il sert
+3. Le master n'est **jamais** dans le chemin des messages - il sert
    uniquement d'annuaire.
 
 ---

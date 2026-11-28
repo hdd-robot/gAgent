@@ -1,5 +1,5 @@
 /*
- * Monitor.hpp — Serveur UDP de monitoring
+ * Monitor.hpp - Serveur UDP de monitoring
  *
  * Reçoit et affiche les messages de log envoyés par les agents
  * via sendMsgMonitor() (UDP port 40013 par défaut).

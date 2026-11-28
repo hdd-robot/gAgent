@@ -1,5 +1,5 @@
 /*
- * test_concurrent_send.cpp — Thread-safety de PushCache
+ * test_concurrent_send.cpp - Thread-safety de PushCache
  *
  * Scénario : un agent "sender" a N behaviours qui envoient tous vers
  * le même agent "collector" en même temps (threads concurrents).
@@ -31,7 +31,7 @@ static constexpr int N_THREADS    = 4;   // behaviours concurrents dans sender
 static constexpr int MSG_PER_BEH  = 5;   // messages par behaviour
 static constexpr int TOTAL        = N_THREADS * MSG_PER_BEH;
 
-// ── Données partagées ─────────────────────────────────────────────────────────
+// -- Données partagées ---------------------------------------------------------
 
 struct Shared {
     int received;    // messages bien reçus par collector
@@ -49,7 +49,7 @@ static void init_shared() {
     memset(g_shared, 0, sizeof(Shared));
 }
 
-// ── Behaviour expéditeur ──────────────────────────────────────────────────────
+// -- Behaviour expéditeur ------------------------------------------------------
 // Chaque instance tourne dans son propre thread (Agent::exthread).
 // Tous envoient vers "collector" en même temps.
 
@@ -72,7 +72,7 @@ public:
     bool done() override { return count_ >= MSG_PER_BEH; }
 };
 
-// ── Behaviour collecteur ──────────────────────────────────────────────────────
+// -- Behaviour collecteur ------------------------------------------------------
 
 class CollectorBehaviour : public Behaviour {
     int count_ = 0;
@@ -98,7 +98,7 @@ public:
     bool done() override { return count_ >= TOTAL; }
 };
 
-// ── Agents ────────────────────────────────────────────────────────────────────
+// -- Agents --------------------------------------------------------------------
 
 class SenderAgent : public Agent {
 public:
@@ -115,13 +115,13 @@ public:
     void takeDown() override { acl_unlink("collector"); }
 };
 
-// ── main ──────────────────────────────────────────────────────────────────────
+// -- main ----------------------------------------------------------------------
 
 int main()
 {
     std::cout << "======================================================\n"
-              << " Thread-safety PushCache — " << N_THREADS
-              << " threads × " << MSG_PER_BEH << " msgs = " << TOTAL << " total\n"
+              << " Thread-safety PushCache - " << N_THREADS
+              << " threads x " << MSG_PER_BEH << " msgs = " << TOTAL << " total\n"
               << "======================================================\n\n";
 
     init_shared();
@@ -140,7 +140,7 @@ int main()
     AgentCore::syncAgentSystem();
     AgentCore::syncAgentSystem();
 
-    // ── Vérifications ─────────────────────────────────────────────────────────
+    // -- Vérifications ---------------------------------------------------------
 
     int ok = 0, fail = 0;
     auto check = [&](bool cond, const std::string& label) {
@@ -160,7 +160,7 @@ int main()
     check(g_shared->timeouts == 0,
           "aucun timeout");
 
-    std::cout << "\n─────────────────────────────\n";
+    std::cout << "\n-----------------------------\n";
     std::cout << "Résultat : " << ok << " OK, " << fail << " FAIL\n\n";
 
     if (fail == 0) { std::cout << "[OK] PushCache thread-safe\n"; return 0; }

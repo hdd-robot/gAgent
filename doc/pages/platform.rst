@@ -8,9 +8,9 @@ noms différents via des symlinks.
 .. code-block:: text
 
    gAgentPlatform  (binaire)
-     ├── agentplatform  →  AMS + DF  (registre agents et services)
-     ├── agentmanager   →  CLI de gestion en temps réel
-     └── agentmonitor   →  affichage des logs UDP des agents
+     +-- agentplatform  >  AMS + DF  (registre agents et services)
+     +-- agentmanager   >  CLI de gestion en temps réel
+     +-- agentmonitor   >  affichage des logs UDP des agents
 
 
 Démarrage
@@ -72,7 +72,7 @@ Depuis le terminal où ``agentplatform`` tourne, on peut taper :
      - Arrêt propre de la plateforme
 
 
-AMS — Agent Management System
+AMS - Agent Management System
 ------------------------------
 
 L'AMS est le **registre central** de la plateforme. Chaque agent doit
@@ -84,22 +84,22 @@ Protocole (socket Unix ``/tmp/gagent_ams.sock``)
 
 .. code-block:: text
 
-   → REGISTER <nom> <pid> <adresse_mq>
-   ← OK  |  ERROR already_registered
+   -> REGISTER <nom> <pid> <adresse_mq>
+   <- OK  |  ERROR already_registered
 
-   → DEREGISTER <nom>
-   ← OK  |  ERROR not_found
+   -> DEREGISTER <nom>
+   <- OK  |  ERROR not_found
 
-   → LOOKUP <nom>
-   ← OK <nom> <pid> <adresse_mq> <état>  |  ERROR not_found
+   -> LOOKUP <nom>
+   <- OK <nom> <pid> <adresse_mq> <état>  |  ERROR not_found
 
-   → SETSTATE <nom> <état>
-   ← OK  |  ERROR not_found
+   -> SETSTATE <nom> <état>
+   <- OK  |  ERROR not_found
 
-   → LIST
-   ← OK <n>
-   ← <nom> <pid> <adresse_mq> <état>
-   ← ...
+   -> LIST
+   <- OK <n>
+   <- <nom> <pid> <adresse_mq> <état>
+   <- ...
 
 États valides : ``active`` | ``suspended`` | ``waiting`` | ``deleted``
 
@@ -130,7 +130,7 @@ Exemple Python (test/script)
    print(ams('SETSTATE alice suspended'))
 
 
-DF — Directory Facilitator
+DF - Directory Facilitator
 --------------------------
 
 Le DF est l'**annuaire des services**. Un agent y publie les services
@@ -142,26 +142,26 @@ Protocole (socket Unix ``/tmp/gagent_df.sock``)
 
 .. code-block:: text
 
-   → REGISTER <agent> <type> <nom_svc> <langage> <ontologie> <protocole> <ownership>
-   ← OK
+   -> REGISTER <agent> <type> <nom_svc> <langage> <ontologie> <protocole> <ownership>
+   <- OK
 
-   → DEREGISTER <agent>
-   ← OK
+   -> DEREGISTER <agent>
+   <- OK
 
-   → SEARCH <type>
-   ← OK <n>
-   ← <agent> <type> <nom_svc> <langage> <ontologie> <protocole> <ownership>
-   ← ...
+   -> SEARCH <type>
+   <- OK <n>
+   <- <agent> <type> <nom_svc> <langage> <ontologie> <protocole> <ownership>
+   <- ...
 
-   → SEARCH_ONT <type> <ontologie>
-   ← OK <n>
-   ← ...
+   -> SEARCH_ONT <type> <ontologie>
+   <- OK <n>
+   <- ...
 
-   → SEARCH *
-   ← OK <n>          # joker : retourne tous les services enregistrés
-   ← ...
+   -> SEARCH *
+   <- OK <n>          # joker : retourne tous les services enregistrés
+   <- ...
 
-Utiliser ``-`` pour les champs optionnels vides (ownership, protocole…).
+Utiliser ``-`` pour les champs optionnels vides (ownership, protocole...).
 
 Intégration C++ (côté agent)
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -185,7 +185,7 @@ Intégration C++ (côté agent)
    auto services = df.search("planning", "logistics");  // + filtre ontologie
 
 
-agentmanager — CLI de gestion
+agentmanager - CLI de gestion
 ------------------------------
 
 ``agentmanager`` se connecte à l'AMS et au DF pour lister et contrôler
@@ -218,9 +218,9 @@ Sortie de ``agentmanager list``
    [AMS] 3 agent(s)
    NOM                 PID     ADRESSE MQ        ÉTAT
    ----------------------------------------------------------
-   alice               4521    /acl_alice        active       ← vert
-   bob                 4522    /acl_bob          active       ← vert
-   carol               4523    /acl_carol        suspended    ← jaune
+   alice               4521    /acl_alice        active       <- vert
+   bob                 4522    /acl_bob          active       <- vert
+   carol               4523    /acl_carol        suspended    <- jaune
 
 Les états sont colorés : vert (active), jaune (suspended), cyan
 (waiting), rouge (deleted).
@@ -233,7 +233,7 @@ coin de tmux lors d'une simulation :
 
 .. code-block:: text
 
-   gAgent — 14:32:07  (Ctrl+C pour quitter)
+   gAgent - 14:32:07  (Ctrl+C pour quitter)
 
    Agents (3)
    NOM                 PID     ADRESSE MQ        ÉTAT
@@ -272,7 +272,7 @@ l'AMS, puis envoient le signal POSIX RT correspondant :
      - Behaviours reprennent
 
 
-agentmonitor — logs UDP
+agentmonitor - logs UDP
 ------------------------
 
 ``agentmonitor`` écoute sur le port UDP 40013 et affiche les messages
@@ -295,7 +295,7 @@ Depuis le code agent :
 .. code-block:: cpp
 
    sendMsgMonitor("calcul terminé en 42ms");
-   // → "00000005 : alice -> calcul terminé en 42ms"
+   // -> "00000005 : alice -> calcul terminé en 42ms"
 
 
 Socket Environnement
@@ -312,11 +312,11 @@ Protocole (socket Unix ``/tmp/gagent_env.sock``)
 
 .. code-block:: text
 
-   → GET_AGENTS
-   ← {"width":600,"height":300,"agents":[{"id":"...","name":"...","x":0.0,...}]}
+   -> GET_AGENTS
+   <- {"width":600,"height":300,"agents":[{"id":"...","name":"...","x":0.0,...}]}
 
-   → GET_NSAP
-   ← {"count":1,"snaps":[{"seq":0,"timestamp":"2026-03-23T14:00:00.000"}]}
+   -> GET_NSAP
+   <- {"count":1,"snaps":[{"seq":0,"timestamp":"2026-03-23T14:00:00.000"}]}
 
 Intégration C++
 ~~~~~~~~~~~~~~~

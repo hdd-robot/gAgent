@@ -1,11 +1,11 @@
 /*
- * Behaviour.hpp — Behaviours coopératifs
+ * Behaviour.hpp - Behaviours coopératifs
  *
  *  Created on: 21 juil. 2014
  *      Author: cyberjunky
  *
  * Modèle d'exécution (gAgent 2.x)
- * ───────────────────────────────
+ * -------------------------------
  * Les behaviours d'un agent sont exécutés à tour de rôle par UN thread
  * d'agent : action() ne doit jamais bloquer. Pour attendre, un behaviour
  * appelle block() / block(d) / blockUntil(t) puis rend la main ; il est
@@ -62,7 +62,7 @@
 #include "Agent.hpp"
 namespace gagent {
 
-// ── runAsync ─────────────────────────────────────────────────────────────────
+// -- runAsync -----------------------------------------------------------------
 
 /** Options d'un calcul long confié à runAsync(). */
 struct AsyncOptions {
@@ -94,7 +94,7 @@ public:
     }
 
     // interne : le calcul dépose son résultat, l'exécuteur le publie à
-    // l'instant de livraison (t + Δ en simulation, fin du calcul en réel).
+    // l'instant de livraison (t + delta en simulation, fin du calcul en réel).
     void setValue(R v)                 { value_ = std::move(v); }
     void setError(std::exception_ptr e){ error_ = e; }
     void publish()                     { ready_.store(true, std::memory_order_release); }
@@ -122,7 +122,7 @@ private:
     std::atomic<bool>   ready_{false};
 };
 
-// ── Behaviour ────────────────────────────────────────────────────────────────
+// -- Behaviour ----------------------------------------------------------------
 
 class Behaviour {
 public:
@@ -157,7 +157,7 @@ public:
 
 	Agent* this_agent;
 
-	// ── Attente (effet après le retour de action()) ─────────────────────────
+	// -- Attente (effet après le retour de action()) -------------------------
 
 	/** Bloque jusqu'au prochain message aiguillé ici (ou restart()). */
 	void block();
@@ -168,7 +168,7 @@ public:
 	/** Annule un block() en cours ; thread-safe. */
 	void restart();
 
-	// ── Messages (non bloquants) ────────────────────────────────────────────
+	// -- Messages (non bloquants) --------------------------------------------
 
 	/** File de réception de ce behaviour (à fixer avant le premier claim/receive). */
 	void listen(const std::string& queue_name);
@@ -200,7 +200,7 @@ public:
 	/** Instant courant de l'exécuteur (réel ou virtuel). */
 	time::TimePoint now() const;
 
-	// ── Calcul long ─────────────────────────────────────────────────────────
+	// -- Calcul long ---------------------------------------------------------
 
 	/**
 	 * Exécute f() hors du thread de l'agent (pool de workers en réel ; sur
@@ -226,7 +226,7 @@ public:
 		return res;
 	}
 
-	// ── État d'ordonnancement (interne : Agent, exécuteurs, composites) ────
+	// -- État d'ordonnancement (interne : Agent, exécuteurs, composites) ----
 
 	enum class RunState { New, Ready, Blocked, Done };
 
@@ -315,7 +315,7 @@ private :
 
 /*
  *  TickerBehaviour : onTick() toutes les period_ms, sur un échéancier
- *  absolu (début + k × période) : pas de dérive. Un tick en retard d'une
+ *  absolu (début + k x période) : pas de dérive. Un tick en retard d'une
  *  période ou plus est tracé (tick_overrun) et les ticks manqués sautés.
  */
 
@@ -336,7 +336,7 @@ private :
 	unsigned long missed_ = 0;
 };
 
-// ── ThreadedBehaviour ─────────────────────────────────────────────────────────
+// -- ThreadedBehaviour ---------------------------------------------------------
 
 /**
  * @brief Exécute un behaviour dans son propre thread (compatibilité).
@@ -375,7 +375,7 @@ private:
 	std::atomic<bool>        stop_{false};
 };
 
-// ── CompositeBehaviour ────────────────────────────────────────────────────────
+// -- CompositeBehaviour --------------------------------------------------------
 
 /**
  * Behaviour de base pour les comportements composites.
@@ -400,7 +400,7 @@ protected:
 	std::vector<Behaviour*> children_;
 };
 
-// ── SequentialBehaviour ───────────────────────────────────────────────────────
+// -- SequentialBehaviour -------------------------------------------------------
 
 /**
  * Exécute les sous-behaviours séquentiellement, un par un dans l'ordre
@@ -421,13 +421,13 @@ private:
 	std::size_t current_ = 0;
 };
 
-// ── ParallelBehaviour ─────────────────────────────────────────────────────────
+// -- ParallelBehaviour ---------------------------------------------------------
 
 /**
  * Exécute tous les sous-behaviours à chaque tour.
  *
- * WhenDone::ALL  — termine quand tous les enfants sont terminés (défaut)
- * WhenDone::ANY  — termine dès qu'un enfant est terminé
+ * WhenDone::ALL  - termine quand tous les enfants sont terminés (défaut)
+ * WhenDone::ANY  - termine dès qu'un enfant est terminé
  */
 class ParallelBehaviour : public CompositeBehaviour {
 public:
@@ -448,7 +448,7 @@ private:
 	std::vector<bool> ended_;
 };
 
-// ── FSMBehaviour ──────────────────────────────────────────────────────────────
+// -- FSMBehaviour --------------------------------------------------------------
 
 /**
  * Machine à états finis (FSM).
@@ -457,8 +457,8 @@ private:
  *   registerFirstState(new StateA(ag), "A");
  *   registerState     (new StateB(ag), "B");
  *   registerLastState (new StateC(ag), "C");
- *   registerTransition("A", "B", 0);   // StateA::exitValue() == 0 → B
- *   registerTransition("A", "C", 1);   // StateA::exitValue() == 1 → C
+ *   registerTransition("A", "B", 0);   // StateA::exitValue() == 0 -> B
+ *   registerTransition("A", "C", 1);   // StateA::exitValue() == 1 -> C
  *   registerDefaultTransition("B", "C");
  *
  * Chaque état est un Behaviour dont onEnd() peut fixer exitValue().

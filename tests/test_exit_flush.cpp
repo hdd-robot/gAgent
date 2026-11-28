@@ -1,8 +1,8 @@
 /*
- * test_exit_flush.cpp — Les derniers messages d'un agent qui se termine
+ * test_exit_flush.cpp - Les derniers messages d'un agent qui se termine
  *                       doivent être livrés
  *
- * Cause de l'échec intermittent de test_contract_net (« 2 REFUSE reçus ») :
+ * Cause de l'échec intermittent de test_contract_net ('2 REFUSE reçus') :
  * un participant envoie son REFUSE puis appelle doDelete() dans onEnd(), qui
  * fait transport().flush() puis _exit(0). Si flush() se contente de
  * zmq_close(), le linger ZMQ n'est pas respecté (seul zmq_ctx_term l'attend)

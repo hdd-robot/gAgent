@@ -130,6 +130,6 @@ Visualisation web
    ./mon_application &
 
    # Démarrer le serveur de visualisation
-   ./view/agentview       # → http://localhost:8080
+   ./view/agentview       # -> http://localhost:8080
 
 Voir :doc:`visualization` pour la documentation complète.

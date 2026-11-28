@@ -1,5 +1,5 @@
 /*
- * ToolRegistry.cpp — voir include/gagent/tools/ToolRegistry.hpp.
+ * ToolRegistry.cpp - voir include/gagent/tools/ToolRegistry.hpp.
  */
 
 #include <gagent/tools/ToolRegistry.hpp>

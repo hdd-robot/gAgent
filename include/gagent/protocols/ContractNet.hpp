@@ -1,32 +1,32 @@
 /*
- * ContractNet.hpp — Protocole FIPA Contract Net (FIPA SC00029H)
+ * ContractNet.hpp - Protocole FIPA Contract Net (FIPA SC00029H)
  *
  * Deux classes Behaviour réutilisables :
  *
- *   ContractNetInitiator  — envoie un CFP, collecte les offres, sélectionne,
+ *   ContractNetInitiator  - envoie un CFP, collecte les offres, sélectionne,
  *                           envoie accept/reject, attend le résultat
  *
- *   ContractNetParticipant — reçoit les CFP, propose ou refuse,
+ *   ContractNetParticipant - reçoit les CFP, propose ou refuse,
  *                            exécute si accepté, rapporte le résultat
  *
- * ── Flux FIPA ──────────────────────────────────────────────────────────────
+ * -- Flux FIPA --------------------------------------------------------------
  *
  *  Initiateur          Participants
- *      │                    │
- *      │── CFP ────────────►│   "qui peut faire X ?"
- *      │                    │
- *      │◄── PROPOSE ────────│   offre avec contenu libre
- *      │◄── REFUSE ─────────│   (optionnel)
- *      │
- *      │  [selectProposals() choisit le(s) gagnant(s)]
- *      │
- *      │── ACCEPT_PROPOSAL ►│   au(x) gagnant(s)
- *      │── REJECT_PROPOSAL ►│   aux autres
- *      │
- *      │◄── INFORM ─────────│   résultat de l'exécution
- *      │◄── FAILURE ────────│   (si la tâche a échoué)
+ *      |                    |
+ *      |-- CFP ------------>|   "qui peut faire X ?"
+ *      |                    |
+ *      |<-- PROPOSE --------|   offre avec contenu libre
+ *      |<-- REFUSE ---------|   (optionnel)
+ *      |
+ *      |  [selectProposals() choisit le(s) gagnant(s)]
+ *      |
+ *      |-- ACCEPT_PROPOSAL >|   au(x) gagnant(s)
+ *      |-- REJECT_PROPOSAL >|   aux autres
+ *      |
+ *      |<-- INFORM ---------|   résultat de l'exécution
+ *      |<-- FAILURE --------|   (si la tâche a échoué)
  *
- * ── Usage ──────────────────────────────────────────────────────────────────
+ * -- Usage ------------------------------------------------------------------
  *
  *  // Initiateur
  *  class MyInitiator : public ContractNetInitiator {
@@ -64,7 +64,7 @@
  *      }
  *  };
  *
- * ── Exécution ──────────────────────────────────────────────────────────────
+ * -- Exécution --------------------------------------------------------------
  *
  *  Behaviours coopératifs : les délais (offres, résultats, CFP) sont des
  *  échéances en temps de l'exécuteur (réel ou virtuel), jamais une attente
@@ -90,7 +90,7 @@
 namespace gagent {
 namespace protocols {
 
-// ── ContractNetInitiator ─────────────────────────────────────────────────────
+// -- ContractNetInitiator -----------------------------------------------------
 
 class ContractNetInitiator : public Behaviour {
 public:
@@ -118,7 +118,7 @@ public:
         listen(my_name_);
     }
 
-    // ── À surcharger ─────────────────────────────────────────────────────────
+    // -- À surcharger ---------------------------------------------------------
 
     /**
      * Appelé quand toutes les offres sont reçues (ou timeout).
@@ -132,7 +132,7 @@ public:
     virtual void handleFailure(const ACLMessage& /*msg*/) {}
     virtual void handleRefuse (const ACLMessage& /*msg*/) {}
 
-    // ── Behaviour interface ───────────────────────────────────────────────────
+    // -- Behaviour interface ---------------------------------------------------
 
     void action() override
     {
@@ -147,7 +147,7 @@ public:
                 cfp_.setProtocol("fipa-contract-net");
 
                 // Réclamer la conversation avant d'envoyer le CFP : les
-                // réponses (PROPOSE, REFUSE, INFORM…) nous sont aiguillées.
+                // réponses (PROPOSE, REFUSE, INFORM...) nous sont aiguillées.
                 claim(messaging::MessageTemplate::conversation(conv_id_));
 
                 for (auto& p : participants_)
@@ -233,7 +233,7 @@ public:
 
             case State::DONE:
                 done_ = true;
-                releaseInbox();   // réponses tardives → file par défaut (tracées)
+                releaseInbox();   // réponses tardives -> file par défaut (tracées)
                 return;
             }
         }
@@ -264,7 +264,7 @@ private:
 };
 
 
-// ── ContractNetParticipant ───────────────────────────────────────────────────
+// -- ContractNetParticipant ---------------------------------------------------
 
 class ContractNetParticipant : public Behaviour {
 public:
@@ -283,7 +283,7 @@ public:
         listen(my_name_);
     }
 
-    // ── À surcharger ─────────────────────────────────────────────────────────
+    // -- À surcharger ---------------------------------------------------------
 
     /**
      * Évaluer le CFP et retourner une réponse.
@@ -301,7 +301,7 @@ public:
      */
     virtual ACLMessage executeTask(const ACLMessage& accept) = 0;
 
-    // ── Behaviour interface ───────────────────────────────────────────────────
+    // -- Behaviour interface ---------------------------------------------------
 
     void onStart() override { ensureClaimed(); }
 
@@ -324,7 +324,7 @@ public:
 
                 if (resp.getPerformative() == ACLMessage::Performative::REFUSE) {
                     this_agent->transport().send(msg.getSender().name, resp);
-                    finish();   // refus → protocole terminé pour ce participant
+                    finish();   // refus -> protocole terminé pour ce participant
                     return;
                 }
 

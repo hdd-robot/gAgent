@@ -1,5 +1,5 @@
 /*
- * Executor.cpp — RealExecutor (un agent par processus) et SimExecutor (E1)
+ * Executor.cpp - RealExecutor (un agent par processus) et SimExecutor (E1)
  */
 
 #include "Executor.hpp"
@@ -21,7 +21,7 @@ std::string agent_name(const Agent& a)
 
 } // namespace
 
-// ── RealExecutor ─────────────────────────────────────────────────────────────
+// -- RealExecutor -------------------------------------------------------------
 
 RealExecutor::RealExecutor() : RealExecutor(Options{}) {}
 
@@ -93,7 +93,7 @@ void RealExecutor::idleWait(std::optional<time::TimePoint> deadline)
                 deadline->time_since_epoch()));
         detail::cvWaitUntil(cv_, lk, until, woken);
     } else {
-        // Horloge externe (simulateur physique…) : son temps n'avance pas au
+        // Horloge externe (simulateur physique...) : son temps n'avance pas au
         // rythme du temps réel ; on la relit par tranches courtes.
         while (!woken() && clock_->now() < *deadline) {
             auto left = *deadline - clock_->now();
@@ -145,7 +145,7 @@ void RealExecutor::worker()
     }
 }
 
-// ── SimExecutor ──────────────────────────────────────────────────────────────
+// -- SimExecutor --------------------------------------------------------------
 
 SimExecutor::SimExecutor(Options opt)
     : opt_(opt)

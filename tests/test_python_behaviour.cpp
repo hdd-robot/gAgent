@@ -1,11 +1,11 @@
 /*
- * test_python_behaviour.cpp — PythonBehaviour v2 (étape E7a)
+ * test_python_behaviour.cpp - PythonBehaviour v2 (étape E7a)
  *
- * Scripts factices dans tests/python/ (pas de vrai LLM). L'agent « llm »
+ * Scripts factices dans tests/python/ (pas de vrai LLM). L'agent 'llm'
  * tourne dans ce processus (RealExecutor, MockTransport) ; ses messages
- * sortants vers « probe » sont relevés sur le bus.
+ * sortants vers 'probe' sont relevés sur le bus.
  *
- *   1. décalage (v2) : réponse en 6 s, délai 4 s → réponse tardive ignorée
+ *   1. décalage (v2) : réponse en 6 s, délai 4 s -> réponse tardive ignorée
  *      et tracée, la question suivante reçoit SA réponse
  *   2. plusieurs actions par réponse, et action spontanée (emit)
  *   3. réactivité : une REQUEST est servie pendant un appel de 5 s
@@ -72,7 +72,7 @@ public:
     void setup() override {}
 };
 
-/** Un agent « llm » qui tourne dans un thread, avec son PythonBehaviour. */
+/** Un agent 'llm' qui tourne dans un thread, avec son PythonBehaviour. */
 struct Harness {
     std::shared_ptr<MockBus> bus = std::make_shared<MockBus>();
     LlmAgent         agent{std::make_shared<MockTransport>(bus)};
@@ -97,7 +97,7 @@ struct Harness {
         MockTransport(bus).send("llm", m);
     }
 
-    /** Messages reçus par « probe » jusqu'à <n> ou <limit>. */
+    /** Messages reçus par 'probe' jusqu'à <n> ou <limit>. */
     std::vector<ACLMessage> collect(std::size_t n, std::chrono::milliseconds limit) {
         std::vector<ACLMessage> out;
         auto end = std::chrono::steady_clock::now() + limit;
@@ -124,7 +124,7 @@ static PythonConfig cfg_for(const std::string& name, int timeout_ms = 30000)
     return c;
 }
 
-// ── 1. Décalage ─────────────────────────────────────────────────────────────
+// -- 1. Décalage -------------------------------------------------------------
 
 static void test_desync_v2()
 {
@@ -142,11 +142,11 @@ static void test_desync_v2()
               "seule la réponse à m2 est exécutée, attribuée à m2");
     }
     std::string t = g_trace.str().substr(before);
-    check(count(t, "\"llm_timeout\"") == 1, "l'attente de « lent » a expiré (llm_timeout)");
+    check(count(t, "\"llm_timeout\"") == 1, "l'attente de 'lent' a expiré (llm_timeout)");
     check(count(t, "\"llm_late_response\"") == 1, "sa réponse tardive est ignorée et tracée (llm_late_response)");
 }
 
-// ── 2. Plusieurs actions, actions spontanées ────────────────────────────────
+// -- 2. Plusieurs actions, actions spontanées --------------------------------
 
 static void test_multi()
 {
@@ -161,7 +161,7 @@ static void test_multi()
           "une réponse portant deux actions : les deux sont exécutées, dans l'ordre");
 }
 
-// ── 3. Réactivité ───────────────────────────────────────────────────────────
+// -- 3. Réactivité -----------------------------------------------------------
 
 static void test_reactivity()
 {
@@ -189,7 +189,7 @@ static void test_reactivity()
           "la réponse du script arrive ensuite");
 }
 
-// ── 4. venv ─────────────────────────────────────────────────────────────────
+// -- 4. venv -----------------------------------------------------------------
 
 static void test_venv()
 {
@@ -214,13 +214,13 @@ static void test_venv()
     fs::remove_all(dir);
 }
 
-// ── 5. JSON piégé ───────────────────────────────────────────────────────────
+// -- 5. JSON piégé -----------------------------------------------------------
 
 static void test_json()
 {
     std::cout << "\n--- 5. JSON piégé ---\n";
     const std::string tricky =
-        "il a dit \"non\" \\ puis\nretour à la ligne\t— été, 漢字, 🤖, {\"faux\":\"objet\"}";
+        "il a dit \"non\" \\ puis\nretour à la ligne\t\u2014 été, \u6F22\u5B57, \U0001F916, {\"faux\":\"objet\"}";
     Harness h(cfg_for("echo_json.py"));
     h.sendInform(tricky);
     auto got = h.collect(2, 5s);
@@ -237,7 +237,7 @@ static void test_json()
     check(nested_ok, "contenu objet imbriqué transmis comme JSON valide");
 }
 
-// ── 6. Plantage ─────────────────────────────────────────────────────────────
+// -- 6. Plantage -------------------------------------------------------------
 
 static void test_crash()
 {
@@ -258,7 +258,7 @@ static void test_crash()
           "tracé (python_exit, inattendu)");
 }
 
-// ── 7. Script v1 ────────────────────────────────────────────────────────────
+// -- 7. Script v1 ------------------------------------------------------------
 
 static void test_v1()
 {
@@ -272,7 +272,7 @@ static void test_v1()
         auto got = h.collect(2, 5s);
         check(h.py->protocolVersion() == 1, "protocole v1 reconnu");
         check(got.size() == 1 && got[0].getContent() == "v1 : rapide",
-              "la réponse tardive est écartée ; « rapide » reçoit sa réponse");
+              "la réponse tardive est écartée ; 'rapide' reçoit sa réponse");
     }
     std::string t = g_trace.str().substr(before);
     check(count(t, "\"python_protocol_v1\"") == 1, "avertissement python_protocol_v1 tracé");

@@ -1,4 +1,4 @@
-II — La communication
+II - La communication
 ======================
 
 .. toctree::

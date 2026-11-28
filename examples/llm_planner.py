@@ -1,5 +1,5 @@
 """
-llm_planner.py — Script de l'agent « constructeur » (examples/llm_planner.cpp)
+llm_planner.py - Script de l'agent 'constructeur' (examples/llm_planner.cpp)
 
 Le LLM reçoit la demande et les outils de l'agent C++ (execute_plan,
 pddl_plan) ; gagent_py.llm fait la traduction avec le service choisi :
@@ -8,7 +8,7 @@ pddl_plan) ; gagent_py.llm fait la traduction avec le service choisi :
     GAGENT_LLM=anthropic  Claude          (pip install anthropic ; ANTHROPIC_API_KEY)
     GAGENT_LLM=openai     OpenAI          (pip install openai ; OPENAI_API_KEY)
     GAGENT_LLM=ollama     LLM local       (pip install openai ; serveur Ollama)
-    GAGENT_LLM_MODEL=…    modèle (obligatoire pour openai et ollama)
+    GAGENT_LLM_MODEL=...    modèle (obligatoire pour openai et ollama)
 
 Le LLM de démonstration se trompe exprès : il propose d'abord un plan faux,
 lit le refus du garde-fou, demande un plan à S-Planner, puis l'exécute.

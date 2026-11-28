@@ -3,7 +3,7 @@ find_package(Threads REQUIRED)
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(ZMQ REQUIRED libzmq)
 
-# ── Helpers communs ───────────────────────────────────────────────────────────
+# -- Helpers communs -----------------------------------------------------------
 
 function(add_gagent_test target source)
     add_executable(${target} ${source})
@@ -22,7 +22,7 @@ function(add_gagent_test target source)
     endif()
 endfunction()
 
-# ── Tests ─────────────────────────────────────────────────────────────────────
+# -- Tests ---------------------------------------------------------------------
 
 # test_gagent : démo legacy sans assertions, exclu de CTest
 add_executable(test_gagent main.cpp)
@@ -51,8 +51,8 @@ add_gagent_test(test_executor          test_executor.cpp)
 
 if(GAGENT_SANITIZE MATCHES "thread")
     # ThreadSanitizer ne prend pas en charge fork() depuis un processus déjà
-    # multi-thread (« dup thread with used id ») : test_exit_flush lie son
-    # socket — donc démarre les threads ZeroMQ — avant de forker ses agents.
+    # multi-thread ('dup thread with used id') : test_exit_flush lie son
+    # socket - donc démarre les threads ZeroMQ - avant de forker ses agents.
     set_tests_properties(test_exit_flush PROPERTIES DISABLED TRUE)
 endif()
 add_gagent_test(test_sim_transport     test_sim_transport.cpp)

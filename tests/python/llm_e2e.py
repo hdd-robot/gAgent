@@ -1,7 +1,7 @@
 """Script de bout en bout : gagent_py.llm avec un faux client OpenAI (sans réseau).
 
-Le faux LLM demande l'outil « assign » pour la tâche reçue, puis répond
-« résultat : <résultat de l'outil> ». S'il ne voit pas l'outil, il le dit.
+Le faux LLM demande l'outil 'assign' pour la tâche reçue, puis répond
+'résultat : <résultat de l'outil>'. S'il ne voit pas l'outil, il le dit.
 """
 import os, sys
 from types import SimpleNamespace as NS

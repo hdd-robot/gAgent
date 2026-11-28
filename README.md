@@ -1,29 +1,33 @@
-# gAgent — Plateforme Multi-Agent FIPA C++17
+# gAgent - C++17 FIPA Multi-Agent Platform
+
+**English** - [Français](README_fr.md)
 
 [![C++17](https://img.shields.io/badge/C++-17-blue.svg)](https://en.cppreference.com/w/cpp/17)
 [![FIPA](https://img.shields.io/badge/FIPA-ACL-orange.svg)](http://www.fipa.org)
-[![License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![License: GPL v3](https://img.shields.io/badge/license-GPLv3-blue.svg)](LICENSE)
 
-**gAgent** est une plateforme multi-agent C++17 conforme au standard **FIPA ACL**,
-conçue pour la **planification neuro-symbolique** : combiner des agents symboliques
-(PDDL, HTN) avec des agents génératifs (LLM via `PythonBehaviour`).
+**gAgent** is a C++17 multi-agent platform compliant with the **FIPA ACL** standard,
+designed for **neuro-symbolic planning**: combining symbolic agents
+(PDDL, HTN) with generative agents (LLMs through `PythonBehaviour`).
+
+The detailed documentation and tutorials (`doc/`) are written in French.
 
 ---
 
-## Fonctionnalités
+## Features
 
-- **Agents FIPA** — cycle de vie complet (init, active, suspend, wait, transit, delete)
-- **Behaviours coopératifs** — un thread par agent, `block()` / `receive()`, aucun message perdu entre behaviours, `runAsync` pour les calculs longs
-- **Messagerie ACL** — parser Flex/Bison, transport ZeroMQ PUSH/PULL, performatives FIPA
-- **Transport abstrait** — interface `ITransport` pluggable (ZMQ par défaut, Email, Mock…)
-- **AMS** — registre central d'agents (Unix socket)
-- **DF** — annuaire de services avec recherche par type/ontologie
-- **Protocoles FIPA** — Contract Net (SC00029H), Subscribe-Notify (SC00035H), Request (SC00026H)
-- **PythonBehaviour** — bridge C++ ↔ Python pour agents LLM (OpenAI, Ollama…)
-- **Logging structuré** — JSON Lines via `GAGENT_LOG`
-- **Visualisation web** — `agentview` HTTP+SVG, zéro dépendance externe
-- **CLI** — `agentmanager` pour lister, suspendre, tuer, chercher des services
-- **Tests unitaires** — `MockTransport` pour tester les protocoles sans fork ni ZMQ
+- **FIPA agents** - full life cycle (init, active, suspend, wait, transit, delete)
+- **Cooperative behaviours** - one thread per agent, `block()` / `receive()`, no message lost between behaviours, `runAsync` for long computations
+- **ACL messaging** - Flex/Bison parser, ZeroMQ PUSH/PULL transport, FIPA performatives
+- **Abstract transport** - pluggable `ITransport` interface (ZMQ by default, Email, Mock...)
+- **AMS** - central agent registry (Unix socket)
+- **DF** - service directory with search by type/ontology
+- **FIPA protocols** - Contract Net (SC00029H), Subscribe-Notify (SC00035H), Request (SC00026H)
+- **PythonBehaviour** - C++ <-> Python bridge for LLM agents (OpenAI, Ollama...)
+- **Structured logging** - JSON Lines through `GAGENT_LOG`
+- **Web visualization** - `agentview` HTTP+SVG, no external dependency
+- **CLI** - `agentmanager` to list, suspend, kill agents and search services
+- **Unit tests** - `MockTransport` to test protocols without fork or ZMQ
 
 ---
 
@@ -31,36 +35,35 @@ conçue pour la **planification neuro-symbolique** : combiner des agents symboli
 
 ```
 gAgent/
-├── include/gagent/
-│   ├── core/              # Agent, Behaviour (Simple/Cyclic/FSM/Composite), AgentCore
-│   ├── messaging/
-│   │   ├── ACLMessage.hpp        # Messages FIPA ACL
-│   │   ├── ITransport.hpp        # Interface abstraite de transport
-│   │   ├── ZmqTransport.hpp      # Implémentation ZeroMQ (défaut)
-│   │   ├── MockTransport.hpp     # Transport en mémoire (tests unitaires)
-│   │   └── AclMQ.hpp             # Fonctions acl_bind/send/receive/unlink
-│   ├── protocols/
-│   │   ├── ContractNet.hpp       # FIPA SC00029H
-│   │   ├── Request.hpp           # FIPA SC00026H (avec AGREE+INFORM différé)
-│   │   └── SubscribeNotify.hpp   # FIPA SC00035H
-│   ├── platform/          # AMSClient, DFClient, PlatformConfig
-│   ├── python/            # PythonBehaviour (bridge LLM)
-│   └── utils/             # Logger (texte + JSON Lines), ErrorHandler
-├── src/                   # Implémentations
-├── platform/              # Démons AMS, DF, agentmanager, agentview
-├── python/gagent_py/      # Bibliothèque Python pour agents LLM
-├── examples/              # Exemples complets
-└── tests/                 # Tests CTest (intégration + unitaires MockTransport)
++-- include/gagent/
+|   +-- core/              # Agent, Behaviour (Simple/Cyclic/FSM/Composite), AgentCore
+|   +-- messaging/
+|   |   +-- ACLMessage.hpp        # FIPA ACL messages
+|   |   +-- ITransport.hpp        # Abstract transport interface
+|   |   +-- ZmqTransport.hpp      # ZeroMQ implementation (default)
+|   |   +-- MockTransport.hpp     # In-memory transport (unit tests)
+|   |   +-- AclMQ.hpp             # acl_bind/send/receive/unlink functions
+|   +-- protocols/
+|   |   +-- ContractNet.hpp       # FIPA SC00029H
+|   |   +-- Request.hpp           # FIPA SC00026H (with deferred AGREE+INFORM)
+|   |   +-- SubscribeNotify.hpp   # FIPA SC00035H
+|   +-- platform/          # AMSClient, DFClient, PlatformConfig
+|   +-- python/            # PythonBehaviour (LLM bridge)
+|   +-- utils/             # Logger (text + JSON Lines), ErrorHandler
++-- src/                   # Implementations
++-- platform/              # AMS and DF daemons, agentmanager, agentview
++-- python/gagent_py/      # Python library for LLM agents
++-- examples/              # Complete examples
++-- tests/                 # CTest tests (integration + MockTransport unit tests)
 ```
 
-Chaque agent tourne dans son **propre processus** (`fork`), où un thread
-d'agent exécute ses behaviours coopératifs (voir « Modèle d'exécution »). La
-communication inter-agent utilise **ZeroMQ PUSH/PULL** (IPC local ou TCP
-cluster).
+Each agent runs in its **own process** (`fork`), where an agent thread
+runs its cooperative behaviours (see "Execution model"). Inter-agent
+communication uses **ZeroMQ PUSH/PULL** (local IPC or TCP across a cluster).
 
 ---
 
-## Dépendances
+## Dependencies
 
 ```bash
 sudo apt install build-essential cmake libboost-all-dev libconfig++-dev libzmq3-dev nlohmann-json3-dev
@@ -75,14 +78,13 @@ make -j$(nproc)
 ctest --output-on-failure
 ```
 
-Option `-DGAGENT_WITH_SPLANNER=ON` : construit aussi `gagent_splanner`, le
-validateur de plans PDDL des agents LLM, avec le planificateur
-S-Planner installé au préalable
-(`cmake --install` dans S-Planner, puis `find_package(S-Planner)`).
-Installation pas à pas et exemples : `doc/pages/planning.rst` ; tutoriel :
-`doc/tutorials/llm_planification.rst`.
+Option `-DGAGENT_WITH_SPLANNER=ON` also builds `gagent_splanner`, the PDDL
+plan validator for LLM agents, using the S-Planner planner, which must be
+installed first (`cmake --install` in S-Planner, then
+`find_package(S-Planner)`). Step-by-step installation and examples:
+`doc/pages/planning.rst`; tutorial: `doc/tutorials/llm_planification.rst`.
 
-Lancer la plateforme (AMS + DF, optionnels en mode local) :
+Start the platform (AMS + DF, optional in local mode):
 
 ```bash
 ./build/platform/agentplatform &
@@ -90,7 +92,7 @@ Lancer la plateforme (AMS + DF, optionnels en mode local) :
 
 ---
 
-## Démarrage rapide
+## Quick start
 
 ```cpp
 #include <gagent/core/Agent.hpp>
@@ -113,7 +115,7 @@ private:
 class MyAgent : public Agent {
 public:
     void setup()    override { addBehaviour(new Hello(this)); }
-    void takeDown() override { /* acl_unlink si messagerie utilisée */ }
+    void takeDown() override { /* acl_unlink if messaging is used */ }
 };
 
 int main() {
@@ -126,33 +128,33 @@ int main() {
 
 ---
 
-## Protocoles FIPA disponibles
+## Available FIPA protocols
 
-| Protocole | Classes | Flux |
+| Protocol | Classes | Flow |
 |-----------|---------|------|
-| Contract Net (SC00029H) | `ContractNetInitiator` / `ContractNetParticipant` | CFP → PROPOSE → ACCEPT/REJECT → INFORM |
-| Propose (SC00036H) + Cancel | `ProposeInitiator` / `ProposeResponder` | PROPOSE → ACCEPT/REJECT ; CANCEL → INFORM/FAILURE |
-| Subscribe-Notify (SC00035H) | `SubscribeInitiator` / `SubscribeParticipant` | SUBSCRIBE → AGREE → INFORM* |
-| Request (SC00026H) | `RequestInitiator` / `RequestParticipant` | REQUEST → [AGREE →] INFORM/REFUSE/FAILURE |
+| Contract Net (SC00029H) | `ContractNetInitiator` / `ContractNetParticipant` | CFP -> PROPOSE -> ACCEPT/REJECT -> INFORM |
+| Propose (SC00036H) + Cancel | `ProposeInitiator` / `ProposeResponder` | PROPOSE -> ACCEPT/REJECT ; CANCEL -> INFORM/FAILURE |
+| Subscribe-Notify (SC00035H) | `SubscribeInitiator` / `SubscribeParticipant` | SUBSCRIBE -> AGREE -> INFORM* |
+| Request (SC00026H) | `RequestInitiator` / `RequestParticipant` | REQUEST -> [AGREE ->] INFORM/REFUSE/FAILURE |
 
-### Exemple — Protocole Request
+### Example - Request protocol
 
 ```cpp
 #include <gagent/protocols/Request.hpp>
 using namespace gagent::protocols;
 
-// Côté client
+// Client side
 class MyRequester : public RequestInitiator {
 public:
     MyRequester(Agent* ag)
         : RequestInitiator(ag, "alice", "bob", "add(3,4)", "math") {}
 
     void handleInform(const ACLMessage& msg) override {
-        std::cout << "Résultat : " << msg.getContent() << "\n";
+        std::cout << "Result: " << msg.getContent() << "\n";
     }
 };
 
-// Côté serveur — réponse directe
+// Server side - direct answer
 class MyServer : public RequestParticipant {
 public:
     MyServer(Agent* ag) : RequestParticipant(ag, "bob") {}
@@ -164,16 +166,16 @@ public:
     }
 };
 
-// Côté serveur — traitement long (FIPA SC00026H §3.4)
+// Server side - long processing (FIPA SC00026H §3.4)
 class SlowServer : public RequestParticipant {
 public:
     SlowServer(Agent* ag) : RequestParticipant(ag, "bob") {}
 
-    // Retourner true → AGREE envoyé immédiatement, INFORM après traitement
+    // Return true -> AGREE sent at once, INFORM after processing
     bool prepareAgree(const ACLMessage&) override { return true; }
 
     ACLMessage handleRequest(const ACLMessage& req) override {
-        std::this_thread::sleep_for(std::chrono::seconds(5)); // traitement long
+        std::this_thread::sleep_for(std::chrono::seconds(5)); // long processing
         auto reply = req.createReply(ACLMessage::Performative::INFORM);
         reply.setContent("done");
         return reply;
@@ -181,7 +183,7 @@ public:
 };
 ```
 
-### Exemple — Contract Net
+### Example - Contract Net
 
 ```cpp
 #include <gagent/protocols/ContractNet.hpp>
@@ -194,11 +196,11 @@ public:
 
     std::vector<std::string> selectProposals(
             const std::vector<ACLMessage>& proposals) override {
-        // Accepter la meilleure offre
+        // Accept the best offer
         return { proposals[0].getSender().name };
     }
     void handleInform(const ACLMessage& msg) override {
-        std::cout << "Tâche accomplie : " << msg.getContent() << "\n";
+        std::cout << "Task done: " << msg.getContent() << "\n";
     }
 };
 
@@ -209,12 +211,12 @@ public:
 
     ACLMessage prepareProposal(const ACLMessage&) override {
         ACLMessage p(ACLMessage::Performative::PROPOSE);
-        p.setContent("coût:42");
+        p.setContent("cost:42");
         return p;
     }
     ACLMessage executeTask(const ACLMessage&) override {
         ACLMessage r(ACLMessage::Performative::INFORM);
-        r.setContent("tâche exécutée");
+        r.setContent("task executed");
         return r;
     }
 };
@@ -222,20 +224,20 @@ public:
 
 ---
 
-## Transport de messagerie
+## Messaging transport
 
-Les protocoles FIPA n'ont aucune dépendance directe sur ZeroMQ. Ils passent
-par l'interface `ITransport` injectée dans l'agent.
+FIPA protocols have no direct dependency on ZeroMQ. They go through the
+`ITransport` interface injected into the agent.
 
-### Transport par défaut (ZeroMQ)
+### Default transport (ZeroMQ)
 
 ```
-Agent::transport() → ZmqTransport → AclMQ (ZMQ PUSH/PULL IPC/TCP)
+Agent::transport() -> ZmqTransport -> AclMQ (ZMQ PUSH/PULL IPC/TCP)
 ```
 
-Aucune configuration nécessaire — `ZmqTransport` est instancié automatiquement.
+No configuration needed - `ZmqTransport` is created automatically.
 
-### Injecter un transport custom
+### Injecting a custom transport
 
 ```cpp
 class EmailTransport : public gagent::messaging::ITransport {
@@ -261,25 +263,24 @@ private:
     ImapClient imap_;
 };
 
-// Dans main(), avant agent.init() :
+// In main(), before agent.init():
 MyAgent agent;
 agent.setTransport(std::make_shared<EmailTransport>(smtpConfig));
 agent.init();
 ```
 
-Les protocoles ContractNet, Request et SubscribeNotify fonctionnent sans aucune
-modification quel que soit le transport injecté. La boîte aux lettres de l'agent
-est alors le seul appelant de `receive()`, depuis un thread qui lui est propre ;
-un transport peut aussi pousser lui-même les messages entrants en
-implémentant `bindPush(name, deliver)` (c'est ce que font `ZmqTransport` et
-`MockTransport`).
+The ContractNet, Request and SubscribeNotify protocols work unchanged
+whatever transport is injected. The agent's mailbox is then the only caller
+of `receive()`, from a thread of its own; a transport can also push incoming
+messages itself by implementing `bindPush(name, deliver)` (as `ZmqTransport`
+and `MockTransport` do).
 
 ---
 
-## Tests unitaires avec MockTransport
+## Unit tests with MockTransport
 
-`MockTransport` permet de tester les protocoles FIPA sans fork, sans ZeroMQ
-et sans délais réseau. Les state machines sont pilotées manuellement.
+`MockTransport` lets you test FIPA protocols without fork, without ZeroMQ
+and without network delays. The state machines are driven by hand.
 
 ```cpp
 #include <gagent/messaging/MockTransport.hpp>
@@ -287,7 +288,7 @@ et sans délais réseau. Les state machines sont pilotées manuellement.
 
 auto bus = std::make_shared<MockBus>();
 
-// Agents de test (pas de fork, pas d'init())
+// Test agents (no fork, no init())
 class StubAgent : public Agent {
 public:
     explicit StubAgent(std::shared_ptr<ITransport> t) { setTransport(std::move(t)); }
@@ -297,82 +298,82 @@ public:
 StubAgent alice(std::make_shared<MockTransport>(bus));
 StubAgent bob  (std::make_shared<MockTransport>(bus));
 
-// Behaviours instanciés directement
+// Behaviours created directly
 MyRequester req(&alice, ...);
 MyServer    srv(&bob,   ...);
 
 req.onStart();  srv.onStart();
-req.action();   // envoie REQUEST dans le bus mémoire
-srv.action();   // reçoit REQUEST → envoie INFORM
-req.action();   // reçoit INFORM → handleInform()
+req.action();   // sends REQUEST on the in-memory bus
+srv.action();   // receives REQUEST -> sends INFORM
+req.action();   // receives INFORM -> handleInform()
 
 assert(req.done());
 ```
 
 ---
 
-## Agent LLM (LlmAgent)
+## LLM agent (LlmAgent)
 
-Un agent LLM est un agent gAgent : on hérite de `LlmAgent` et on décrit le
-script, les outils proposés au LLM et le garde-fou.
+An LLM agent is a gAgent agent: inherit from `LlmAgent` and describe the
+script, the tools offered to the LLM and the guard.
 
 ```cpp
 #include <gagent/python/LlmAgent.hpp>
 
-class Coordinateur : public python::LlmAgent {
+class Coordinator : public python::LlmAgent {
 protected:
-    void configure(python::PythonConfig& cfg) override {     // obligatoire
-        cfg.script        = "coordinateur.py";
-        cfg.system_prompt = "Tu répartis des tâches entre des exécutants.";
+    void configure(python::PythonConfig& cfg) override {          // required
+        cfg.script        = "coordinator.py";
+        cfg.system_prompt = "You assign tasks to workers.";
     }
-    void declareTools(tools::ToolRegistry& outils) override {      // facultatif
-        outils.add(specAssign(), [this](const std::string& args) { return confier(args); });
+    void declareTools(tools::ToolRegistry& tools) override {       // optional
+        tools.add(assignSpec(), [this](const std::string& args) { return assign(args); });
     }
-    void declareValidators(tools::ToolRegistry& outils) override { // facultatif
-        outils.addValidator(std::make_shared<tools::FunctionValidator>("capacite", regle));
+    void declareValidators(tools::ToolRegistry& tools) override {  // optional
+        tools.addValidator(std::make_shared<tools::FunctionValidator>("capacity", rule));
     }
 };
 ```
 
-**Le LLM propose, les validateurs vérifient, l'agent exécute** : un outil
-marqué `world_effect` n'est exécuté que si tous les validateurs l'acceptent ;
-sinon le LLM reçoit la raison du refus et peut proposer autre chose. Les
-outils sont décrits au format MCP (`name`, `description`, `inputSchema`).
-`PythonBehaviour` reste utilisable directement, pour ajouter un LLM à un
-agent quelconque.
+**The LLM proposes, the validators check, the agent executes**: a tool
+marked `world_effect` runs only if every validator accepts it; otherwise the
+LLM receives the reason for the refusal and can propose something else.
+Tools are described in the MCP format (`name`, `description`, `inputSchema`).
+`PythonBehaviour` can still be used directly, to add an LLM to any agent.
 
-Côté script, `gagent_py.llm` branche le LLM de son choix, outils compris :
+On the script side, `gagent_py.llm` connects the LLM of your choice, tools
+included:
 
 ```python
 from gagent_py.llm import connect, Assistant
-Assistant(connect("anthropic")).run()     # ou "openai", "ollama", "echo"
+Assistant(connect("anthropic")).run()     # or "openai", "ollama", "echo"
 ```
 
 ```bash
-OPENAI_API_KEY=sk-... ./build/examples/llm_agent      # sans clé : mode écho
+OPENAI_API_KEY=sk-... ./build/examples/llm_agent      # without a key: echo mode
 ```
 
-L'agent n'attend jamais le script : chaque événement porte un identifiant,
-une réponse trop lente (délai par requête, 30 s par défaut) est ignorée au
-lieu d'être attribuée à l'événement suivant, et une réponse peut contenir
-plusieurs actions. `PythonConfig` choisit l'interpréteur (venv, conda), ses
-arguments, son environnement et son répertoire. L'exemple fourni appelle
-OpenAI ; le tutoriel montre aussi Ollama (le script peut appeler n'importe
-quel LLM). Pour une expérience reproductible, les échanges enregistrés en
-mode réel (`record_path`) se rejouent en simulation (`replay_path`), sans
-Python ni LLM.
+The agent never waits for the script: every event carries an identifier,
+a reply that comes too late (per-request timeout, 30 s by default) is
+ignored instead of being attributed to the next event, and a reply may hold
+several actions. `PythonConfig` chooses the interpreter (venv, conda), its
+arguments, its environment and its working directory. The provided example
+calls OpenAI; the tutorial also shows Ollama (the script can call any LLM).
+For a reproducible experiment, the exchanges recorded in real mode
+(`record_path`) are replayed in simulation (`replay_path`), without Python or
+an LLM.
 
 ```cpp
 void configure(PythonConfig& cfg) override {
     cfg.script = "agent.py";
-    cfg.python = "/home/moi/venvs/llm/bin/python";
-    cfg.env["OPENAI_API_KEY"] = cle;
+    cfg.python = "/home/me/venvs/llm/bin/python";
+    cfg.env["OPENAI_API_KEY"] = key;
 }
 ```
 
 ---
 
-## Logging structuré
+## Structured logging
 
 ```bash
 GAGENT_LOG=gagent.jsonl ./build/examples/demo_visualization
@@ -385,111 +386,112 @@ tail -f gagent.jsonl | jq .
 {"ts":"2026-04-01T10:00:00.150Z","event":"agent_start","agent":"bob","pid":"12345","status":"active"}
 ```
 
-Événements disponibles : `acl_send`, `acl_recv`, `acl_error`, `agent_start`, `agent_migrate`.
+Available events: `acl_send`, `acl_recv`, `acl_error`, `agent_start`, `agent_migrate`.
 
 ---
 
-## Modèle d'exécution
+## Execution model
 
-Un **processus par agent** (`init()` fait un `fork()`) : isolation des pannes,
-limites de ressources par agent, contrôle par signaux via `agentmanager`.
-Dans ce processus, **un thread d'agent** exécute les behaviours à tour de rôle :
-ils sont **coopératifs**, `action()` ne bloque jamais.
+**One process per agent** (`init()` does a `fork()`): fault isolation,
+per-agent resource limits, control by signals through `agentmanager`.
+Inside that process, **one agent thread** runs the behaviours in turn:
+they are **cooperative**, `action()` never blocks.
 
 ```cpp
-class Serveur : public Behaviour {
+class Server : public Behaviour {
 public:
-    explicit Serveur(Agent* ag) : Behaviour(ag) { listen("bob"); }
+    explicit Server(Agent* ag) : Behaviour(ag) { listen("bob"); }
     void onStart() override { claim(MessageTemplate::forPerformatives({ACLMessage::Performative::REQUEST})); }
     void action() override {
-        if (auto m = receive()) { repondre(*m); return; }   // sans attendre
-        block();                                            // rien : attendre un message
+        if (auto m = receive()) { answer(*m); return; }   // without waiting
+        block();                                          // nothing to do: wait for a message
     }
     bool done() override { return false; }
 };
 ```
 
-- **Attente** : `block()`, `block(d)`, `blockUntil(t)` ; réveil par un message
-  aiguillé vers le behaviour, par l'échéance, ou par `restart()`.
-- **Réception** : une boîte aux lettres par file, lue par **un seul** thread
-  (lecteur ZeroMQ du processus). Chaque message va au behaviour qui le
-  réclame : par conversation-id, puis par protocole, puis par performative ;
-  sinon il attend en file par défaut. **Aucun message n'est jeté** : un agent
-  peut héberger Request, Contract Net et Subscribe-Notify sous le même nom.
-- **Calcul long** (planificateur, LLM) : `runAsync(f)` l'exécute sur un pool de
-  workers ; le behaviour est réveillé quand le résultat est prêt.
-- **Code bloquant existant** : l'envelopper dans un `ThreadedBehaviour` (ou
-  `addThreadedBehaviour(b)`) — il retrouve son thread dédié. `acl_receive()` et
-  `transport().receive()` restent utilisables : ils lisent la file par défaut
-  de la boîte de l'agent, sans toucher au socket. `PythonBehaviour` tourne
-  dans son propre thread.
-- **Temps** : `now()` et les échéances passent par l'horloge de l'exécuteur
-  (réelle, ou virtuelle avec `SimExecutor` pour les tests et la simulation).
+- **Waiting**: `block()`, `block(d)`, `blockUntil(t)`; woken up by a message
+  routed to the behaviour, by the deadline, or by `restart()`.
+- **Receiving**: one mailbox per queue, read by **a single** thread (the
+  process's ZeroMQ reader). Each message goes to the behaviour that claims
+  it: by conversation-id, then by protocol, then by performative; otherwise
+  it waits in the default queue. **No message is dropped**: an agent can host
+  Request, Contract Net and Subscribe-Notify under the same name.
+- **Long computation** (planner, LLM): `runAsync(f)` runs it on a pool of
+  workers; the behaviour is woken up when the result is ready.
+- **Existing blocking code**: wrap it in a `ThreadedBehaviour` (or
+  `addThreadedBehaviour(b)`) - it gets its dedicated thread back.
+  `acl_receive()` and `transport().receive()` remain usable: they read the
+  default queue of the agent's mailbox, without touching the socket.
+  `PythonBehaviour` is cooperative: a thread reads the script's output and
+  hands each reply to the agent thread.
+- **Time**: `now()` and deadlines go through the executor's clock (real, or
+  virtual with `SimExecutor` for tests and simulation).
 
-### Simulation reproductible
+### Reproducible simulation
 
-`SimExecutor` exécute tous les agents dans un processus, sur un thread, en
-**temps virtuel** ; `SimTransport` y simule délais, pertes et ordre des
-messages. Même graine et mêmes paramètres donnent une trace JSON Lines
-identique octet pour octet.
+`SimExecutor` runs all agents in one process, on one thread, in **virtual
+time**; `SimTransport` simulates message delays, losses and ordering. The
+same seed and parameters give a byte-for-byte identical JSON Lines trace.
 
 ```cpp
 SimExecutor::Options o;
 o.seed = 42;
 o.default_link.delay = laws::uniform(1ms, 20ms);
-o.default_link.loss  = 0.1;                       // 10 % de messages perdus
+o.default_link.loss  = 0.1;                       // 10 % of messages lost
 SimExecutor sim(o);
 sim.add(alice);
 sim.add(bob);
-sim.runUntil(time::fromMicros(60'000'000));       // 60 s virtuelles
+sim.runUntil(time::fromMicros(60'000'000));       // 60 virtual seconds
 ```
 
-Les calculs longs se modélisent avec `runAsync` ; le résultat est livré à t + Δ :
+Long computations are modelled with `runAsync`; the result is delivered at t + delta:
 
 ```cpp
 AsyncOptions opt;
-opt.sim_duration = laws::exponential(40ms);       // Δ tiré d'une loi
-auto plan = runAsync([p = probleme_] { return planificateur.resoudre(p); }, opt);
-block();                                          // réveil quand le plan est prêt
-``` Le protocole FIPA Propose (`ProposeInitiator`,
-`ProposeResponder`, avec annulation) complète Request, Contract Net et
-Subscribe-Notify.
+opt.sim_duration = laws::exponential(40ms);       // delta drawn from a law
+auto plan = runAsync([p = problem_] { return planner.solve(p); }, opt);
+block();                                          // woken up when the plan is ready
+```
 
-Un agent à 4 behaviours coopératifs utilise 3 threads (agent, lecteur ZeroMQ,
-signaux) contre 6 auparavant.
+The FIPA Propose protocol (`ProposeInitiator`, `ProposeResponder`, with
+cancellation) complements Request, Contract Net and Subscribe-Notify.
+
+An agent with 4 cooperative behaviours uses 3 threads (agent, ZeroMQ reader,
+signals) instead of 6 before.
 
 ---
 
-## Sécurité — mode cluster
+## Security - cluster mode
 
-> **Le mode cluster n'authentifie rien.** Il suppose un **réseau de confiance** :
-> LAN privé, VPN (WireGuard…) ou pare-feu restreignant les ports aux seules IP
-> des nœuds. Ne l'exposez pas sur Internet.
+> **Cluster mode authenticates nothing.** It assumes a **trusted network**:
+> private LAN, VPN (WireGuard...) or a firewall restricting the ports to the
+> nodes' IP addresses only. Do not expose it on the Internet.
 
-En mode local (par défaut), AMS et DF passent par des sockets Unix dans `/tmp` —
-accès limité aux utilisateurs de la machine. Le mode `--master` bascule ces
-services sur TCP, en écoute sur toutes les interfaces, sans mot de passe ni
-chiffrement. Un tiers ayant accès au réseau peut alors :
+In local mode (the default), AMS and DF use Unix sockets in `/tmp` - access
+is limited to the machine's users. The `--master` mode switches these
+services to TCP, listening on all interfaces, with no password or
+encryption. Anyone with access to the network can then:
 
-| Surface | Conséquence |
+| Surface | Consequence |
 |---|---|
-| AMS TCP (40011) | `REGISTER_ENDPOINT bob 0 tcp://pirate:5555` détourne silencieusement **tous les messages destinés à `bob`** ; `DEREGISTER bob` coupe l'agent |
-| DF TCP (40012) | Publier de faux services, désenregistrer les vrais |
-| Migration (40016) | `ARRIVE <type> <nom>` fait **instancier des agents** sur le nœud (types enregistrés via `registerType()`, sans limite de nombre) |
-| Endpoints ZMQ (50000+) | Injecter des messages ACL arbitraires dans n'importe quel agent, avec un `:sender` librement choisi |
+| AMS TCP (40011) | `REGISTER_ENDPOINT bob 0 tcp://attacker:5555` silently diverts **all messages addressed to `bob`**; `DEREGISTER bob` cuts the agent off |
+| DF TCP (40012) | Publish fake services, deregister the real ones |
+| Migration (40016) | `ARRIVE <type> <name>` makes the node **instantiate agents** (types registered through `registerType()`, with no limit on their number) |
+| ZMQ endpoints (50000+) | Inject arbitrary ACL messages into any agent, with a freely chosen `:sender` |
 
-Le champ `:sender` d'un message ACL est déclaratif : ne fondez aucun privilège
-dessus en déploiement multi-machine.
+The `:sender` field of an ACL message is declarative: do not base any
+privilege on it in a multi-machine deployment.
 
-**Recommandations** — isoler le cluster (VPN ou pare-feu par IP) ; ne démarrer
-`AgentFactory::startMigrationServer()` que si la migration est utilisée (il est
-désactivé par défaut) ; ne pas exposer `agentview` (`0.0.0.0:8080`, sans
-authentification) hors de `localhost` ; ne pas faire transiter de données
-sensibles dans le champ `:content`, qui circule en clair.
+**Recommendations** - isolate the cluster (VPN or per-IP firewall); start
+`AgentFactory::startMigrationServer()` only if migration is used (it is
+disabled by default); do not expose `agentview` (`0.0.0.0:8080`, no
+authentication) beyond `localhost`; do not send sensitive data in the
+`:content` field, which travels in clear text.
 
-Ces limites sont assumées — gAgent est une plateforme de recherche. Détail
-complet et exemples de règles pare-feu : `doc/tutorials/platform_multihost.rst`,
-section « Modèle de menace ».
+These limits are deliberate - gAgent is a research platform. Full details
+and example firewall rules: `doc/tutorials/platform_multihost.rst`, section
+"Modèle de menace" (threat model).
 
 ---
 
@@ -499,40 +501,41 @@ section « Modèle de menace ».
 cd build && ctest --output-on-failure
 ```
 
-| Test | Type | Durée |
+| Test | Type | Duration |
 |------|------|-------|
-| `two_agents_acl` | Intégration ZMQ | ~0.1s |
-| `test_nsap` | Intégration AMS | ~0.6s |
-| `test_acl` | Unitaire ACL parser | ~0.01s |
-| `test_platform` | Intégration plateforme | ~0.01s |
-| `test_contract_net` | Intégration ZMQ | ~0.5s |
-| `test_request` | Intégration ZMQ | ~3.4s |
-| `test_subscribe_notify` | Intégration ZMQ | ~14s |
-| `test_concurrent_send` | Intégration ZMQ | ~0.1s |
-| `test_mock_transport` | **Unitaire MockTransport** | **~0.01s** |
-| `test_behaviours` | Cycle de vie des behaviours | ~0.02s |
-| `test_clock_random` | Horloges, générateur, lois, trace JSON | ~0.3s |
-| `test_exit_flush` | Derniers messages d'un agent qui se termine | ~0.1s |
-| `test_multiprotocol` | Request + Contract Net + Subscribe sous un même nom | ~0.01s |
-| `test_mailbox_stress` | 8 threads × 250 messages, ZeroMQ réel | ~0.1s |
-| `test_executor` | block / runAsync / Waker / Ticker / ThreadedBehaviour, threads par agent | ~1s |
-| `test_sim_transport` | Délais, pertes (10^5 messages), FIFO du SimTransport | ~1.2s |
-| `test_propose` | Protocole Propose, annulation, 10 % de perte | ~0.1s |
-| `test_sim_determinism` | Trace identique octet pour octet (même processus et autre processus) | ~0.1s |
-| `test_sim_protocols` | Jumeaux simulés de Request, Contract Net, Subscribe ; échéance d'1 h virtuelle | ~0.01s |
-| `test_python_behaviour` | PythonBehaviour v2 : réponse lente, actions multiples, venv, JSON piégé, script v1 | ~24s |
-| `test_python_replay` | Enregistrer puis rejouer les échanges LLM en simulation | ~0.3s |
-| `test_tools` | Outils proposés à un LLM : registre, appels, outil long, rejeu | ~1.5s |
-| `test_validators` | Garde-fou : refus avec la raison, rien d'exécuté, messages ACL | ~0.3s |
-| `test_llm_agent` | LlmAgent : outils, garde-fou et behaviour C++, en réel puis en rejeu ; chaîne complète avec `gagent_py.llm` | ~0.5s |
-| `test_pddl_planner` | Validateur de plans PDDL (avec `-DGAGENT_WITH_SPLANNER=ON`) | ~0.1s |
-| `test_python_llm` | Fournisseurs LLM de `gagent_py` (Anthropic, OpenAI, Ollama, echo) avec de faux clients | ~0.1s |
-| `example_sim_delegation` | Exemple de délégation de tâches simulée : trace comparée à la référence | ~0.01s |
-| `example_pddl_check` | Exemple : calculer et vérifier des plans PDDL (avec `-DGAGENT_WITH_SPLANNER=ON`) | ~0.01s |
-| `example_llm_planner` | Exemple : agent LLM (de démonstration) qui planifie sous le contrôle de S-Planner | ~0.4s |
+| `two_agents_acl` | ZMQ integration | ~0.1s |
+| `test_nsap` | AMS integration | ~0.6s |
+| `test_acl` | ACL parser unit test | ~0.01s |
+| `test_platform` | Platform integration | ~0.01s |
+| `test_contract_net` | ZMQ integration | ~0.5s |
+| `test_request` | ZMQ integration | ~3.4s |
+| `test_subscribe_notify` | ZMQ integration | ~14s |
+| `test_concurrent_send` | ZMQ integration | ~0.1s |
+| `test_mock_transport` | **MockTransport unit test** | **~0.01s** |
+| `test_behaviours` | Behaviour life cycle | ~0.02s |
+| `test_clock_random` | Clocks, generator, laws, JSON trace | ~0.3s |
+| `test_exit_flush` | Last messages of an agent that terminates | ~0.1s |
+| `test_multiprotocol` | Request + Contract Net + Subscribe under one name | ~0.01s |
+| `test_mailbox_stress` | 8 threads x 250 messages, real ZeroMQ | ~0.1s |
+| `test_executor` | block / runAsync / Waker / Ticker / ThreadedBehaviour, threads per agent | ~1s |
+| `test_sim_transport` | Delays, losses (10^5 messages), SimTransport FIFO | ~1.2s |
+| `test_propose` | Propose protocol, cancellation, 10 % loss | ~0.1s |
+| `test_sim_determinism` | Byte-for-byte identical trace (same process and another process) | ~0.1s |
+| `test_sim_protocols` | Simulated twins of Request, Contract Net, Subscribe; 1-hour virtual deadline | ~0.01s |
+| `test_python_behaviour` | PythonBehaviour v2: slow reply, multiple actions, venv, tricky JSON, v1 script | ~24s |
+| `test_python_replay` | Record then replay LLM exchanges in simulation | ~0.3s |
+| `test_tools` | Tools offered to an LLM: registry, calls, long tool, replay | ~1.5s |
+| `test_validators` | Guard: refusal with its reason, nothing executed, ACL messages | ~0.3s |
+| `test_llm_agent` | LlmAgent: tools, guard and C++ behaviour, real then replayed; full chain with `gagent_py.llm` | ~0.5s |
+| `test_pddl_planner` | PDDL plan validator (with `-DGAGENT_WITH_SPLANNER=ON`) | ~0.1s |
+| `test_python_llm` | `gagent_py` LLM providers (Anthropic, OpenAI, Ollama, echo) with fake clients | ~0.1s |
+| `example_sim_delegation` | Simulated task delegation example: trace compared with the reference | ~0.01s |
+| `example_pddl_check` | Example: compute and check PDDL plans (with `-DGAGENT_WITH_SPLANNER=ON`) | ~0.01s |
+| `example_llm_planner` | Example: (demo) LLM agent that plans under the control of S-Planner | ~0.4s |
 
 ---
 
-## Licence
+## License
 
-MIT — voir `LICENSE`.
+GNU General Public License, version 3 or (at your option) any later version
+(GPL-3.0-or-later) - see `LICENSE`.

@@ -1,4 +1,4 @@
-; Passages bloqués — domaine de test de gagent_splanner.
+; Passages bloqués - domaine de test de gagent_splanner.
 ; (blocked ?a ?b) est statique et n'apparaît qu'en précondition négative.
 (define (domain gate)
   (:requirements :strips :negative-preconditions)

@@ -1,5 +1,5 @@
 /*
- * AgentRecord.hpp — Entrée dans le registre AMS
+ * AgentRecord.hpp - Entrée dans le registre AMS
  *
  * L'AMS (Agent Management System) maintient un registre de tous les agents
  * actifs sur la plateforme : nom, PID, adresse, état.

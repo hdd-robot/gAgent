@@ -16,8 +16,8 @@ Principe
 .. code-block:: text
 
    Test normal (ZMQ)                  Test avec MockTransport
-   ─────────────────────────          ─────────────────────────
-   fork() × 2 processus               Un seul processus
+   -------------------------          -------------------------
+   fork() x 2 processus               Un seul processus
    Sockets ZeroMQ                     Files en mémoire (MockBus)
    Attente de timing réseau           Déterministe, instantané
    ~1-16 secondes par test            < 1 milliseconde par test
@@ -35,7 +35,7 @@ Les composants
    #include <gagent/messaging/MockTransport.hpp>
    using namespace gagent::messaging;
 
-   // Le bus partagé — une seule instance par test
+   // Le bus partagé - une seule instance par test
    auto bus = std::make_shared<MockBus>();
 
    // Un transport par agent, tous branchés sur le même bus
@@ -90,15 +90,15 @@ la machine à états d'un pas.
    // Piloter pas à pas
    req.action();   // Alice envoie REQUEST
    srv.action();   // Bob reçoit REQUEST, envoie INFORM
-   req.action();   // Alice reçoit INFORM → handleInform()
+   req.action();   // Alice reçoit INFORM -> handleInform()
 
    // Vérifier le résultat
    assert(req.done());
 
-Exemple 1 — Protocole Request
+Exemple 1 - Protocole Request
 -------------------------------
 
-Test complet du flux REQUEST → INFORM :
+Test complet du flux REQUEST -> INFORM :
 
 .. code-block:: cpp
 
@@ -151,7 +151,7 @@ Test complet du flux REQUEST → INFORM :
 
        client.action();    // envoie REQUEST à bob
        serveur.action();   // reçoit REQUEST, envoie INFORM à alice
-       client.action();    // reçoit INFORM → handleInform()
+       client.action();    // reçoit INFORM -> handleInform()
 
        assert(inform_recu);         // alice a reçu la réponse
        assert(client.done());       // protocole terminé
@@ -165,10 +165,10 @@ Résultat :
    Résultat : 42
    Test OK
 
-Exemple 2 — AGREE + INFORM différé
+Exemple 2 - AGREE + INFORM différé
 -------------------------------------
 
-Tester le flux REQUEST → AGREE → INFORM :
+Tester le flux REQUEST -> AGREE -> INFORM :
 
 .. code-block:: cpp
 
@@ -178,7 +178,7 @@ Tester le flux REQUEST → AGREE → INFORM :
        bool prepareAgree(const ACLMessage&) override { return true; }
 
        ACLMessage handleRequest(const ACLMessage& req) override {
-           // Pas de sleep en test — le MockTransport est synchrone
+           // Pas de sleep en test - le MockTransport est synchrone
            auto r = req.createReply(ACLMessage::Performative::INFORM);
            r.setContent("traitement terminé");
            return r;
@@ -205,13 +205,13 @@ Tester le flux REQUEST → AGREE → INFORM :
    serveur.onStart();
 
    client.action();   // envoie REQUEST
-   serveur.action();  // reçoit REQUEST → envoie AGREE puis INFORM
-   client.action();   // reçoit AGREE → handleAgree()
-   client.action();   // reçoit INFORM → handleInform()
+   serveur.action();  // reçoit REQUEST -> envoie AGREE puis INFORM
+   client.action();   // reçoit AGREE -> handleAgree()
+   client.action();   // reçoit INFORM -> handleInform()
 
    assert(agree_recu && inform_recu);
 
-Exemple 3 — Contract Net
+Exemple 3 - Contract Net
 --------------------------
 
 Tester un appel d'offres complet avec deux participants :
@@ -262,7 +262,7 @@ Tester un appel d'offres complet avec deux participants :
        }
    };
 
-   // ── Test ──────────────────────────────────────────────────────────────────
+   // -- Test ------------------------------------------------------------------
 
    auto bus = std::make_shared<MockBus>();
    StubAgent ag_manager(std::make_shared<MockTransport>(bus));
@@ -276,20 +276,20 @@ Tester un appel d'offres complet avec deux participants :
 
    Manager manager(&ag_manager, parts, gagnant);
    Worker  bob    (&ag_bob,   "bob",   10);  // coût 10
-   Worker  carol  (&ag_carol, "carol",  5);  // coût 5  ← moins chère
+   Worker  carol  (&ag_carol, "carol",  5);  // coût 5  <- moins chère
 
    manager.onStart(); bob.onStart(); carol.onStart();
 
    manager.action();  // envoie CFP à bob et carol
-   bob.action();      // reçoit CFP → envoie PROPOSE(10)
-   carol.action();    // reçoit CFP → envoie PROPOSE(5)
+   bob.action();      // reçoit CFP -> envoie PROPOSE(10)
+   carol.action();    // reçoit CFP -> envoie PROPOSE(5)
    manager.action();  // reçoit PROPOSE de bob  (1/2)
    manager.action();  // reçoit PROPOSE de carol (2/2)
-   manager.action();  // HANDLE_PROPOSALS → ACCEPT carol, REJECT bob
-   bob.action();      // reçoit REJECT → done
-   carol.action();    // reçoit ACCEPT → execute → envoie INFORM
-   manager.action();  // reçoit INFORM → handleInform → state=DONE
-   manager.action();  // DONE → done_ = true
+   manager.action();  // HANDLE_PROPOSALS -> ACCEPT carol, REJECT bob
+   bob.action();      // reçoit REJECT -> done
+   carol.action();    // reçoit ACCEPT -> execute -> envoie INFORM
+   manager.action();  // reçoit INFORM -> handleInform -> state=DONE
+   manager.action();  // DONE -> done_ = true
 
    assert(gagnant == "carol");   // carol sélectionnée (moins chère)
    assert(manager.done());
@@ -341,7 +341,7 @@ Résumé
    * - ``MockBus``
      - Bus en mémoire partagé entre les agents du test
    * - ``MockTransport``
-     - Transport sans réseau — ``receive()`` retourne immédiatement
+     - Transport sans réseau - ``receive()`` retourne immédiatement
    * - ``StubAgent``
      - Agent minimal sans fork ni event loop
    * - ``onStart()`` / ``action()``

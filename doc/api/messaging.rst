@@ -1,4 +1,4 @@
-API — Messaging
+API - Messaging
 ===============
 
 Module ``gagent/messaging`` : messages FIPA ACL.

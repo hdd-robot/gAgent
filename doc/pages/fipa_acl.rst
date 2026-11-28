@@ -96,7 +96,7 @@ Sérialiser
 .. code-block:: cpp
 
    std::string raw = msg.toString();
-   // → (request
+   // -> (request
    //    :sender (agent-identifier :name alice)
    //    :receiver (set (agent-identifier :name bob))
    //    :content "(action bob (query-time))"

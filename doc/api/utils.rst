@@ -1,4 +1,4 @@
-API — Utilitaires
+API - Utilitaires
 =================
 
 Module ``gagent/utils``.

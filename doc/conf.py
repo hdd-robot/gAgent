@@ -5,7 +5,7 @@ import subprocess
 # -- Informations projet -------------------------------------------------------
 
 project   = 'gAgent'
-copyright = '2025, HD — Université Paris 8'
+copyright = '2025, HD - Université Paris 8'
 author    = 'HD'
 release   = '2.0.0'
 version   = '2.0'
@@ -21,7 +21,7 @@ extensions = [
     'breathe',
 ]
 
-# -- Breathe (pont Doxygen → Sphinx) ------------------------------------------
+# -- Breathe (pont Doxygen -> Sphinx) ------------------------------------------
 
 breathe_projects = {
     'gAgent': os.path.join(os.path.dirname(__file__), '_doxygen/xml')

@@ -1,15 +1,15 @@
 /*
- * test_tools.cpp — Outils proposés à un LLM (E7b, pas 2)
+ * test_tools.cpp - Outils proposés à un LLM (E7b, pas 2)
  *
  *   1. ToolRegistry seul : déclaration (noms, doublons, schéma), description
  *      au format MCP, vérification des arguments, appel (exception,
  *      résultat qui n'est pas du JSON, outil inconnu)
  *   2. PythonBehaviour + script factice (mode réel) : liste des outils au
- *      démarrage, action call → événement tool_result → réponse du script ;
+ *      démarrage, action call -> événement tool_result -> réponse du script ;
  *      erreurs renvoyées au script avec leur raison
  *   3. Outil long (runAsync) : l'agent continue de répondre pendant le calcul
  *   4. Rejeu en simulation : l'outil s'exécute vraiment, son résultat arrive
- *      après sim_duration (temps virtuel) ; deux rejeux → même trace
+ *      après sim_duration (temps virtuel) ; deux rejeux -> même trace
  */
 
 #include <gagent/core/Agent.hpp>
@@ -93,7 +93,7 @@ static std::shared_ptr<ToolRegistry> make_tools()
     return reg;
 }
 
-// ── 1. Registre seul ────────────────────────────────────────────────────────
+// -- 1. Registre seul --------------------------------------------------------
 
 static void registry_alone()
 {
@@ -131,18 +131,18 @@ static void registry_alone()
     auto r = reg->call("add", R"({"a":2,"b":3})");
     check(r.ok && json::parse(r.content) == 5.0, "add(2, 3) = 5");
     r = reg->call("boom", "{}");
-    check(!r.ok && r.error == "erreur de l'outil : panne", "exception de l'outil → échec, avec la raison");
+    check(!r.ok && r.error == "erreur de l'outil : panne", "exception de l'outil -> échec, avec la raison");
     r = reg->call("nope", "{}");
-    check(!r.ok && r.error == "outil inconnu : nope", "outil inconnu → échec");
+    check(!r.ok && r.error == "outil inconnu : nope", "outil inconnu -> échec");
 
     ToolRegistry other;
     ToolSpec junk; junk.name = "junk";
     other.add(junk, [](const std::string&) { return ToolResult::success("pas du json"); });
     r = other.call("junk", "{}");
-    check(!r.ok && r.error == "résultat de l'outil : JSON invalide", "résultat qui n'est pas du JSON → échec");
+    check(!r.ok && r.error == "résultat de l'outil : JSON invalide", "résultat qui n'est pas du JSON -> échec");
 }
 
-// ── 2-3. Mode réel ──────────────────────────────────────────────────────────
+// -- 2-3. Mode réel ----------------------------------------------------------
 
 class Plain : public Agent {
 public:
@@ -165,7 +165,7 @@ static ACLMessage question(const std::string& content, int n)
 }
 
 /**
- * Lance l'agent « llm » (script tool_user.py) en mode réel et lui envoie les
+ * Lance l'agent 'llm' (script tool_user.py) en mode réel et lui envoie les
  * questions ; sequential : attendre chaque réponse avant la question suivante.
  * Retourne les réponses dans l'ordre d'arrivée (contenu).
  */
@@ -220,7 +220,7 @@ static void real_mode()
     check(r.size() == qs.size(), "une réponse par question ; obtenu " + std::to_string(r.size()));
     if (r.size() != qs.size()) return;
     check(r[0] == "add,boom,slow (format MCP)", "le script reçoit la liste des outils au démarrage : " + r[0]);
-    check(r[1] == "5.0", "call add(2, 3) → tool_result 5 → réponse du script : " + r[1]);
+    check(r[1] == "5.0", "call add(2, 3) -> tool_result 5 -> réponse du script : " + r[1]);
     check(r[2] == "erreur: argument manquant : b", "argument manquant : erreur renvoyée au script");
     check(r[3] == "erreur: argument a : type number attendu", "mauvais type : erreur renvoyée au script");
     check(r[4] == "erreur: outil inconnu : nope", "outil inconnu : erreur renvoyée au script");
@@ -234,7 +234,7 @@ static void real_mode()
     check(g_slow_calls - before == 1, "slow exécuté une fois");
 }
 
-// ── 4. Rejeu en simulation ──────────────────────────────────────────────────
+// -- 4. Rejeu en simulation --------------------------------------------------
 
 class Asker : public Behaviour {
 public:
@@ -292,7 +292,7 @@ static void replay_mode()
         std::ifstream in(path);
         for (std::string l; std::getline(in, l);) if (!l.empty()) lines.push_back(json::parse(l));
     }
-    // start, message (→ call), tool_result (→ réponse)
+    // start, message (-> call), tool_result (-> réponse)
     const bool shape = lines.size() == 3 && lines[2]["request"]["event"] == "tool_result";
     check(shape, "cassette : start, message, tool_result ; obtenu " + std::to_string(lines.size()) + " lignes");
     if (!shape) { std::filesystem::remove(path); return; }

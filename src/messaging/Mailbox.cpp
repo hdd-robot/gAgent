@@ -1,5 +1,5 @@
 /*
- * Mailbox.cpp — Un seul lecteur par file + aiguillage vers les behaviours
+ * Mailbox.cpp - Un seul lecteur par file + aiguillage vers les behaviours
  *
  * Voir include/gagent/messaging/Mailbox.hpp pour le modèle.
  */
@@ -15,7 +15,7 @@
 namespace gagent {
 namespace messaging {
 
-// ── MessageTemplate ──────────────────────────────────────────────────────────
+// -- MessageTemplate ----------------------------------------------------------
 
 bool MessageTemplate::matches(const ACLMessage& msg) const
 {
@@ -68,7 +68,7 @@ MessageTemplate MessageTemplate::forPerformatives(std::vector<ACLMessage::Perfor
     return t;
 }
 
-// ── Mailbox ──────────────────────────────────────────────────────────────────
+// -- Mailbox ------------------------------------------------------------------
 
 namespace {
 
@@ -284,7 +284,7 @@ void Mailbox::closeInbox(InboxId id)
             unclaimed_listeners_.end());
 
         // Réaiguillage : ceux qui ne trouvent plus preneur rejoignent la file
-        // par défaut — on le trace, rien n'est jeté.
+        // par défaut - on le trace, rien n'est jeté.
         for (const ACLMessage* m : owned) {
             InboxId now = route_locked(*m);
             if (now == UNCLAIMED) log_unclaimed(name_, *m);
@@ -343,7 +343,7 @@ std::size_t Mailbox::pendingTotal() const
     return pending_.size();
 }
 
-// ── Inbox ────────────────────────────────────────────────────────────────────
+// -- Inbox --------------------------------------------------------------------
 
 Inbox::Inbox(std::shared_ptr<Mailbox> mb, Mailbox::Waker waker)
     : mb_(std::move(mb))

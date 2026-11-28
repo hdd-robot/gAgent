@@ -6,8 +6,8 @@ local ou TCP en cluster). Mais les protocoles FIPA eux-mêmes ne savent
 pas comment les messages voyagent : ils passent par une interface
 abstraite appelée ``ITransport``.
 
-Cela signifie que vous pouvez remplacer ZeroMQ par un autre mécanisme —
-email, HTTP, mémoire partagée, ou un simple simulateur de test — sans
+Cela signifie que vous pouvez remplacer ZeroMQ par un autre mécanisme -
+email, HTTP, mémoire partagée, ou un simple simulateur de test - sans
 toucher à vos agents ni à vos protocoles.
 
 L'interface ``ITransport``
@@ -17,7 +17,7 @@ L'interface ``ITransport``
 
    class ITransport {
    public:
-       // Prépare la réception pour cet agent — retourne l'endpoint
+       // Prépare la réception pour cet agent - retourne l'endpoint
        virtual std::string bind(const std::string& name) = 0;
 
        // Envoie un message ACL à l'agent <to>
@@ -38,7 +38,7 @@ Le transport par défaut : ``ZmqTransport``
 --------------------------------------------
 
 Sans configuration particulière, chaque agent utilise ``ZmqTransport``
-qui s'appuie sur ZeroMQ. Vous n'avez rien à faire — c'est transparent.
+qui s'appuie sur ZeroMQ. Vous n'avez rien à faire - c'est transparent.
 
 .. code-block:: cpp
 
@@ -97,7 +97,7 @@ de **transport par fichier** (un fichier par agent, pour déboguer) :
        std::optional<ACLMessage> receive(const std::string& name,
                                           int timeout_ms) override {
            std::string path = "/tmp/queue_" + name + ".acl";
-           // Lecture simplifiée — dans un vrai transport, gérer le timeout
+           // Lecture simplifiée - dans un vrai transport, gérer le timeout
            std::ifstream f(path);
            if (!f) return std::nullopt;
            std::string content, line;
@@ -212,7 +212,7 @@ Résumé
    * - Élément
      - Rôle
    * - ``ITransport``
-     - Interface abstraite — 5 méthodes à implémenter
+     - Interface abstraite - 5 méthodes à implémenter
    * - ``ZmqTransport``
      - Implémentation ZeroMQ (par défaut, transparente)
    * - ``MockTransport``

@@ -21,23 +21,23 @@ Principe de fonctionnement
 ::
 
    Machine A (source)                  Machine B (destination)
-   ──────────────────                  ───────────────────────
+   ------------------                  -----------------------
    Agent X actif                       AgentFactory::startMigrationServer()
-        │                                    │
-        │  doMove({"192.168.1.20"})           │
-        │──────── ARRIVE MonAgent X ─────────>│
-        │         id:x;pos_x:10;pos_y:5;      │
-        │                                     │  factory.create("MonAgent")
-        │                               <─── OK │  agent->setAgentName("X")
-        │                                     │  restoreAttributs(...)
-        │  deregister AMS/DF                  │  agent->init()
-        │  _exit(0)                           │
+        |                                    |
+        |  doMove({"192.168.1.20"})           |
+        |-------- ARRIVE MonAgent X --------->|
+        |         id:x;pos_x:10;pos_y:5;      |
+        |                                     |  factory.create("MonAgent")
+        |                               <--- OK |  agent->setAgentName("X")
+        |                                     |  restoreAttributs(...)
+        |  deregister AMS/DF                  |  agent->init()
+        |  _exit(0)                           |
 
 Le port de migration est ``control_port + 1`` (défaut : **40016**).
 
 ----
 
-Étape 1 — Déclarer le type d'agent
+Étape 1 - Déclarer le type d'agent
 ------------------------------------
 
 Chaque agent migrable doit surcharger ``agentTypeName()`` pour retourner
@@ -52,7 +52,7 @@ un identifiant de type unique :
        int missions_faites_ = 0;
 
    public:
-       // ← Obligatoire pour la migration
+       // <- Obligatoire pour la migration
        std::string agentTypeName() const override { return "AgentMobile"; }
 
        void setup() override {
@@ -66,7 +66,7 @@ un identifiant de type unique :
 
 ----
 
-Étape 2 — Enregistrer le type et démarrer le serveur de migration
+Étape 2 - Enregistrer le type et démarrer le serveur de migration
 ------------------------------------------------------------------
 
 Dans le ``main()`` de **chaque machine** participante :
@@ -100,14 +100,14 @@ Dans le ``main()`` de **chaque machine** participante :
 
    Le serveur de migration écoute sur toutes les interfaces
    (``0.0.0.0:40016``) et n'authentifie pas ses clients : toute machine
-   capable de joindre ce port peut faire instancier sur ce nœud n'importe
+   capable de joindre ce port peut faire instancier sur ce noeud n'importe
    quel type enregistré via ``registerType()``, autant de fois qu'elle le
-   souhaite. Ne le démarrez que sur un réseau de confiance — voir
-   :doc:`platform_multihost`, section « Modèle de menace ».
+   souhaite. Ne le démarrez que sur un réseau de confiance - voir
+   :doc:`platform_multihost`, section "Modèle de menace".
 
 ----
 
-Étape 3 — Déclencher la migration depuis un behaviour
+Étape 3 - Déclencher la migration depuis un behaviour
 ------------------------------------------------------
 
 Depuis n'importe quel behaviour, appelez ``doMove(target)`` :
@@ -139,7 +139,7 @@ Depuis n'importe quel behaviour, appelez ``doMove(target)`` :
 
 ----
 
-Exemple complet — agent nomade ping/pong
+Exemple complet - agent nomade ping/pong
 -----------------------------------------
 
 Deux machines : ``192.168.1.10`` (A) et ``192.168.1.20`` (B).
@@ -249,7 +249,7 @@ Limitations
 -----------
 
 - L'état **interne** des behaviours (variables locales, compteurs) n'est pas
-  migré automatiquement — passez-le via les attributs comme dans l'exemple.
+  migré automatiquement - passez-le via les attributs comme dans l'exemple.
 - La classe de l'agent doit être **compilée et enregistrée** sur la machine
   cible.
 - En cas d'échec de connexion vers la destination, la migration est annulée

@@ -1,4 +1,4 @@
-API — Environnement
+API - Environnement
 ===================
 
 Module ``gagent/env`` : environnement partagé et pile de snapshots NSAP.
@@ -30,7 +30,7 @@ Méthodes NSAP
      - Vide toute la pile sans modifier l'état courant.
    * - ``get_nsaps()``
      - ``map<int,string>*``
-     - Retourne l'index ``{ séquence → timestamp ISO }``.
+     - Retourne l'index ``{ séquence -> timestamp ISO }``.
 
 Voir :doc:`../pages/nsap` pour des exemples complets.
 
@@ -72,9 +72,9 @@ est le client C++ du socket Environnement.
 
    * - Méthode
      - Description
-   * - ``getAgents() → string``
+   * - ``getAgents() -> string``
      - Retourne le JSON ``GET_AGENTS`` (chaîne vide si env absent)
-   * - ``getNsap() → string``
+   * - ``getNsap() -> string``
      - Retourne le JSON ``GET_NSAP`` (chaîne vide si env absent)
 
 .. code-block:: cpp

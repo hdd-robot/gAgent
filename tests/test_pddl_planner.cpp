@@ -1,12 +1,12 @@
 /*
- * test_pddl_planner.cpp — Validateur de plans PDDL (gagent_splanner, E7b)
+ * test_pddl_planner.cpp - Validateur de plans PDDL (gagent_splanner, E7b)
  *
  * Construit seulement avec -DGAGENT_WITH_SPLANNER=ON. Monde des blocs :
  * trois blocs sur la table ; but : a sur b, b sur c.
  *
  *   1. PddlPlanner : chargement (erreur claire), calcul d'un plan, plan
  *      valide, étape non applicable, action inconnue, but non atteint,
- *      écriture « pickup(b) », état courant fourni par l'application
+ *      écriture 'pickup(b)', état courant fourni par l'application
  *   2. PddlPlanValidator : seul l'outil visé est contrôlé ; plan correct
  *      accepté ; plan faux refusé avec la raison ; plan absent ou mal formé
  *   3. Avec ToolRegistry : le garde-fou empêche l'exécution d'un plan faux ;
@@ -63,7 +63,7 @@ int main()
     bool threw = false;
     try { PddlPlanner::fromFiles(DIR + "absent.pddl", DIR + "blocks-problem.pddl"); }
     catch (const std::runtime_error& e) { threw = std::string(e.what()).rfind("PDDL : ", 0) == 0; }
-    check(threw, "fichier absent : std::runtime_error « PDDL : … »");
+    check(threw, "fichier absent : std::runtime_error 'PDDL : ...'");
 
     auto pddl = PddlPlanner::fromFiles(DIR + "blocks-domain.pddl", DIR + "blocks-problem.pddl");
     check(pddl->domainName() == "blocks" && pddl->problemName() == "tour-abc", "domaine et problème chargés");
@@ -77,7 +77,7 @@ int main()
     auto c = pddl->validate({"(stack b c)", "(pickup a)"});
     check(!c.valid && c.error == "preconditions-false" && c.failed_step == 0 &&
           c.failed_action == "(stack b c)" && c.message.find("(holding b)") != std::string::npos,
-          "étape non applicable : étape 0, précondition fausse nommée — " + c.message);
+          "étape non applicable : étape 0, précondition fausse nommée - " + c.message);
     check(json::parse(c.report_json)["schema"] == "s-planner.validation-report", "rapport JSON complet");
 
     c = pddl->validate({"(voler a b)"});
@@ -88,7 +88,7 @@ int main()
           "but non atteint : " + c.message);
 
     check(pddl->validate({"pickup(b)", "stack(b, c)", "PICKUP(a)", "(stack a b)"}).valid,
-          "écritures « pickup(b) », « (stack a b) », casse indifférente");
+          "écritures 'pickup(b)', '(stack a b)', casse indifférente");
 
     // État courant : b est déjà sur c, la main est vide.
     const std::vector<std::string> now = {"(ontable a)", "(ontable c)", "(on b c)",
@@ -99,7 +99,7 @@ int main()
     const auto from_now = pddl->solve(Query{now, std::nullopt});
     check(from_now.solved() && from_now.steps.size() == 2, "plan calculé depuis l'état courant : 2 étapes");
     c = pddl->validate({"(pickup a)"}, Query{std::vector<std::string>{"((mal écrit"}, std::nullopt});
-    check(!c.valid && c.error == "query", "état courant mal écrit : refus clair — " + c.message);
+    check(!c.valid && c.error == "query", "état courant mal écrit : refus clair - " + c.message);
 
     std::cout << "\n--- 1b. Détail d'un refus, autre but ---\n";
     c = pddl->validate({"(stack b c)"});
@@ -117,18 +117,18 @@ int main()
     const auto p3 = pddl->solve(Query{std::nullopt, std::vector<std::string>{"(not (ontable a))"}});
     check(p3.solved() && p3.steps == std::vector<std::string>{"(pickup a)"}, "but négatif (not (ontable a)) : (pickup a)");
     check(pddl->validate({"(pickup a)"}, Query{std::nullopt, std::vector<std::string>{"((x"}}).error == "query",
-          "but mal écrit : refus « query »");
+          "but mal écrit : refus 'query'");
 
     std::cout << "\n--- 1c. Faits statiques (routes) ---\n";
     std::ostringstream trace;
     Logger::getInstance().setJsonSink(&trace);
     auto travel = PddlPlanner::fromFiles(DIR + "travel-domain.pddl", DIR + "travel-problem.pddl");
-    check(travel->solve().steps.size() == 2, "a → b → c : 2 déplacements");
+    check(travel->solve().steps.size() == 2, "a -> b -> c : 2 déplacements");
     const Query route_ouverte{std::vector<std::string>{"(at a)", "(road a b)", "(road b c)", "(road a c)"},
                               std::nullopt};
     auto r1 = travel->solve(route_ouverte);
     check(r1.solved() && r1.steps == std::vector<std::string>{"(move a c)"} && r1.unpruned,
-          "route a → c ouverte (fait statique rendu vrai) : relance sans élagage, 1 déplacement");
+          "route a -> c ouverte (fait statique rendu vrai) : relance sans élagage, 1 déplacement");
     auto c1 = travel->validate({"(move a c)"}, route_ouverte);
     check(c1.valid && c1.unpruned, "même cas pour la vérification d'un plan");
     Logger::getInstance().setJsonSink(nullptr);
@@ -140,7 +140,7 @@ int main()
     const Query route_fermee{std::vector<std::string>{"(at a)", "(road a b)"}, std::nullopt};
     auto r2 = travel->solve(route_fermee);
     check(r2.status == "unsolvable" && !r2.unpruned,
-          "route b → c fermée (fait statique retiré) : pas de relance, problème sans solution");
+          "route b -> c fermée (fait statique retiré) : pas de relance, problème sans solution");
 
     LoadOptions strict;
     strict.retry_without_pruning = false;
@@ -149,7 +149,7 @@ int main()
     try { travel_strict->solve(route_ouverte); } catch (const std::invalid_argument&) { threw_ia = true; }
     check(threw_ia, "sans relance : solve lève std::invalid_argument");
     check(travel_strict->validate({"(move a c)"}, route_ouverte).error == "query",
-          "sans relance : validate refuse la requête (« query ») — " +
+          "sans relance : validate refuse la requête ('query') - " +
           travel_strict->validate({"(move a c)"}, route_ouverte).message);
 
     LoadOptions full;
@@ -161,7 +161,7 @@ int main()
     // Précondition négative sur un fait statique : lever un blocage présent
     // dans le problème est aussi refusé par S-Planner, puis relancé par gAgent.
     auto gate = PddlPlanner::fromFiles(DIR + "gate-domain.pddl", DIR + "gate-problem.pddl");
-    check(gate->solve().status == "unsolvable", "passage a → b bloqué : sans solution");
+    check(gate->solve().status == "unsolvable", "passage a -> b bloqué : sans solution");
     const Query leve{std::vector<std::string>{"(at a)", "(road a b)"}, std::nullopt};
     auto g1 = gate->solve(leve);
     check(g1.solved() && g1.steps == std::vector<std::string>{"(move a b)"} && g1.unpruned,
@@ -169,7 +169,7 @@ int main()
     auto gate_strict = PddlPlanner::fromFiles(DIR + "gate-domain.pddl", DIR + "gate-problem.pddl", strict);
     const auto gc = gate_strict->validate({"(move a b)"}, leve);
     check(gc.error == "query" && gc.message.find("removes") != std::string::npos,
-          "sans relance : refus « query » — " + gc.message);
+          "sans relance : refus 'query' - " + gc.message);
 
     std::cout << "\n--- 1d. Analyse causale ---\n";
     const std::vector<std::string> detour = {"(look a)", "(move a b)", "(move b c)"};
@@ -189,7 +189,7 @@ int main()
     check(v.validate(exec({{"plan", plan.steps}})).accepted, "plan correct : accepté");
     auto d = v.validate(exec({{"plan", {"(stack b c)"}}}));
     check(!d.accepted && d.reason.find("unsatisfied precondition") != std::string::npos,
-          "plan faux : refusé avec la raison — " + d.reason);
+          "plan faux : refusé avec la raison - " + d.reason);
     check(v.validate(exec({{"plan", "(pickup b)\n(stack b c)\n(pickup a)\n(stack a b)"}})).accepted,
           "plan en texte, une action par ligne : accepté");
     check(!v.validate(exec(json::object())).accepted, "pas de plan : refusé");
@@ -202,7 +202,7 @@ int main()
     check(v_travel.validate(exec({{"plan", detour}})).accepted, "étape inutile : acceptée par défaut");
     d = v_travel_strict.validate(exec({{"plan", detour}}));
     check(!d.accepted && d.reason.find("étape 1 (look a)") != std::string::npos,
-          "reject_removable_steps : refusé — " + d.reason);
+          "reject_removable_steps : refusé - " + d.reason);
     PddlPlanValidator::Options g;
     g.current_goal = [] { return std::vector<std::string>{"(on b c)"}; };
     check(PddlPlanValidator(pddl, g).validate(exec({{"plan", {"(pickup b)", "(stack b c)"}}})).accepted,
@@ -227,7 +227,7 @@ int main()
 
     auto r = reg.call("execute_plan", json{{"plan", {"(stack a b)"}}}.dump());
     check(!r.ok && r.rejected_by == "pddl" && executed == 0,
-          "plan faux : refusé par pddl, rien d'exécuté — " + r.error);
+          "plan faux : refusé par pddl, rien d'exécuté - " + r.error);
 
     const ToolSpec* ps = reg.find("pddl_plan");
     check(ps && ps->long_running && !ps->world_effect, "outil pddl_plan : long, sans effet sur le monde");
@@ -239,7 +239,7 @@ int main()
     r = reg.call("pddl_plan", R"j({"goal":["(on b c)"]})j");
     check(r.ok && json::parse(r.content)["plan"].size() == 2, "pddl_plan avec un but donné par le LLM : " + r.content);
     r = reg.call("pddl_plan", R"j({"goal":"(on b c)"})j");
-    check(!r.ok, "pddl_plan avec goal qui n'est pas une liste : refusé — " + r.error);
+    check(!r.ok, "pddl_plan avec goal qui n'est pas une liste : refusé - " + r.error);
 
     std::cout << "\n--- 4. Plusieurs threads ---\n";
     std::atomic<int> good{0};
@@ -251,7 +251,7 @@ int main()
             }
         });
     for (auto& t : ths) t.join();
-    check(good == 200, "4 threads × 50 vérifications : résultats justes (" + std::to_string(good.load()) + "/200)");
+    check(good == 200, "4 threads x 50 vérifications : résultats justes (" + std::to_string(good.load()) + "/200)");
 
     // Rechargement sans élagage déclenché par 4 threads à la fois, sur un
     // problème neuf : un seul rechargement (call_once), quatre réponses justes.

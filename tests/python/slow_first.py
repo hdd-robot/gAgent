@@ -1,4 +1,4 @@
-"""Répond à « lent » après 6 s, au reste immédiatement (test de décalage)."""
+"""Répond à 'lent' après 6 s, au reste immédiatement (test de décalage)."""
 import os, sys, time
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "python"))
 import gagent_py

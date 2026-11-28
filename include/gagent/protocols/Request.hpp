@@ -1,26 +1,26 @@
 /*
- * Request.hpp — Protocole FIPA Request (FIPA SC00026H)
+ * Request.hpp - Protocole FIPA Request (FIPA SC00026H)
  *
  * Deux classes Behaviour réutilisables :
  *
- *   RequestInitiator  — envoie une REQUEST, attend INFORM/REFUSE/FAILURE
+ *   RequestInitiator  - envoie une REQUEST, attend INFORM/REFUSE/FAILURE
  *
- *   RequestParticipant — reçoit les REQUEST, retourne une réponse
+ *   RequestParticipant - reçoit les REQUEST, retourne une réponse
  *
- * ── Flux FIPA ──────────────────────────────────────────────────────────────
+ * -- Flux FIPA --------------------------------------------------------------
  *
  *  Initiateur          Participant
- *      │                   │
- *      │── REQUEST ────────►│
- *      │                   │
- *      │◄── AGREE ──────────│   (optionnel, si traitement long)
- *      │                   │
- *      │◄── INFORM ─────────│   succès
- *      │   (ou REFUSE)      │   refus immédiat
- *      │   (ou FAILURE)     │   échec après AGREE
- *      │   (ou NOT_UNDERSTOOD)│
+ *      |                   |
+ *      |-- REQUEST -------->|
+ *      |                   |
+ *      |<-- AGREE ----------|   (optionnel, si traitement long)
+ *      |                   |
+ *      |<-- INFORM ---------|   succès
+ *      |   (ou REFUSE)      |   refus immédiat
+ *      |   (ou FAILURE)     |   échec après AGREE
+ *      |   (ou NOT_UNDERSTOOD)|
  *
- * ── Usage ──────────────────────────────────────────────────────────────────
+ * -- Usage ------------------------------------------------------------------
  *
  *  // Initiateur
  *  class MyRequester : public RequestInitiator {
@@ -54,7 +54,7 @@
  *  addBehaviour(new MyRequester(this, "alice", "bob"));
  *  addBehaviour(new MyResponder(this, "bob"));
  *
- * ── Exécution ──────────────────────────────────────────────────────────────
+ * -- Exécution --------------------------------------------------------------
  *
  *  Behaviours coopératifs : ils n'attendent jamais dans action(). Les
  *  réponses sont aiguillées par conversation-id vers l'initiateur, les
@@ -77,9 +77,9 @@
 namespace gagent {
 namespace protocols {
 
-// ─────────────────────────────────────────────────────────────────────────────
+// -----------------------------------------------------------------------------
 // RequestInitiator
-// ─────────────────────────────────────────────────────────────────────────────
+// -----------------------------------------------------------------------------
 
 /**
  * @brief Côté initiateur du protocole FIPA Request.
@@ -167,7 +167,7 @@ public:
 
     bool done() override { return done_; }
 
-    // ── Callbacks à surcharger ──────────────────────────────────────────────
+    // -- Callbacks à surcharger ----------------------------------------------
 
     /** Appelé quand la requête est acceptée (traitement en cours). */
     virtual void handleAgree(const ACLMessage&) {}
@@ -189,7 +189,7 @@ public:
 
 protected:
     /**
-     * Réclame la conversation (idempotent) — avant l'envoi : une réponse très
+     * Réclame la conversation (idempotent) - avant l'envoi : une réponse très
      * rapide nous revient même si elle arrive avant notre premier receive().
      * Aussi appelé par action(), au cas où une sous-classe surcharge
      * onStart() sans appeler la version de base.
@@ -221,9 +221,9 @@ private:
     time::TimePoint deadline_{};
 };
 
-// ─────────────────────────────────────────────────────────────────────────────
+// -----------------------------------------------------------------------------
 // RequestParticipant
-// ─────────────────────────────────────────────────────────────────────────────
+// -----------------------------------------------------------------------------
 
 /**
  * @brief Côté participant du protocole FIPA Request.
@@ -293,7 +293,7 @@ public:
 
     bool done() override { return false; }
 
-    // ── Callbacks à surcharger ──────────────────────────────────────────────
+    // -- Callbacks à surcharger ----------------------------------------------
 
     /**
      * Appelé avant handleRequest().

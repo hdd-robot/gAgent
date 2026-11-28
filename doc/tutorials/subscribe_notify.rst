@@ -1,4 +1,4 @@
-9 — Le protocole Subscribe-Notify
+9 - Le protocole Subscribe-Notify
 ==================================
 
 Le protocole **Subscribe-Notify** est le protocole d'**abonnement et de
@@ -21,17 +21,17 @@ alors des notifications automatiques à tous ses abonnés, à chaque
 .. code-block:: text
 
    Abonné (Subscriber)              Éditeur (Publisher)
-           │                               │
-           │────── SUBSCRIBE ──────────────►│  "abonne-moi"
-           │◄───── AGREE ───────────────────│  "abonnement accepté"
-           │                               │
-           │                          [événement]
-           │◄───── INFORM ──────────────────│  notification 1
-           │◄───── INFORM ──────────────────│  notification 2
-           │◄───── INFORM ──────────────────│  notification 3
-           │                               │
-           │────── CANCEL ─────────────────►│  "je me désabonne"
-           │◄───── INFORM ──────────────────│  dernier message (optionnel)
+           |                               |
+           |------ SUBSCRIBE -------------->|  "abonne-moi"
+           |<----- AGREE -------------------|  "abonnement accepté"
+           |                               |
+           |                          [événement]
+           |<----- INFORM ------------------|  notification 1
+           |<----- INFORM ------------------|  notification 2
+           |<----- INFORM ------------------|  notification 3
+           |                               |
+           |------ CANCEL ----------------->|  "je me désabonne"
+           |<----- INFORM ------------------|  dernier message (optionnel)
 
 Ce qui distingue ce protocole des autres : **la conversation ne se
 termine pas après un seul échange**. L'éditeur continue d'envoyer des
@@ -45,25 +45,25 @@ Un éditeur peut avoir plusieurs abonnés en même temps. Chaque appel à
 
 .. code-block:: text
 
-   Abonné A ─────SUBSCRIBE──────►
-   Abonné B ─────SUBSCRIBE──────► Éditeur
-   Abonné C ─────SUBSCRIBE──────►
-                                  │
+   Abonné A -----SUBSCRIBE------>
+   Abonné B -----SUBSCRIBE------> Éditeur
+   Abonné C -----SUBSCRIBE------>
+                                  |
                              [événement]
-                                  │
-                    ◄──INFORM──── │ → A
-                    ◄──INFORM──── │ → B
-                    ◄──INFORM──── │ → C
+                                  |
+                    <--INFORM---- | > A
+                    <--INFORM---- | > B
+                    <--INFORM---- | > C
 
 Les deux rôles
 ---------------
 
-- **L'abonné** (``SubscribeInitiator``) — s'abonne, reçoit les
+- **L'abonné** (``SubscribeInitiator``) - s'abonne, reçoit les
   notifications, peut se désabonner
-- **L'éditeur** (``SubscribeParticipant``) — gère les abonnements,
+- **L'éditeur** (``SubscribeParticipant``) - gère les abonnements,
   publie les notifications quand l'état change
 
-L'abonné — ``SubscribeInitiator``
+L'abonné - ``SubscribeInitiator``
 -----------------------------------
 
 L'abonné gère automatiquement l'envoi du ``SUBSCRIBE``, l'attente du
@@ -75,13 +75,13 @@ les méthodes qui vous intéressent.
 .. code-block:: cpp
 
    SubscribeInitiator(ag, "mon-nom", "editeur", "sujet", "ontologie", timeout_ms)
-   //                 │    │          │           │         │            │
-   //                 │    │          │           │         │            └ délai pour recevoir le AGREE
-   //                 │    │          │           │         └ optionnel
-   //                 │    │          │           └ sujet de l'abonnement (contenu du SUBSCRIBE)
-   //                 │    │          └ nom de l'éditeur
-   //                 │    └ votre nom
-   //                 └ this
+   //                 |    |          |           |         |            |
+   //                 |    |          |           |         |            + délai pour recevoir le AGREE
+   //                 |    |          |           |         + optionnel
+   //                 |    |          |           + sujet de l'abonnement (contenu du SUBSCRIBE)
+   //                 |    |          + nom de l'éditeur
+   //                 |    + votre nom
+   //                 + this
 
 **Méthodes à surcharger :**
 
@@ -94,15 +94,15 @@ les méthodes qui vous intéressent.
      - Appelée quand...
    * - ``handleNotify(msg)``
      - Non
-     - Une notification arrive — ``msg`` contient la valeur publiée
+     - Une notification arrive - ``msg`` contient la valeur publiée
    * - ``handleRefuse(msg)``
      - Non
      - L'éditeur a refusé l'abonnement
    * - ``shouldCancel()``
      - Non
-     - Appelée périodiquement — retourner ``true`` pour se désabonner
+     - Appelée périodiquement - retourner ``true`` pour se désabonner
 
-**Exemple — surveiller la température d'un capteur :**
+**Exemple - surveiller la température d'un capteur :**
 
 .. code-block:: cpp
 
@@ -139,7 +139,7 @@ les méthodes qui vous intéressent.
        }
    };
 
-L'éditeur — ``SubscribeParticipant``
+L'éditeur - ``SubscribeParticipant``
 --------------------------------------
 
 L'éditeur gère la liste des abonnés et envoie les notifications. Vous
@@ -160,7 +160,7 @@ un abonnement, puis appelez ``notify()`` quand l'état change.
      - Retourner ``true`` pour accepter, ``false`` pour refuser
    * - ``handleCancel(subscriber)``
      - Non
-     - Appelée quand un abonné se désabonne — retourner un dernier message (ou ``""`` pour rien)
+     - Appelée quand un abonné se désabonne - retourner un dernier message (ou ``""`` pour rien)
 
 **Méthodes disponibles :**
 
@@ -177,7 +177,7 @@ un abonnement, puis appelez ``notify()`` quand l'état change.
    * - ``subscriberCount()``
      - Retourne le nombre d'abonnés actifs
 
-**Exemple — capteur qui publie la température toutes les secondes :**
+**Exemple - capteur qui publie la température toutes les secondes :**
 
 .. code-block:: cpp
 
@@ -249,7 +249,7 @@ Exemple complet
    using namespace gagent;
    using namespace gagent::protocols;
 
-   // ── Le capteur : publie la température toutes les secondes ───────────────
+   // -- Le capteur : publie la température toutes les secondes ---------------
 
    class CapteurBehaviour : public SubscribeParticipant {
        int temp_ = 20;
@@ -280,7 +280,7 @@ Exemple complet
        }
    };
 
-   // ── Le moniteur : s'abonne et affiche 5 notifications puis se désabonne ──
+   // -- Le moniteur : s'abonne et affiche 5 notifications puis se désabonne --
 
    class MoniteurBehaviour : public SubscribeInitiator {
        int count_ = 0;
@@ -304,7 +304,7 @@ Exemple complet
        }
    };
 
-   // ── main ─────────────────────────────────────────────────────────────────
+   // -- main -----------------------------------------------------------------
 
    int main() {
        AgentCore::initAgentSystem();
@@ -344,12 +344,12 @@ Résumé
    * - ``SubscribeParticipant``
      - Gère les abonnements, publie les notifications
    * - ``handleNotify(msg)``
-     - Côté abonné — appelée à chaque notification reçue
+     - Côté abonné - appelée à chaque notification reçue
    * - ``shouldCancel()``
-     - Côté abonné — retourner ``true`` pour se désabonner
+     - Côté abonné - retourner ``true`` pour se désabonner
    * - ``handleSubscribe(msg)``
-     - Côté éditeur — accepter (``true``) ou refuser (``false``) un abonnement
+     - Côté éditeur - accepter (``true``) ou refuser (``false``) un abonnement
    * - ``notify(contenu)``
-     - Côté éditeur — envoyer une notification à tous les abonnés
+     - Côté éditeur - envoyer une notification à tous les abonnés
    * - ``subscriberCount()``
-     - Côté éditeur — nombre d'abonnés actifs
+     - Côté éditeur - nombre d'abonnés actifs

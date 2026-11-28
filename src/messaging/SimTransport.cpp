@@ -1,5 +1,5 @@
 /*
- * SimTransport.cpp — voir include/gagent/messaging/SimTransport.hpp
+ * SimTransport.cpp - voir include/gagent/messaging/SimTransport.hpp
  */
 
 #include <gagent/messaging/SimTransport.hpp>

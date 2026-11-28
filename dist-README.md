@@ -1,4 +1,4 @@
-# gAgent — Kit de développement
+# gAgent - Kit de développement
 
 Bienvenue dans le kit de développement **gAgent**, une plateforme
 multi-agents C++17 conforme au standard FIPA ACL.
@@ -9,40 +9,41 @@ multi-agents C++17 conforme au standard FIPA ACL.
 
 ```
 dist/
-├── README.md               ← vous êtes ici
-│
-├── src/                    ← projet de démarrage (copiez ce dossier)
-│   ├── main.cpp            ← exemple : un agent qui dit Hello 5 fois
-│   ├── CMakeLists.txt      ← configuration CMake prête à l'emploi
-│   └── README.md           ← guide rapide du projet exemple
-│
-├── include/                ← headers publics à inclure dans vos projets
-│   └── gagent/
-│       ├── core/           ← Agent, Behaviour, AgentCore, AgentID…
-│       ├── messaging/      ← ACLMessage, AclMQ (acl_send / acl_receive)
-│       ├── protocols/      ← Request, ContractNet, SubscribeNotify
-│       ├── platform/       ← AMSClient, DFClient (annuaires FIPA)
-│       ├── env/            ← Environnement, VisualAgent
-│       ├── python/         ← LlmAgent, PythonBehaviour (agents LLM)
-│       ├── tools/          ← ToolRegistry, validateurs (outils et garde-fou)
-│       ├── planning/       ← PddlPlanner, PddlPlanValidator (plans PDDL, S-Planner)
-│       ├── time/           ← horloges (réelle, virtuelle)
-│       ├── random/         ← générateur et lois reproductibles
-│       └── utils/          ← Logger, ErrorHandler
-│
-├── python/
-│   └── gagent_py/          ← bibliothèque Python des agents LLM (+ fournisseurs)
-│
-├── lib/
-│   ├── libgagent.so        ← bibliothèque à lier dans vos projets
-│   ├── libgagent_splanner.so ← validateur de plans PDDL (gAgent::gagent_splanner)
-│   └── cmake/gAgent/       ← fichiers CMake pour find_package(gAgent)
-│
-└── bin/
-    ├── agentplatform       ← daemon FIPA : lance AMS + DF
-    ├── agentmanager        ← CLI : liste, surveille et contrôle les agents
-    ├── agentmonitor        ← affiche les logs des agents en temps réel
-    └── agentview           ← visualisation web (http://localhost:8080)
++-- README.md               < vous êtes ici
++-- LICENSE                 < licence GPL-3.0-or-later
+|
++-- src/                    < projet de démarrage (copiez ce dossier)
+|   +-- main.cpp            < exemple : un agent qui dit Hello 5 fois
+|   +-- CMakeLists.txt      < configuration CMake prête à l'emploi
+|   +-- README.md           < guide rapide du projet exemple
+|
++-- include/                < headers publics à inclure dans vos projets
+|   +-- gagent/
+|       +-- core/           < Agent, Behaviour, AgentCore, AgentID.
+|       +-- messaging/      < ACLMessage, AclMQ (acl_send / acl_receive)
+|       +-- protocols/      < Request, ContractNet, SubscribeNotify
+|       +-- platform/       < AMSClient, DFClient (annuaires FIPA)
+|       +-- env/            < Environnement, VisualAgent
+|       +-- python/         < LlmAgent, PythonBehaviour (agents LLM)
+|       +-- tools/          < ToolRegistry, validateurs (outils et garde-fou)
+|       +-- planning/       < PddlPlanner, PddlPlanValidator (plans PDDL, S-Planner)
+|       +-- time/           < horloges (réelle, virtuelle)
+|       +-- random/         < générateur et lois reproductibles
+|       +-- utils/          < Logger, ErrorHandler
+|
++-- python/
+|   +-- gagent_py/          < bibliothèque Python des agents LLM (+ fournisseurs)
+|
++-- lib/
+|   +-- libgagent.so        < bibliothèque à lier dans vos projets
+|   +-- libgagent_splanner.so < validateur de plans PDDL (gAgent::gagent_splanner)
+|   +-- cmake/gAgent/       < fichiers CMake pour find_package(gAgent)
+|
++-- bin/
+    +-- agentplatform       < daemon FIPA : lance AMS + DF
+    +-- agentmanager        < CLI : liste, surveille et contrôle les agents
+    +-- agentmonitor        < affiche les logs des agents en temps réel
+    +-- agentview           < visualisation web (http://localhost:8080)
 ```
 
 ---
@@ -117,7 +118,7 @@ cmake --build .
 ## Lancer la plateforme FIPA (optionnel)
 
 La plateforme fournit l'annuaire des agents (AMS) et des services (DF).
-Elle est optionnelle — vos agents fonctionnent sans elle — mais
+Elle est optionnelle - vos agents fonctionnent sans elle - mais
 recommandée pour superviser votre système.
 
 ```bash
@@ -131,7 +132,7 @@ recommandée pour superviser votre système.
 ./bin/agentmanager watch
 
 # Visualisation web
-./bin/agentview    # → ouvrir http://localhost:8080
+./bin/agentview    # -> ouvrir http://localhost:8080
 ```
 
 ---

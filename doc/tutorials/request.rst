@@ -1,4 +1,4 @@
-7 — Le protocole Request
+7 - Le protocole Request
 =========================
 
 Le protocole **Request** est le plus simple et le plus courant des
@@ -16,15 +16,15 @@ scénario.
 .. code-block:: text
 
    Demandeur                        Exécuteur
-       │                                │
-       │──────── REQUEST ───────────────►│  "fais ceci"
-       │                                │
-       │◄─────── INFORM ─────────────────│  succès, voici le résultat
-       │   ou    REFUSE                  │  refus, voici pourquoi
-       │   ou    AGREE + INFORM          │  accepté, résultat à venir
-       │   ou    AGREE + FAILURE         │  accepté, mais échec en cours d'exécution
+       |                                |
+       |-------- REQUEST --------------->|  "fais ceci"
+       |                                |
+       |<------- INFORM -----------------|  succès, voici le résultat
+       |   ou    REFUSE                  |  refus, voici pourquoi
+       |   ou    AGREE + INFORM          |  accepté, résultat à venir
+       |   ou    AGREE + FAILURE         |  accepté, mais échec en cours d'exécution
 
-Le cas le plus fréquent est **REQUEST → INFORM** : la demande aboutit
+Le cas le plus fréquent est **REQUEST -> INFORM** : la demande aboutit
 directement. Les autres cas permettent de gérer les situations plus
 complexes.
 
@@ -41,12 +41,12 @@ la demande ou si elle s'est perdue en chemin.
 Les deux rôles
 ---------------
 
-- **L'initiateur** (``RequestInitiator``) — celui qui formule la demande
+- **L'initiateur** (``RequestInitiator``) - celui qui formule la demande
   et gère les différentes réponses possibles
-- **Le participant** (``RequestParticipant``) — celui qui reçoit les
+- **Le participant** (``RequestParticipant``) - celui qui reçoit les
   demandes, les traite et renvoie une réponse
 
-L'initiateur — ``RequestInitiator``
+L'initiateur - ``RequestInitiator``
 -------------------------------------
 
 L'initiateur envoie la requête et attend la réponse. Vous n'implémentez
@@ -57,13 +57,13 @@ que les méthodes correspondant aux réponses qui vous intéressent.
 .. code-block:: cpp
 
    RequestInitiator(ag, "mon-nom", "nom-cible", "contenu", "ontologie", timeout_ms)
-   //               │    │          │             │           │            │
-   //               │    │          │             │           │            └ délai max (ms)
-   //               │    │          │             │           └ optionnel
-   //               │    │          │             └ ce que vous demandez
-   //               │    │          └ à qui vous envoyez la demande
-   //               │    └ votre nom
-   //               └ this (l'agent)
+   //               |    |          |             |           |            |
+   //               |    |          |             |           |            + délai max (ms)
+   //               |    |          |             |           + optionnel
+   //               |    |          |             + ce que vous demandez
+   //               |    |          + à qui vous envoyez la demande
+   //               |    + votre nom
+   //               + this (l'agent)
 
 **Méthodes à surcharger :**
 
@@ -76,10 +76,10 @@ que les méthodes correspondant aux réponses qui vous intéressent.
      - Appelée quand...
    * - ``handleInform(msg)``
      - Non
-     - La demande a abouti — ``msg`` contient le résultat
+     - La demande a abouti - ``msg`` contient le résultat
    * - ``handleRefuse(msg)``
      - Non
-     - La demande a été refusée — ``msg`` contient la raison
+     - La demande a été refusée - ``msg`` contient la raison
    * - ``handleFailure(msg)``
      - Non
      - L'exécuteur avait accepté mais a échoué
@@ -90,7 +90,7 @@ que les méthodes correspondant aux réponses qui vous intéressent.
      - Non
      - Aucune réponse dans le délai imparti
 
-**Exemple — demander un calcul :**
+**Exemple - demander un calcul :**
 
 .. code-block:: cpp
 
@@ -123,14 +123,14 @@ que les méthodes correspondant aux réponses qui vous intéressent.
        }
    };
 
-Le participant — ``RequestParticipant``
+Le participant - ``RequestParticipant``
 -----------------------------------------
 
 Le participant tourne en continu, écoute les demandes entrantes, et pour
 chacune appelle ``handleRequest()`` pour construire la réponse.
 
 Vous n'implémentez qu'**une seule méthode** : ``handleRequest()``. Elle
-reçoit la demande et doit retourner un message de réponse — soit
+reçoit la demande et doit retourner un message de réponse - soit
 ``INFORM`` avec le résultat, soit ``REFUSE`` ou ``FAILURE`` selon le cas.
 
 .. code-block:: cpp
@@ -169,7 +169,7 @@ Pour refuser une demande :
        // sinon traiter normalement...
    }
 
-Cas avec AGREE — traitement long
+Cas avec AGREE - traitement long
 ----------------------------------
 
 Quand le traitement prend du temps, le participant peut envoyer un
@@ -178,8 +178,8 @@ l'``INFORM`` une fois le travail terminé (FIPA SC00026H §3.4).
 
 Il suffit de surcharger **deux méthodes** dans ``RequestParticipant`` :
 
-- ``prepareAgree()`` — retourner ``true`` pour déclencher l'envoi automatique du ``AGREE``
-- ``handleRequest()`` — votre traitement (peut bloquer, le ``AGREE`` est déjà parti)
+- ``prepareAgree()`` - retourner ``true`` pour déclencher l'envoi automatique du ``AGREE``
+- ``handleRequest()`` - votre traitement (peut bloquer, le ``AGREE`` est déjà parti)
 
 .. note::
 
@@ -197,13 +197,13 @@ Il suffit de surcharger **deux méthodes** dans ``RequestParticipant`` :
        ServiceLent(Agent* ag)
            : RequestParticipant(ag, "service-lent") {}
 
-       // Retourner true → AGREE envoyé automatiquement avant handleRequest()
+       // Retourner true -> AGREE envoyé automatiquement avant handleRequest()
        bool prepareAgree(const ACLMessage& /*req*/) override {
            return true;
        }
 
        ACLMessage handleRequest(const ACLMessage& req) override {
-           // Le demandeur a déjà reçu AGREE — on peut prendre le temps nécessaire
+           // Le demandeur a déjà reçu AGREE - on peut prendre le temps nécessaire
            std::this_thread::sleep_for(std::chrono::seconds(3));
 
            ACLMessage rep = req.createReply(ACLMessage::Performative::INFORM);
@@ -236,16 +236,16 @@ Le flux complet est alors :
 .. code-block:: text
 
    Client                    ServiceLent
-     │──── REQUEST ──────────────►│
-     │                            │  prepareAgree() retourne true
-     │◄─── AGREE ─────────────────│  "j'ai reçu, je travaille"
-     │                            │  handleRequest() s'exécute (3s)
-     │◄─── INFORM ────────────────│  "traitement terminé"
+     |---- REQUEST -------------->|
+     |                            |  prepareAgree() retourne true
+     |<--- AGREE -----------------|  "j'ai reçu, je travaille"
+     |                            |  handleRequest() s'exécute (3s)
+     |<--- INFORM ----------------|  "traitement terminé"
 
 .. note::
 
    Si ``prepareAgree()`` n'est pas surchargée (ou retourne ``false``),
-   le comportement par défaut est **REQUEST → INFORM direct** — aucun
+   le comportement par défaut est **REQUEST -> INFORM direct** - aucun
    ``AGREE`` n'est envoyé. C'est le cas le plus fréquent pour les
    traitements rapides.
 
@@ -264,7 +264,7 @@ Exemple complet
    using namespace gagent::protocols;
    using namespace gagent::messaging;
 
-   // ── Le service : répond aux demandes de calcul ───────────────────────────
+   // -- Le service : répond aux demandes de calcul ---------------------------
 
    class ServiceCalcul : public RequestParticipant {
    public:
@@ -288,7 +288,7 @@ Exemple complet
        }
    };
 
-   // ── Le client : envoie une demande et traite la réponse ──────────────────
+   // -- Le client : envoie une demande et traite la réponse ------------------
 
    class DemandeCalcul : public RequestInitiator {
    public:
@@ -315,7 +315,7 @@ Exemple complet
        }
    };
 
-   // ── main ─────────────────────────────────────────────────────────────────
+   // -- main -----------------------------------------------------------------
 
    int main() {
        AgentCore::initAgentSystem();
@@ -351,12 +351,12 @@ Résumé
    * - ``RequestParticipant``
      - Écoute les demandes en continu, retourne une réponse via ``handleRequest()``
    * - ``handleRequest()``
-     - Seule méthode obligatoire côté participant — retourner INFORM, REFUSE ou FAILURE
+     - Seule méthode obligatoire côté participant - retourner INFORM, REFUSE ou FAILURE
    * - ``handleInform()``
-     - Côté initiateur — la demande a abouti
+     - Côté initiateur - la demande a abouti
    * - ``handleRefuse()``
-     - Côté initiateur — la demande a été refusée
+     - Côté initiateur - la demande a été refusée
    * - ``handleTimeout()``
-     - Côté initiateur — pas de réponse dans le délai
+     - Côté initiateur - pas de réponse dans le délai
    * - ``prepareAgree()``
-     - Côté participant — retourner ``true`` pour envoyer ``AGREE`` avant le traitement
+     - Côté participant - retourner ``true`` pour envoyer ``AGREE`` avant le traitement

@@ -4,8 +4,8 @@
  *
  * Two output modes (independent, both can be active simultaneously):
  *
- *   1. Text log  — human-readable, controlled by setLogFile() / LOG_* macros
- *   2. JSON Lines — structured, one JSON object per line, activated by the
+ *   1. Text log  - human-readable, controlled by setLogFile() / LOG_* macros
+ *   2. JSON Lines - structured, one JSON object per line, activated by the
  *                   GAGENT_LOG environment variable (path to .jsonl file)
  *
  * JSON line format:
@@ -70,7 +70,7 @@ public:
         return log_file_.is_open();
     }
 
-    // ── Text log ─────────────────────────────────────────────────────────────
+    // -- Text log -------------------------------------------------------------
 
     void log(LogLevel level, const std::string& message,
              const std::string& source = "") {
@@ -146,7 +146,7 @@ public:
         log(LogLevel::CRITICAL, msg, src);
     }
 
-    // ── JSON Lines structured log ─────────────────────────────────────────────
+    // -- JSON Lines structured log ---------------------------------------------
 
     /**
      * Emit one JSON line.

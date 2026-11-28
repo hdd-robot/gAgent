@@ -2,7 +2,7 @@ PROJECT_NAME           = "gAgent"
 PROJECT_NUMBER         = "0.9.0"
 PROJECT_BRIEF          = "FIPA-compliant Multi-Agent Platform for Neuro-Symbolic Planning"
 
-# Sortie XML uniquement (pour Breathe → Sphinx)
+# Sortie XML uniquement (pour Breathe -> Sphinx)
 OUTPUT_DIRECTORY       = doc/_doxygen
 GENERATE_HTML          = NO
 GENERATE_LATEX         = NO

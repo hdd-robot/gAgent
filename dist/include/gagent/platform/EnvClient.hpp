@@ -1,9 +1,9 @@
 /*
- * EnvClient.hpp — Client pour le socket de l'Environnement gAgent
+ * EnvClient.hpp - Client pour le socket de l'Environnement gAgent
  *
  * Protocole (ligne par commande) :
- *   GET_AGENTS  → JSON {"width":N,"height":N,"agents":[...]}
- *   GET_NSAP    → JSON {"count":N,"snaps":[{"seq":N,"timestamp":"..."},...]}
+ *   GET_AGENTS  -> JSON {"width":N,"height":N,"agents":[...]}
+ *   GET_NSAP    -> JSON {"count":N,"snaps":[{"seq":N,"timestamp":"..."},...]}
  */
 
 #ifndef GAGENT_ENVCLIENT_HPP_

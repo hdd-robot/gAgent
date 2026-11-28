@@ -1,5 +1,5 @@
 /*
- * AclMQ.cpp — Définitions des singletons de transport ZeroMQ
+ * AclMQ.cpp - Définitions des singletons de transport ZeroMQ
  *
  * Ces symboles sont volontairement définis ici (dans libgagent.so) et non
  * dans le header, afin qu'il n'existe qu'une seule instance de PullCache,
@@ -61,7 +61,7 @@ PushCache& PushCache::instance()
     return inst;
 }
 
-// ── ZmqReader ────────────────────────────────────────────────────────────────
+// -- ZmqReader ----------------------------------------------------------------
 
 struct ZmqReader::Impl {
     std::mutex                       m;
@@ -228,7 +228,7 @@ void ZmqReader::loop()
     }
 }
 
-// ── Redirection de l'API libre ───────────────────────────────────────────────
+// -- Redirection de l'API libre -----------------------------------------------
 
 namespace {
 std::mutex                    g_redirect_mtx;

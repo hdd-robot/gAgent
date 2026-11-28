@@ -1,10 +1,10 @@
 """
-gagent_py.llm — Brancher un vrai LLM sur un agent gAgent, outils compris
+gagent_py.llm - Brancher un vrai LLM sur un agent gAgent, outils compris
 
-Un « fournisseur » traduit entre gAgent et l'API d'un LLM : il envoie la
+Un 'fournisseur' traduit entre gAgent et l'API d'un LLM : il envoie la
 question et la liste des outils de l'agent C++ dans le format du service,
 reconnaît dans la réponse les demandes d'outils, les transforme en actions
-« call », renvoie au LLM les résultats (tool_result) et, à la fin, répond au
+'call', renvoie au LLM les résultats (tool_result) et, à la fin, répond au
 message ACL d'origine.
 
     import gagent_py
@@ -23,11 +23,11 @@ ou, dans son propre agent :
             return llm.on_tool_result(self, result)
 
 Fournisseurs :
-    "anthropic"  Claude, SDK officiel « anthropic » (pip install anthropic) ;
+    "anthropic"  Claude, SDK officiel 'anthropic' (pip install anthropic) ;
                  clé : ANTHROPIC_API_KEY ; modèle par défaut claude-opus-5-5.
-    "openai"     SDK « openai » (pip install openai) ; clé : OPENAI_API_KEY.
+    "openai"     SDK 'openai' (pip install openai) ; clé : OPENAI_API_KEY.
     "ollama"     LLM local (https://ollama.com), via son API compatible
-                 OpenAI (SDK « openai ») ; adresse : OLLAMA_BASE_URL ou
+                 OpenAI (SDK 'openai') ; adresse : OLLAMA_BASE_URL ou
                  http://localhost:11434/v1.
     "echo"       sans LLM : renvoie le message reçu (essais, pas de clé).
 
@@ -36,7 +36,7 @@ connect(..., client=faux_client) remplace le client du SDK.
 
 Chaque conversation ACL (conversation_id, sinon l'expéditeur) a son propre
 historique, gardé en entier ; LLM.forget(conversation_id) l'oublie. Une
-panne du LLM (réseau, clé refusée…) donne une réponse « failure » avec la
+panne du LLM (réseau, clé refusée...) donne une réponse 'failure' avec la
 raison, sans arrêter le script. Le garde-fou reste côté C++ : un outil refusé revient au LLM
 comme une erreur, avec la raison, et le LLM peut proposer autre chose.
 """
@@ -52,7 +52,7 @@ from .agent import ACLMessage, Agent, ToolResult
 __all__ = ["connect", "LLM", "Assistant", "Turn"]
 
 
-# ── Ce que les fournisseurs se partagent ────────────────────────────────────
+# -- Ce que les fournisseurs se partagent ------------------------------------
 
 class Turn:
     """Une réponse du LLM : du texte et/ou des demandes d'outils."""
@@ -83,7 +83,7 @@ class Backend:
 
 
 class AnthropicBackend(Backend):
-    """Claude, par le SDK officiel « anthropic » (API Messages)."""
+    """Claude, par le SDK officiel 'anthropic' (API Messages)."""
 
     def __init__(self, model: str = "claude-opus-5-5", max_tokens: int = 16000,
                  client: Any = None, fallbacks: bool = True, **client_kwargs):
@@ -91,7 +91,7 @@ class AnthropicBackend(Backend):
             try:
                 import anthropic
             except ImportError as e:
-                raise ImportError("fournisseur « anthropic » : pip install anthropic") from e
+                raise ImportError("fournisseur 'anthropic' : pip install anthropic") from e
             client = anthropic.Anthropic(**client_kwargs)
         self.client = client
         self.model = model
@@ -138,7 +138,7 @@ class AnthropicBackend(Backend):
 
 
 class OpenAIBackend(Backend):
-    """API Chat Completions d'OpenAI, et API compatibles (Ollama, vLLM…)."""
+    """API Chat Completions d'OpenAI, et API compatibles (Ollama, vLLM...)."""
 
     def __init__(self, model: str, client: Any = None, max_tokens: Optional[int] = None,
                  **client_kwargs):
@@ -146,7 +146,7 @@ class OpenAIBackend(Backend):
             try:
                 import openai
             except ImportError as e:
-                raise ImportError("fournisseur « openai » / « ollama » : pip install openai") from e
+                raise ImportError("fournisseur 'openai' / 'ollama' : pip install openai") from e
             client = openai.OpenAI(**client_kwargs)
         self.client = client
         self.model = model
@@ -223,7 +223,7 @@ def connect(provider: str, model: Optional[str] = None, **kwargs) -> "LLM":
     Arguments communs : system (prompt système ; par défaut celui envoyé par
     l'agent C++), max_rounds (tours d'outils au plus par message, 8),
     client (client du SDK, pour les tests). Les autres arguments vont au
-    fournisseur (max_tokens, base_url, api_key…).
+    fournisseur (max_tokens, base_url, api_key...).
     """
     system = kwargs.pop("system", None)
     max_rounds = kwargs.pop("max_rounds", 8)
@@ -232,11 +232,11 @@ def connect(provider: str, model: Optional[str] = None, **kwargs) -> "LLM":
         backend: Backend = AnthropicBackend(model=model or "claude-opus-5-5", **kwargs)
     elif p == "openai":
         if not model:
-            raise ValueError("fournisseur « openai » : préciser model=…")
+            raise ValueError("fournisseur 'openai' : préciser model=...")
         backend = OpenAIBackend(model=model, **kwargs)
     elif p == "ollama":
         if not model:
-            raise ValueError("fournisseur « ollama » : préciser model=… (ex. « llama3.1 »)")
+            raise ValueError("fournisseur 'ollama' : préciser model=... (ex. 'llama3.1')")
         if "client" not in kwargs:
             kwargs.setdefault("base_url", os.environ.get("OLLAMA_BASE_URL",
                                                          "http://localhost:11434/v1"))
@@ -250,7 +250,7 @@ def connect(provider: str, model: Optional[str] = None, **kwargs) -> "LLM":
     return LLM(backend, system=system, max_rounds=max_rounds)
 
 
-# ── La boucle : question → outils → réponse ─────────────────────────────────
+# -- La boucle : question > outils > réponse ---------------------------------
 
 class _Conversation:
     def __init__(self, msg: ACLMessage, state: list):
@@ -258,7 +258,7 @@ class _Conversation:
         self.state = state                     # historique du fournisseur
         self.order: List[str] = []             # identifiants du tour, dans l'ordre
         self.results: Dict[str, Tuple[str, bool]] = {}
-        self.pending: Dict[str, str] = {}      # call_id gAgent → identifiant du fournisseur
+        self.pending: Dict[str, str] = {}      # call_id gAgent -> identifiant du fournisseur
         self.rounds = 0
         self.queue: List[ACLMessage] = []      # messages arrivés pendant un tour d'outils
 
@@ -277,7 +277,7 @@ class LLM:
         self.max_rounds = max_rounds
         self.performative = performative
         self._convs: Dict[str, _Conversation] = {}
-        self._by_call: Dict[str, str] = {}     # call_id gAgent → clé de conversation
+        self._by_call: Dict[str, str] = {}     # call_id gAgent -> clé de conversation
 
     @staticmethod
     def _key(msg: ACLMessage) -> str:
@@ -335,7 +335,7 @@ class LLM:
             conv.rounds += 1
             try:
                 turn = self.backend.complete(conv.state, getattr(agent, "tools", []))
-            except Exception as e:   # réseau, clé refusée, quota… : l'agent répond quand même
+            except Exception as e:   # réseau, clé refusée, quota... : l'agent répond quand même
                 return self._finish(agent, key, "failure", f"erreur du LLM : {e}")
             if turn.refused:
                 return self._finish(agent, key, "failure", "le modèle a refusé de répondre")

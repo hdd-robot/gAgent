@@ -1,4 +1,4 @@
-12 — Coder un environnement simple
+12 - Coder un environnement simple
 ====================================
 
 Dans ce tutoriel, vous allez créer un environnement 2D avec trois agents
@@ -8,7 +8,7 @@ horizontalement, et un qui patrouille verticalement.
 L'environnement
 ----------------
 
-Commencez par définir votre environnement. La carte fait 600 × 300 pixels,
+Commencez par définir votre environnement. La carte fait 600 x 300 pixels,
 et les attributs s'appellent ``x``, ``y``, ``color``, etc.
 
 .. code-block:: cpp
@@ -56,7 +56,7 @@ Fonctions utilitaires
 ----------------------
 
 Ces deux fonctions factorisent l'initialisation et la mise à jour de
-position — vous les réutiliserez dans chaque agent.
+position - vous les réutiliserez dans chaque agent.
 
 .. code-block:: cpp
 
@@ -220,10 +220,10 @@ Lancer la simulation
 
 .. code-block:: bash
 
-   # Terminal 1 — visualisation web
+   # Terminal 1 - visualisation web
    ./bin/agentview
 
-   # Terminal 2 — lancer la simulation
+   # Terminal 2 - lancer la simulation
    ./build/ma_simulation
 
 Ouvrez ``http://localhost:8080`` dans votre navigateur : les trois agents

@@ -1,4 +1,4 @@
-2 — Structurer son main
+2 - Structurer son main
 ========================
 
 Tout programme gAgent suit le même squelette dans ``main()``.
@@ -33,7 +33,7 @@ Le squelette de base
        return 0;
    }
 
-``initAgentSystem()`` — préparer l'environnement
+``initAgentSystem()`` - préparer l'environnement
 -------------------------------------------------
 
 C'est la première chose à appeler, **avant tout**. Elle prépare
@@ -47,9 +47,9 @@ l'environnement dans lequel vos agents vont vivre :
   quand même en mode autonome.
 
 Pensez à ``initAgentSystem()`` comme à l'allumage du tableau de bord
-avant de démarrer le moteur — on le fait une seule fois, en premier.
+avant de démarrer le moteur - on le fait une seule fois, en premier.
 
-``agent.init()`` — démarrer un agent
+``agent.init()`` - démarrer un agent
 --------------------------------------
 
 C'est ici que l'agent prend vie. Dès l'appel à ``init()``, l'agent
@@ -64,7 +64,7 @@ pas à attendre qu'il ait fini pour continuer à lancer d'autres agents.
 
 Vous pouvez lancer autant d'agents que vous voulez à la suite.
 
-``syncAgentSystem()`` — attendre la fin
+``syncAgentSystem()`` - attendre la fin
 -----------------------------------------
 
 ``syncAgentSystem()`` met le programme principal en attente jusqu'à ce
@@ -84,11 +84,11 @@ Arrêter la simulation
 
 La simulation s'arrête de deux façons :
 
-- **Naturellement** — quand un agent a terminé tout son travail (tous ses
+- **Naturellement** - quand un agent a terminé tout son travail (tous ses
   behaviours sont finis), il s'éteint de lui-même. Quand tous les agents
   sont éteints, le programme se termine.
 
-- **Ctrl+C** — à tout moment, Ctrl+C arrête proprement l'ensemble des
+- **Ctrl+C** - à tout moment, Ctrl+C arrête proprement l'ensemble des
   agents. C'est ``initAgentSystem()`` qui a mis cela en place.
 
 .. note::
@@ -96,7 +96,7 @@ La simulation s'arrête de deux façons :
    Pour éteindre un agent spécifique depuis le code sans tout arrêter,
    utilisez ``agent.doDelete()``.
 
-``setup()`` — donner ses tâches à l'agent
+``setup()`` - donner ses tâches à l'agent
 ------------------------------------------
 
 ``setup()`` est la méthode que vous implémentez dans votre agent pour lui
@@ -117,7 +117,7 @@ ajoutez des behaviours avec ``addBehaviour()``.
 Si vous ajoutez plusieurs behaviours, ils s'exécutent tous **en même
 temps**, chacun de façon indépendante.
 
-``action()`` et ``done()`` — le cycle d'un behaviour
+``action()`` et ``done()`` - le cycle d'un behaviour
 ------------------------------------------------------
 
 Un behaviour est une tâche que l'agent répète en boucle. Le moteur
@@ -126,11 +126,11 @@ indique que c'est terminé.
 
 .. code-block:: text
 
-   ┌──────────────────────────────────┐
-   │  Est-ce terminé ? (done())       │
-   │    Non  →  exécuter (action()) ──┤
-   │    Oui  →  s'arrêter             │
-   └──────────────────────────────────┘
+   +----------------------------------+
+   |  Est-ce terminé ? (done())       |
+   |    Non  >  exécuter (action()) --+
+   |    Oui  >  s'arrêter             |
+   +----------------------------------+
 
 Vous avez aussi deux méthodes optionnelles pour préparer et nettoyer :
 
@@ -165,6 +165,6 @@ Vous avez aussi deux méthodes optionnelles pour préparer et nettoyer :
 
    Si vous voulez un behaviour qui tourne indéfiniment sans condition d'arrêt,
    faites hériter votre classe de ``CyclicBehaviour`` au lieu de ``Behaviour``
-   — vous n'avez alors pas besoin d'implémenter ``done()``.
+   - vous n'avez alors pas besoin d'implémenter ``done()``.
    Pour une tâche qui ne s'exécute qu'une seule fois, utilisez
    ``OneShotBehaviour``.

@@ -15,12 +15,12 @@ Hiérarchie
 .. code-block:: text
 
    Behaviour
-   ├── SimpleBehaviour
-   │   ├── OneShotBehaviour    action() appelé une fois, done() = true
-   │   ├── CyclicBehaviour     action() en boucle infinie, done() = false (final)
-   │   ├── WakerBehaviour      attend N ms puis appelle onWake()
-   │   └── TickerBehaviour     appelle onTick() toutes les N ms
-   └── (direct)                done() libre à surcharger → usage recommandé
+   +-- SimpleBehaviour
+   |   +-- OneShotBehaviour    action() appelé une fois, done() = true
+   |   +-- CyclicBehaviour     action() en boucle infinie, done() = false (final)
+   |   +-- WakerBehaviour      attend N ms puis appelle onWake()
+   |   +-- TickerBehaviour     appelle onTick() toutes les N ms
+   +-- (direct)                done() libre à surcharger > usage recommandé
 
 Utilisation
 -----------
@@ -75,7 +75,7 @@ TickerBehaviour
        void onTick() override {
            std::cout << "tick!\n";
        }
-       // done() est final → tourne indéfiniment
+       // done() est final -> tourne indéfiniment
    };
 
 WakerBehaviour
@@ -103,11 +103,11 @@ terminés, ou sur ``doDelete()``.
 .. code-block:: text
 
    processus de l'agent (fork)
-   ├── thread d'agent : behaviours A, B, C à tour de rôle
-   ├── thread gagent-reader : lecteur ZeroMQ unique (boîte aux lettres)
-   ├── thread gagent-signals : signaux SIG_AGENT_* (agentmanager)
-   ├── threads gagent-async : calculs runAsync (créés au premier appel)
-   └── un thread par ThreadedBehaviour (code bloquant, option)
+   +-- thread d'agent : behaviours A, B, C à tour de rôle
+   +-- thread gagent-reader : lecteur ZeroMQ unique (boîte aux lettres)
+   +-- thread gagent-signals : signaux SIG_AGENT_* (agentmanager)
+   +-- threads gagent-async : calculs runAsync (créés au premier appel)
+   +-- un thread par ThreadedBehaviour (code bloquant, option)
 
 Le parallélisme est **à la demande** : un calcul long passe par
 ``runAsync(f)`` (pool de workers, résultat livré sur le thread d'agent), un

@@ -1,4 +1,4 @@
-11 — L'environnement dans gAgent
+11 - L'environnement dans gAgent
 =================================
 
 gAgent fournit deux classes pour modéliser l'environnement situé :
@@ -26,7 +26,7 @@ et la communication avec ``agentview``.
 Les trois méthodes à surcharger
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-**``init_env()``** — appelée une fois au démarrage. Configurez ici les
+**``init_env()``** - appelée une fois au démarrage. Configurez ici les
 dimensions de la carte et toute initialisation de votre environnement.
 
 .. code-block:: cpp
@@ -36,7 +36,7 @@ dimensions de la carte et toute initialisation de votre environnement.
        map_height = 400;   // hauteur de la carte
    }
 
-**``link_attribut()``** — déclare la correspondance entre les noms
+**``link_attribut()``** - déclare la correspondance entre les noms
 d'attributs de vos agents et les champs internes de l'environnement.
 C'est ici que vous dites "dans mes agents, la position X s'appelle
 ``x``, la couleur s'appelle ``color``".
@@ -55,7 +55,7 @@ C'est ici que vous dites "dans mes agents, la position X s'appelle
        link_val   ("val");    // valeur textuelle affichée
    }
 
-**``event_loop()``** — la boucle principale de l'environnement. Elle
+**``event_loop()``** - la boucle principale de l'environnement. Elle
 tourne en continu tant que la simulation fonctionne. C'est ici que vous
 mettez à jour l'état de l'environnement, appelez ``make_agent()`` pour
 rafraîchir la vue, etc.
@@ -112,7 +112,7 @@ l'environnement. Il contient les attributs d'affichage :
      - Taille uniforme (en pixels)
    * - ``size_x``, ``size_y``
      - float
-     - Dimensions indépendantes (largeur × hauteur)
+     - Dimensions indépendantes (largeur x hauteur)
    * - ``val``
      - string
      - Valeur textuelle affichée sur ou sous l'agent
@@ -176,7 +176,7 @@ L'environnement se lance avec ``AgentCore::initEnvironnementSystem()``
 
 ``initEnvironnementSystem()`` démarre l'environnement dans un processus
 séparé (comme les agents). La méthode ``start()`` est appelée
-automatiquement — elle exécute ``init_env()``, ``link_attribut()``, puis
+automatiquement - elle exécute ``init_env()``, ``link_attribut()``, puis
 ``event_loop()`` de façon bloquante.
 
 Résumé du flux
@@ -185,11 +185,11 @@ Résumé du flux
 .. code-block:: text
 
    Agent                 Environnement              agentview
-     │                       │                          │
-     │  setAttribut(...)      │                          │
-     │  attributUpdated() ───►│                          │
-     │                        │  make_agent()            │
-     │                        │  (reconstruit la vue)    │
-     │                        │◄──── GET_AGENTS ─────────│
-     │                        │───── JSON ──────────────►│
-     │                        │                    affiche la carte
+     |                       |                          |
+     |  setAttribut(...)      |                          |
+     |  attributUpdated() --->|                          |
+     |                        |  make_agent()            |
+     |                        |  (reconstruit la vue)    |
+     |                        |<---- GET_AGENTS ---------|
+     |                        |----- JSON -------------->|
+     |                        |                    affiche la carte

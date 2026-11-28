@@ -1,5 +1,5 @@
 /*
- * MockTransport.hpp — Transport en mémoire pour les tests unitaires
+ * MockTransport.hpp - Transport en mémoire pour les tests unitaires
  *
  * Permet de tester les protocoles FIPA (Request, ContractNet, Subscribe)
  * sans fork, sans ZeroMQ, sans IPC et sans timeouts réels.
@@ -17,7 +17,7 @@
  *   init.onStart();  serv.onStart();
  *   init.action();   // envoie REQUEST dans le bus
  *   serv.action();   // reçoit REQUEST, envoie INFORM
- *   init.action();   // reçoit INFORM → handleInform()
+ *   init.action();   // reçoit INFORM -> handleInform()
  */
 
 #ifndef GAGENT_MOCKTRANSPORT_HPP_
@@ -32,7 +32,7 @@
 namespace gagent {
 namespace messaging {
 
-// ── MockBus ───────────────────────────────────────────────────────────────────
+// -- MockBus -------------------------------------------------------------------
 // File d'attente en mémoire partagée entre tous les MockTransport d'un test.
 
 class MockBus {
@@ -96,7 +96,7 @@ private:
     std::map<std::string, Delivery>               push_;
 };
 
-// ── MockTransport ─────────────────────────────────────────────────────────────
+// -- MockTransport -------------------------------------------------------------
 
 class MockTransport : public ITransport {
 public:

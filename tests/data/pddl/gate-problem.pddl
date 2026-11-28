@@ -1,4 +1,4 @@
-; La route a → b existe mais elle est bloquée ; but : arriver en b.
+; La route a -> b existe mais elle est bloquée ; but : arriver en b.
 (define (problem passage)
   (:domain gate)
   (:objects a b)

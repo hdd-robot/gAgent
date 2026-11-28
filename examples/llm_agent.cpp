@@ -1,10 +1,10 @@
 /*
- * llm_agent.cpp — Démonstration du PythonBehaviour avec un LLM
+ * llm_agent.cpp - Démonstration du PythonBehaviour avec un LLM
  *
  * Deux agents :
- *   LLMAgent    — hérite de LlmAgent : sa logique est dans llm_agent.py
+ *   LLMAgent    - hérite de LlmAgent : sa logique est dans llm_agent.py
  *                 (OpenAI ou echo)
- *   TesterAgent — envoie des questions et affiche les réponses
+ *   TesterAgent - envoie des questions et affiche les réponses
  *
  * Lancement :
  *   export OPENAI_API_KEY=sk-...          # optionnel
@@ -28,7 +28,7 @@ using namespace gagent;
 using namespace gagent::messaging;
 using namespace gagent::python;
 
-// ── Environnement minimal ─────────────────────────────────────────────────────
+// -- Environnement minimal -----------------------------------------------------
 
 class DummyEnv : public Environnement {
 public:
@@ -37,7 +37,7 @@ public:
     void event_loop()    override {}
 };
 
-// ── Comportement du testeur ───────────────────────────────────────────────────
+// -- Comportement du testeur ---------------------------------------------------
 
 class TesterBehaviour : public Behaviour {
     std::vector<std::string> questions_ = {
@@ -67,7 +67,7 @@ public:
         }
 
         if (idx_ >= (int)questions_.size()) {
-            // Toutes les questions posées → demander l'arrêt du LLM agent
+            // Toutes les questions posées -> demander l'arrêt du LLM agent
             ACLMessage cancel(ACLMessage::Performative::CANCEL);
             cancel.setSender(AgentIdentifier{"tester"});
             acl_send("llm-agent", cancel);
@@ -98,7 +98,7 @@ public:
     }
 };
 
-// ── Agents ────────────────────────────────────────────────────────────────────
+// -- Agents --------------------------------------------------------------------
 
 // Un agent LLM : on hérite de LlmAgent et on décrit le script (configure).
 // declareTools() et declareValidators() ajouteraient outils et garde-fou.
@@ -112,7 +112,7 @@ public:
 
 protected:
     void configure(PythonConfig& cfg) override {
-        std::cout << "[LLMAgent] démarrage → " << script_path_ << "\n";
+        std::cout << "[LLMAgent] démarrage -> " << script_path_ << "\n";
         cfg.script        = script_path_;
         cfg.system_prompt = "Tu es un expert en systèmes multi-agents FIPA. "
                             "Réponds de façon concise et précise, en français.";
@@ -131,7 +131,7 @@ public:
     void takeDown() override { acl_unlink("tester"); }
 };
 
-// ── main ──────────────────────────────────────────────────────────────────────
+// -- main ----------------------------------------------------------------------
 
 int main(int argc, char* argv[])
 {
@@ -160,7 +160,7 @@ int main(int argc, char* argv[])
     }
 
     std::cout << "======================================================\n"
-              << " gAgent — LlmAgent + LLM\n"
+              << " gAgent - LlmAgent + LLM\n"
               << "======================================================\n\n";
 
     // Nettoyage

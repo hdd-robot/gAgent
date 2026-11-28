@@ -1,5 +1,5 @@
 /*
- * LlmAgent.cpp — voir include/gagent/python/LlmAgent.hpp.
+ * LlmAgent.cpp - voir include/gagent/python/LlmAgent.hpp.
  */
 
 #include <gagent/python/LlmAgent.hpp>

@@ -1,9 +1,9 @@
 /*
- * AgentFactory.hpp — Fabrique d'agents et serveur de migration FIPA
+ * AgentFactory.hpp - Fabrique d'agents et serveur de migration FIPA
  *
- * Permet la migration d'agents entre nœuds d'un cluster gAgent.
+ * Permet la migration d'agents entre noeuds d'un cluster gAgent.
  *
- * Côté destination — enregistrer les types au démarrage :
+ * Côté destination - enregistrer les types au démarrage :
  *   AgentFactory::instance().registerType("MonAgent",
  *       []() -> Agent* { return new MonAgent(); });
  *   // Puis démarrer le serveur de migration dans un thread :
@@ -41,7 +41,7 @@ public:
 
     // Démarre le serveur TCP de migration (boucle bloquante).
     // Appeler dans un std::thread séparé.
-    // port == -1  →  PlatformConfig::instance().migrationPort()
+    // port == -1  ->  PlatformConfig::instance().migrationPort()
     void startMigrationServer(int port = -1);
 
 private:

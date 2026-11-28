@@ -1,29 +1,29 @@
 /*
- * SubscribeNotify.hpp — Protocole FIPA Subscribe-Notify (FIPA SC00035H)
+ * SubscribeNotify.hpp - Protocole FIPA Subscribe-Notify (FIPA SC00035H)
  *
  * Deux classes Behaviour réutilisables :
  *
- *   SubscribeInitiator  — s'abonne à un publisher, reçoit les notifications
+ *   SubscribeInitiator  - s'abonne à un publisher, reçoit les notifications
  *
- *   SubscribeParticipant — reçoit les abonnements, notifie ses subscribers
+ *   SubscribeParticipant - reçoit les abonnements, notifie ses subscribers
  *
- * ── Flux FIPA ──────────────────────────────────────────────────────────────
+ * -- Flux FIPA --------------------------------------------------------------
  *
  *  Subscriber          Publisher
- *      │                   │
- *      │── SUBSCRIBE ──────►│   "notifie-moi quand X change"
- *      │                   │
- *      │◄── AGREE ──────────│   accepté
- *      │   (ou REFUSE)      │   refusé → done
- *      │                   │
- *      │             [événement]
- *      │◄── INFORM ─────────│   notification (répétée)
- *      │◄── INFORM ─────────│
- *      │                   │
- *      │── CANCEL ──────────►│   se désabonner (optionnel)
- *      │◄── INFORM ─────────│   confirmation finale
+ *      |                   |
+ *      |-- SUBSCRIBE ------>|   "notifie-moi quand X change"
+ *      |                   |
+ *      |<-- AGREE ----------|   accepté
+ *      |   (ou REFUSE)      |   refusé > done
+ *      |                   |
+ *      |             [événement]
+ *      |<-- INFORM ---------|   notification (répétée)
+ *      |<-- INFORM ---------|
+ *      |                   |
+ *      |-- CANCEL ---------->|   se désabonner (optionnel)
+ *      |<-- INFORM ---------|   confirmation finale
  *
- * ── Usage ──────────────────────────────────────────────────────────────────
+ * -- Usage ------------------------------------------------------------------
  *
  *  // Subscriber
  *  class MonSubscriber : public SubscribeInitiator {
@@ -56,7 +56,7 @@
  *      // Appeler notify("nouvelle valeur") quand l'état change
  *  };
  *
- * ── Exécution ──────────────────────────────────────────────────────────────
+ * -- Exécution --------------------------------------------------------------
  *
  *  Behaviours coopératifs. Le subscriber est réveillé par chaque INFORM de
  *  sa conversation ; shouldCancel() est évaluée à chaque réveil, et au plus
@@ -84,7 +84,7 @@
 namespace gagent {
 namespace protocols {
 
-// ── SubscribeInitiator ────────────────────────────────────────────────────────
+// -- SubscribeInitiator --------------------------------------------------------
 
 class SubscribeInitiator : public Behaviour {
 public:
@@ -112,7 +112,7 @@ public:
         listen(my_name_);
     }
 
-    // ── À surcharger ─────────────────────────────────────────────────────────
+    // -- À surcharger ---------------------------------------------------------
 
     /** Appelé à chaque INFORM reçu du publisher. */
     virtual void handleNotify(const ACLMessage& msg) {}
@@ -133,7 +133,7 @@ public:
     void setCancelPollMs(int ms) { cancel_poll_ms_ = ms; }
     int  cancelPollMs() const    { return cancel_poll_ms_; }
 
-    // ── Behaviour interface ───────────────────────────────────────────────────
+    // -- Behaviour interface ---------------------------------------------------
 
     void action() override
     {
@@ -242,7 +242,7 @@ private:
 };
 
 
-// ── SubscribeParticipant ──────────────────────────────────────────────────────
+// -- SubscribeParticipant ------------------------------------------------------
 
 class SubscribeParticipant : public Behaviour {
 public:
@@ -263,7 +263,7 @@ public:
         listen(my_name_);
     }
 
-    // ── À surcharger ─────────────────────────────────────────────────────────
+    // -- À surcharger ---------------------------------------------------------
 
     /**
      * Appelé quand un SUBSCRIBE arrive.
@@ -278,7 +278,7 @@ public:
      */
     virtual std::string handleCancel(const std::string& subscriber) { return ""; }
 
-    // ── Interface publique ────────────────────────────────────────────────────
+    // -- Interface publique ----------------------------------------------------
 
     /**
      * Notifier tous les subscribers actifs.
@@ -317,7 +317,7 @@ public:
     /** Nombre de subscribers actifs. */
     int subscriberCount() const { return (int)subscribers_.size(); }
 
-    // ── Behaviour interface ───────────────────────────────────────────────────
+    // -- Behaviour interface ---------------------------------------------------
 
     void onStart() override { ensureClaimed(); }
 

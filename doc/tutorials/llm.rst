@@ -1,4 +1,4 @@
-IV — Agents LLM
+IV - Agents LLM
 ================
 
 .. toctree::

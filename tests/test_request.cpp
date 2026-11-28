@@ -1,13 +1,13 @@
 /*
- * test_request.cpp — Test du protocole FIPA Request
+ * test_request.cpp - Test du protocole FIPA Request
  *
  * Cinq scénarios :
  *
- *   1. Succès       : client → REQUEST → server  → INFORM "7"   → client
- *   2. Refus        : client → REQUEST → server2 → REFUSE        → client
- *   3. Timeout      : client → REQUEST → (pas de serveur)        → timeout
- *   4. Failure      : client → REQUEST → server4 → FAILURE       → client
- *   5. AGREE+INFORM : client → REQUEST → server5 → AGREE → INFORM → client
+ *   1. Succès       : client -> REQUEST -> server  -> INFORM "7"   -> client
+ *   2. Refus        : client -> REQUEST -> server2 -> REFUSE        -> client
+ *   3. Timeout      : client -> REQUEST -> (pas de serveur)        -> timeout
+ *   4. Failure      : client -> REQUEST -> server4 -> FAILURE       -> client
+ *   5. AGREE+INFORM : client -> REQUEST -> server5 -> AGREE -> INFORM -> client
  */
 
 #include <gagent/core/Agent.hpp>
@@ -26,7 +26,7 @@ using namespace gagent;
 using namespace gagent::protocols;
 using namespace gagent::messaging;
 
-// ── Données partagées ─────────────────────────────────────────────────────────
+// -- Données partagées ---------------------------------------------------------
 
 struct Shared {
     int  request_handled;
@@ -48,7 +48,7 @@ static void init_shared() {
     memset(g_shared, 0, sizeof(Shared));
 }
 
-// ── Scénario 1 : succès ───────────────────────────────────────────────────────
+// -- Scénario 1 : succès -------------------------------------------------------
 
 class CalcRequester : public RequestInitiator {
 public:
@@ -91,7 +91,7 @@ public:
     void takeDown() override { acl_unlink("server"); }
 };
 
-// ── Scénario 2 : refus ────────────────────────────────────────────────────────
+// -- Scénario 2 : refus --------------------------------------------------------
 
 class RefuseRequester : public RequestInitiator {
 public:
@@ -130,7 +130,7 @@ public:
     void takeDown() override { acl_unlink("server2"); }
 };
 
-// ── Scénario 3 : timeout ──────────────────────────────────────────────────────
+// -- Scénario 3 : timeout ------------------------------------------------------
 
 class TimeoutRequester : public RequestInitiator {
 public:
@@ -146,7 +146,7 @@ public:
     void takeDown() override { acl_unlink("client3"); }
 };
 
-// ── Scénario 4 : failure ──────────────────────────────────────────────────────
+// -- Scénario 4 : failure ------------------------------------------------------
 
 class FailureRequester : public RequestInitiator {
 public:
@@ -185,7 +185,7 @@ public:
     void takeDown() override { acl_unlink("server4"); }
 };
 
-// ── Scénario 5 : AGREE + INFORM ──────────────────────────────────────────────
+// -- Scénario 5 : AGREE + INFORM ----------------------------------------------
 
 class AgreeRequester : public RequestInitiator {
 public:
@@ -250,7 +250,7 @@ public:
     void takeDown() override { acl_unlink("server5"); }
 };
 
-// ── Helpers ───────────────────────────────────────────────────────────────────
+// -- Helpers -------------------------------------------------------------------
 
 static void run_check(bool cond, const std::string& label, int& ok, int& fail)
 {
@@ -258,12 +258,12 @@ static void run_check(bool cond, const std::string& label, int& ok, int& fail)
     cond ? ok++ : fail++;
 }
 
-// ── main ──────────────────────────────────────────────────────────────────────
+// -- main ----------------------------------------------------------------------
 
 int main()
 {
     std::cout << "======================================================\n"
-              << " FIPA Request — cinq scénarios\n"
+              << " FIPA Request - cinq scénarios\n"
               << "======================================================\n\n";
 
     init_shared();
@@ -276,8 +276,8 @@ int main()
 
     int ok = 0, fail = 0;
 
-    // ── Scénario 1 : succès ───────────────────────────────────────────────────
-    std::cout << "--- Scénario 1 : succès (REQUEST → INFORM) ---\n";
+    // -- Scénario 1 : succès ---------------------------------------------------
+    std::cout << "--- Scénario 1 : succès (REQUEST -> INFORM) ---\n";
     {
         ServerAgent server; ClientAgent client;
         server.init();
@@ -291,8 +291,8 @@ int main()
     run_check(std::string(g_shared->result) == "7",   "résultat correct (7)",               ok, fail);
     run_check(g_shared->timeout_received == 0,         "aucun timeout",                      ok, fail);
 
-    // ── Scénario 2 : refus ────────────────────────────────────────────────────
-    std::cout << "\n--- Scénario 2 : refus (REQUEST → REFUSE) ---\n";
+    // -- Scénario 2 : refus ----------------------------------------------------
+    std::cout << "\n--- Scénario 2 : refus (REQUEST -> REFUSE) ---\n";
     {
         int rh_before = g_shared->request_handled;
         Server2Agent server2; Client2Agent client2;
@@ -306,7 +306,7 @@ int main()
     run_check(g_shared->refuse_received  == 1,         "client2 a reçu REFUSE",              ok, fail);
     run_check(g_shared->inform_received  == 1,         "INFORM non reçu (scénario refus)",   ok, fail);
 
-    // ── Scénario 3 : timeout ──────────────────────────────────────────────────
+    // -- Scénario 3 : timeout --------------------------------------------------
     std::cout << "\n--- Scénario 3 : timeout (pas de serveur) ---\n";
     {
         Client3Agent client3;
@@ -316,8 +316,8 @@ int main()
     run_check(g_shared->timeout_received == 1,         "client3 a reçu un timeout",          ok, fail);
     run_check(g_shared->inform_received  == 1,         "INFORM non reçu (scénario timeout)", ok, fail);
 
-    // ── Scénario 4 : failure ──────────────────────────────────────────────────
-    std::cout << "\n--- Scénario 4 : failure (REQUEST → FAILURE) ---\n";
+    // -- Scénario 4 : failure --------------------------------------------------
+    std::cout << "\n--- Scénario 4 : failure (REQUEST -> FAILURE) ---\n";
     {
         int rh_before = g_shared->request_handled;
         Server4Agent server4; Client4Agent client4;
@@ -332,7 +332,7 @@ int main()
     run_check(g_shared->inform_received  == 1,         "INFORM non reçu (scénario failure)", ok, fail);
     run_check(g_shared->timeout_received == 1,         "aucun timeout supplémentaire",       ok, fail);
 
-    // ── Scénario 5 : AGREE + INFORM ───────────────────────────────────────────
+    // -- Scénario 5 : AGREE + INFORM -------------------------------------------
     std::cout << "\n--- Scénario 5 : AGREE + INFORM (traitement long) ---\n";
     {
         Server5Agent server5; Client5Agent client5;
@@ -346,8 +346,8 @@ int main()
     run_check(g_shared->inform_received == 2,          "client5 a reçu INFORM (après AGREE)",ok, fail);
     run_check(g_shared->timeout_received == 1,         "aucun timeout supplémentaire",       ok, fail);
 
-    // ── Bilan ─────────────────────────────────────────────────────────────────
-    std::cout << "\n─────────────────────────────\n";
+    // -- Bilan -----------------------------------------------------------------
+    std::cout << "\n-----------------------------\n";
     std::cout << "Résultat : " << ok << " OK, " << fail << " FAIL\n\n";
 
     if (fail == 0) { std::cout << "[OK] Request fonctionne\n"; return 0; }

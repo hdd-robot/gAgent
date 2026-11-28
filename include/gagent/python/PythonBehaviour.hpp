@@ -1,14 +1,14 @@
 /*
- * PythonBehaviour.hpp — Behaviour dont la logique est déléguée à un script Python
+ * PythonBehaviour.hpp - Behaviour dont la logique est déléguée à un script Python
  *
  * Le script reçoit des événements en JSON sur stdin (une ligne par
  * événement) et renvoie des actions en JSON sur stdout. Il peut appeler
  * n'importe quel LLM ; l'agent n'attend jamais le script : un thread
  * lecteur remet chaque réponse au thread de l'agent.
  *
- * ── Protocole v2 ───────────────────────────────────────────────────────────
+ * -- Protocole v2 -----------------------------------------------------------
  *
- *  C++ → Python : chaque événement porte un "id".
+ *  C++ -> Python : chaque événement porte un "id".
  *    {"event":"start","id":0,"protocol":2,"system_prompt":"...","model":"...",
  *     "max_tokens":200,"max_history":20}
  *    {"event":"message","id":7,"msg":{"performative":"request","sender":"alice",...}}
@@ -16,14 +16,14 @@
  *    {"event":"timeout","id":7}      réponse à 7 non reçue à temps : elle sera ignorée
  *    {"event":"stop","id":9}
  *
- *  Python → C++ : une réponse rappelle l'id et porte une LISTE d'actions ;
+ *  Python -> C++ : une réponse rappelle l'id et porte une LISTE d'actions ;
  *  sans "re", ce sont des actions spontanées.
  *    {"re":7,"actions":[{"action":"send","to":"bob","msg":{...}}, ...]}
  *    {"actions":[{"action":"send",...}]}
  *
  *  Actions : noop, send (to, msg), delete, suspend, wake, call (outil).
  *
- * ── Outils (PythonConfig::tools) ────────────────────────────────────────────
+ * -- Outils (PythonConfig::tools) --------------------------------------------
  *
  *  L'événement start liste les outils au format MCP :
  *    {"event":"start",...,"tools":[{"name":"add","description":"...",
@@ -42,8 +42,8 @@
  *    {"event":"tool_result",...,"ok":false,"rejected_by":"capacite",
  *     "error":"refusé par capacite : B est plein"}
  *  Avec validate_send, un message refusé n'est pas envoyé et le script reçoit
- *    {"event":"action_rejected","id":14,"action":"send","args":{"to":…,"msg":…},
- *     "rejected_by":"…","error":"refusé par … : …"}
+ *    {"event":"action_rejected","id":14,"action":"send","args":{"to":...,"msg":...},
+ *     "rejected_by":"...","error":"refusé par ... : ..."}
  *  Traces : action_validated, action_rejected.
  *  Un outil long_running s'exécute sur un worker (runAsync) ; en simulation,
  *  son résultat arrive après sim_duration. Au rejeu, les outils s'exécutent
@@ -53,18 +53,18 @@
  *  tracée (llm_late_response) : une réponse n'est jamais attribuée au
  *  mauvais événement.
  *
- * ── Protocole v1 (compatibilité) ───────────────────────────────────────────
+ * -- Protocole v1 (compatibilité) -------------------------------------------
  *
  *  Un script v1 répond {"action":...} sans id, exactement une fois par
  *  événement. Il reste accepté (avertissement python_protocol_v1) : un seul
  *  événement en vol à la fois, et après une expiration, la réponse tardive
- *  suivante est écartée — le décalage ne se propage plus.
+ *  suivante est écartée - le décalage ne se propage plus.
  *
- * ── Usage ───────────────────────────────────────────────────────────────────
+ * -- Usage -------------------------------------------------------------------
  *
  *  PythonConfig cfg;
  *  cfg.script     = "mon_agent.py";
- *  cfg.python     = "/home/moi/venvs/llm/bin/python";   // venv, conda…
+ *  cfg.python     = "/home/moi/venvs/llm/bin/python";   // venv, conda...
  *  cfg.env["OPENAI_API_KEY"] = cle;
  *  addBehaviour(new PythonBehaviour(this, "mon-agent", cfg));
  *
@@ -117,7 +117,7 @@ struct PythonConfig {
 
     /**
      * Enregistrement (mode réel) : chaque échange terminé est ajouté à ce
-     * fichier « cassette » (une ligne JSON : question sans ce qui varie
+     * fichier 'cassette' (une ligne JSON : question sans ce qui varie
      * d'une exécution à l'autre, réponse, temps de réponse).
      */
     std::string record_path;
@@ -136,7 +136,7 @@ struct PythonConfig {
     std::shared_ptr<tools::ToolRegistry> tools;
     /**
      * Soumettre aussi les messages ACL envoyés par le script (action send)
-     * aux validateurs de <tools>, comme une action « send » (args : to, msg).
+     * aux validateurs de <tools>, comme une action 'send' (args : to, msg).
      * Refus : message non envoyé, événement action_rejected au script.
      */
     bool validate_send = false;
@@ -150,7 +150,7 @@ struct PythonConfig {
 
 class PythonBehaviour : public Behaviour {
 public:
-    /** Constructeur 1.x, conservé : interpréteur « python3 » du PATH. */
+    /** Constructeur 1.x, conservé : interpréteur 'python3' du PATH. */
     PythonBehaviour(Agent*             ag,
                     const std::string& my_name,
                     const std::string& script_path,
@@ -257,7 +257,7 @@ private:
     std::shared_ptr<bool> alive_ = std::make_shared<bool>(true);  // gardé par les closures postées
     std::unique_ptr<std::ofstream> record_;                        // cassette en écriture
     bool replaying_ = false;
-    std::map<std::string, std::deque<ReplayEntry>> cassette_;      // question canonique → réponses
+    std::map<std::string, std::deque<ReplayEntry>> cassette_;      // question canonique -> réponses
     std::vector<ReplayInFlight> replay_inflight_;
     std::optional<time::TimePoint> next_tick_;
     bool v1_warned_ = false;

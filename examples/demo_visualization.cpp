@@ -1,12 +1,12 @@
 /*
- * demo_visualization.cpp — Démonstration de la visualisation web agentview
+ * demo_visualization.cpp - Démonstration de la visualisation web agentview
  *
  * 5 agents avec des mouvements distincts, visibles en temps réel dans
  * le navigateur.
  *
  * Lancement :
  *   Terminal 1 : ./agentplatform          (optionnel mais recommandé)
- *   Terminal 2 : ./agentview              → http://localhost:8080
+ *   Terminal 2 : ./agentview              -> http://localhost:8080
  *   Terminal 3 : ./demo_visualization
  */
 
@@ -25,7 +25,7 @@
 
 using namespace gagent;
 
-// ── Environnement ─────────────────────────────────────────────────────────────
+// -- Environnement -------------------------------------------------------------
 
 class DemoEnv : public Environnement {
 public:
@@ -48,7 +48,7 @@ public:
     }
 
     // Rafraîchit list_visual_agents toutes les 100 ms
-    // → agentview voit les nouvelles positions à chaque poll
+    // -> agentview voit les nouvelles positions à chaque poll
     void event_loop() override {
         while (true) {
             make_agent();
@@ -57,7 +57,7 @@ public:
     }
 };
 
-// ── Helpers ───────────────────────────────────────────────────────────────────
+// -- Helpers -------------------------------------------------------------------
 
 static void init_visual(Agent* ag,
                          const std::string& id,
@@ -93,7 +93,7 @@ static void set_pos(Agent* ag, float x, float y, const std::string& val = "")
     ag->attributUpdated();
 }
 
-// ── Behaviours ────────────────────────────────────────────────────────────────
+// -- Behaviours ----------------------------------------------------------------
 
 // Orbite autour d'un centre
 class OrbitBehaviour : public TickerBehaviour {
@@ -175,9 +175,9 @@ public:
     }
 };
 
-// ── Agents ────────────────────────────────────────────────────────────────────
+// -- Agents --------------------------------------------------------------------
 
-// Orbiter — cercle cyan, grande orbite
+// Orbiter - cercle cyan, grande orbite
 class OrbiterAgent : public Agent {
 public:
     void setup() override {
@@ -195,7 +195,7 @@ public:
     }
 };
 
-// Bouncer — carré rouge, rebond horizontal rapide
+// Bouncer - carré rouge, rebond horizontal rapide
 class BounceAgent : public Agent {
 public:
     void setup() override {
@@ -213,7 +213,7 @@ public:
     }
 };
 
-// Patrol — triangle vert, patrouille verticale
+// Patrol - triangle vert, patrouille verticale
 class PatrolAgent : public Agent {
 public:
     void setup() override {
@@ -231,7 +231,7 @@ public:
     }
 };
 
-// Figure-8 — diamant orange, lemniscate au centre
+// Figure-8 - diamant orange, lemniscate au centre
 class Figure8Agent : public Agent {
 public:
     void setup() override {
@@ -249,7 +249,7 @@ public:
     }
 };
 
-// Star — étoile violette, spirale autour du centre
+// Star - étoile violette, spirale autour du centre
 class StarAgent : public Agent {
 public:
     void setup() override {
@@ -267,12 +267,12 @@ public:
     }
 };
 
-// ── main ──────────────────────────────────────────────────────────────────────
+// -- main ----------------------------------------------------------------------
 
 int main()
 {
     std::cout << "=== Demo Visualisation gAgent ===\n"
-              << "  agentview    → http://localhost:8080\n"
+              << "  agentview    -> http://localhost:8080\n"
               << "  agentmanager list\n"
               << "  Ctrl+C pour arrêter\n\n";
 

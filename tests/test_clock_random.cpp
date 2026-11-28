@@ -1,5 +1,5 @@
 /*
- * test_clock_random.cpp — Socle E0 : horloges, générateur, lois, Logger
+ * test_clock_random.cpp - Socle E0 : horloges, générateur, lois, Logger
  *
  * Aucun fork, aucun réseau. Vérifie :
  *   1. formatIso8601Millis contre des dates connues et contre gmtime()
@@ -45,7 +45,7 @@ static double zscore(double observed_mean, double expected_mean,
     return std::fabs(observed_mean - expected_mean) / (sd / std::sqrt(double(n)));
 }
 
-// ── 1. Format ISO 8601 ───────────────────────────────────────────────────────
+// -- 1. Format ISO 8601 -------------------------------------------------------
 
 static void test_iso8601()
 {
@@ -78,7 +78,7 @@ static void test_iso8601()
     check(all, "identique à gmtime() sur 20 000 instants (1970-2099)");
 }
 
-// ── 2. Horloges ──────────────────────────────────────────────────────────────
+// -- 2. Horloges --------------------------------------------------------------
 
 static void test_clocks()
 {
@@ -123,7 +123,7 @@ static void test_clocks()
     check(&time::currentClock() == &real, "portée extérieure restaurée");
 }
 
-// ── 3. Vecteurs de référence ─────────────────────────────────────────────────
+// -- 3. Vecteurs de référence -------------------------------------------------
 
 static void test_reference_vectors()
 {
@@ -157,7 +157,7 @@ static void test_reference_vectors()
     check(random::fnv1a64("foobar") == 0x85944171F73967E8ULL, "FNV-1a(\"foobar\")");
 }
 
-// ── 4. Rng ───────────────────────────────────────────────────────────────────
+// -- 4. Rng -------------------------------------------------------------------
 
 static void test_rng()
 {
@@ -170,8 +170,8 @@ static void test_rng()
         same &= (x == b.next());
         diff |= (x != c.next());
     }
-    check(same, "même graine → même suite");
-    check(diff, "graines différentes → suites différentes");
+    check(same, "même graine -> même suite");
+    check(diff, "graines différentes -> suites différentes");
 
     // Dérivation : un flux ne dépend que de (graine, étiquette).
     auto ab1 = random::Rng::derive(42, "alice->bob");
@@ -185,9 +185,9 @@ static void test_rng()
         derive_diff |= (x != ba.next());
     }
     check(derive_same, "derive(42, \"alice->bob\") reproductible et indépendant des autres flux");
-    check(derive_diff, "étiquettes différentes → flux différents");
+    check(derive_diff, "étiquettes différentes -> flux différents");
 
-    // below(6) : test du khi-deux, 5 ddl, seuil 20,5 (p ≈ 0,001).
+    // below(6) : test du khi-deux, 5 ddl, seuil 20,5 (p ~ 0,001).
     random::Rng r(2026);
     const int N = 600000;
     long counts[6] = {0};
@@ -217,11 +217,11 @@ static void test_rng()
     double p_hat = double(hits) / M;
     double sd    = std::sqrt(0.1 * 0.9 / M);
     check(std::fabs(p_hat - 0.1) < 4 * sd,
-          "bernoulli(0.1) sur 10^6 : p̂ = " + std::to_string(p_hat) + " (|p̂ − p| < 4σ)");
+          "bernoulli(0.1) sur 10^6 : p_hat = " + std::to_string(p_hat) + " (|p_hat - p| < 4sigma)");
     check(!r.bernoulli(0.0) && r.bernoulli(1.0), "bernoulli(0) faux, bernoulli(1) vrai");
 }
 
-// ── 5. Lois ──────────────────────────────────────────────────────────────────
+// -- 5. Lois ------------------------------------------------------------------
 
 struct Stats { double mean = 0, sd = 0; std::int64_t min = 0, max = 0; };
 
@@ -265,7 +265,7 @@ static void test_laws()
         auto s   = sample_stats(law, 3, N);
         check(s.min >= 0, "exponential : jamais négatif");
         check(zscore(s.mean, 5000, 5000, N) < 4, "exponential(5 ms) : moyenne " + std::to_string(s.mean));
-        check(std::fabs(s.sd - 5000) / 5000 < 0.01, "exponential : écart-type ≈ moyenne");
+        check(std::fabs(s.sd - 5000) / 5000 < 0.01, "exponential : écart-type ~ moyenne");
     }
     {
         // ln(X) ~ N(mu, sigma²) avec mu = ln(4000), sigma = 0,5.
@@ -279,8 +279,8 @@ static void test_laws()
         }
         double m  = double(sum / N);
         double sd = double(std::sqrt(sum2 / N - (sum / N) * (sum / N)));
-        check(std::fabs(m - mu) < 0.005, "lognormal : moyenne de ln(X) ≈ mu");
-        check(std::fabs(sd - sigma) / sigma < 0.01, "lognormal : écart-type de ln(X) ≈ sigma");
+        check(std::fabs(m - mu) < 0.005, "lognormal : moyenne de ln(X) ~ mu");
+        check(std::fabs(sd - sigma) / sigma < 0.01, "lognormal : écart-type de ln(X) ~ sigma");
         check(std::fabs(law.meanMicros() - 4000 * std::exp(0.125)) < 1e-6, "lognormal : espérance théorique");
     }
     {
@@ -295,10 +295,10 @@ static void test_laws()
             n2000 += (v == 2000);
         }
         check(seen == std::set<std::int64_t>{1000, 2000, 7000}, "empirical : uniquement les valeurs observées");
-        check(zscore(double(n2000) / M, 0.5, 0.5, M) < 4, "empirical : fréquence de 2000 µs ≈ 1/2");
+        check(zscore(double(n2000) / M, 0.5, 0.5, M) < 4, "empirical : fréquence de 2000 µs ~ 1/2");
     }
 
-    // Reproductibilité : même graine → mêmes tirages, pour chaque loi.
+    // Reproductibilité : même graine -> mêmes tirages, pour chaque loi.
     std::vector<laws::DelayLaw> all = {
         laws::constant(10us), laws::uniform(0us, 100us), laws::exponential(50us),
         laws::lognormal(3.0, 0.7), laws::empirical({1us, 5us, 9us}),
@@ -308,7 +308,7 @@ static void test_laws()
         random::Rng r1(99), r2(99);
         for (int i = 0; i < 1000; ++i) repro &= (law.sample(r1) == law.sample(r2));
     }
-    check(repro, "toutes les lois : même graine → mêmes tirages");
+    check(repro, "toutes les lois : même graine -> mêmes tirages");
 
     check(laws::uniform(1000us, 5000us).describe() == "uniform(1000us,5000us)", "describe() stable");
 
@@ -321,7 +321,7 @@ static void test_laws()
     check(rejected == 5, "paramètres invalides refusés (5/5)");
 }
 
-// ── 6. Logger ────────────────────────────────────────────────────────────────
+// -- 6. Logger ----------------------------------------------------------------
 
 static void test_logger()
 {
@@ -353,8 +353,8 @@ static void test_logger()
     };
 
     std::string t1 = trace(7), t2 = trace(7), t3 = trace(8);
-    check(t1 == t2, "VirtualClock : même graine → trace identique octet pour octet");
-    check(t1 != t3, "graine différente → trace différente");
+    check(t1 == t2, "VirtualClock : même graine -> trace identique octet pour octet");
+    check(t1 != t3, "graine différente -> trace différente");
 
     std::ostringstream one;
     log.setJsonSink(&one);

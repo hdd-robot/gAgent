@@ -1,5 +1,5 @@
 /*
- * test_behaviours.cpp — Tests de régression du cycle de vie des behaviours
+ * test_behaviours.cpp - Tests de régression du cycle de vie des behaviours
  *
  * Scénarios :
  *   1. OneShotBehaviour        : action() exécutée exactement une fois
@@ -23,7 +23,7 @@
 
 using namespace gagent;
 
-// ── Données partagées avec les processus agents ───────────────────────────────
+// -- Données partagées avec les processus agents -------------------------------
 
 struct Shared {
     int oneshot_runs;
@@ -41,7 +41,7 @@ static void init_shared() {
     memset(g_shared, 0, sizeof(Shared));
 }
 
-// ── Helpers ───────────────────────────────────────────────────────────────────
+// -- Helpers -------------------------------------------------------------------
 
 static int g_ok = 0, g_fail = 0;
 
@@ -54,7 +54,7 @@ static void check(bool cond, const std::string& label) {
     cond ? g_ok++ : g_fail++;
 }
 
-// ── Scénario 1 : OneShotBehaviour ─────────────────────────────────────────────
+// -- Scénario 1 : OneShotBehaviour ---------------------------------------------
 
 class CountingOneShot : public OneShotBehaviour {
 public:
@@ -67,7 +67,7 @@ public:
     void setup() override { addBehaviour(new CountingOneShot(this)); }
 };
 
-// ── Scénario 2 : removeBehaviour ──────────────────────────────────────────────
+// -- Scénario 2 : removeBehaviour ----------------------------------------------
 
 class RemovedBeh : public OneShotBehaviour {
 public:
@@ -92,14 +92,14 @@ public:
     }
 };
 
-// ── Scénario 3 : attributs ────────────────────────────────────────────────────
+// -- Scénario 3 : attributs ----------------------------------------------------
 
 class AttrAgent : public Agent {
 public:
     void setup() override {}
 };
 
-// ── Scénarios 4 et 5 : composites pilotés à la main (sans fork) ───────────────
+// -- Scénarios 4 et 5 : composites pilotés à la main (sans fork) ---------------
 
 class LocalOneShot : public OneShotBehaviour {
 public:
@@ -109,18 +109,18 @@ private:
     int* counter_;
 };
 
-// ── main ──────────────────────────────────────────────────────────────────────
+// -- main ----------------------------------------------------------------------
 
 int main()
 {
     std::cout << "======================================================\n"
-              << " Behaviours — cycle de vie\n"
+              << " Behaviours - cycle de vie\n"
               << "======================================================\n\n";
 
     init_shared();
     AgentCore::initAgentSystem();
 
-    // ── Scénario 1 ────────────────────────────────────────────────────────────
+    // -- Scénario 1 ------------------------------------------------------------
     std::cout << "--- Scénario 1 : OneShotBehaviour ---\n";
     {
         OneShotAgent ag;
@@ -132,7 +132,7 @@ int main()
           "action() exécutée exactement une fois (obtenu : "
           + std::to_string(g_shared->oneshot_runs) + ")");
 
-    // ── Scénario 2 ────────────────────────────────────────────────────────────
+    // -- Scénario 2 ------------------------------------------------------------
     std::cout << "\n--- Scénario 2 : removeBehaviour() ---\n";
     {
         RemoveAgent ag;
@@ -143,20 +143,20 @@ int main()
     check(g_shared->removed_runs == 0, "le behaviour retiré n'a pas été exécuté");
     check(g_shared->kept_runs    == 1, "le behaviour conservé a été exécuté");
 
-    // ── Scénario 3 ────────────────────────────────────────────────────────────
+    // -- Scénario 3 ------------------------------------------------------------
     std::cout << "\n--- Scénario 3 : getAttribut() ---\n";
     {
         AttrAgent ag;
         ag.addAttribut("couleur");
         ag.setAttribut("couleur", "rouge");
         check(ag.getAttribut("couleur") == "rouge", "relecture de l'attribut posé");
-        check(ag.getAttribut("inconnu").empty(),    "attribut absent → chaîne vide");
+        check(ag.getAttribut("inconnu").empty(),    "attribut absent -> chaîne vide");
 
         ag.removeAttribut("couleur");
-        check(ag.getAttribut("couleur").empty(),    "attribut retiré → chaîne vide");
+        check(ag.getAttribut("couleur").empty(),    "attribut retiré -> chaîne vide");
     }
 
-    // ── Scénario 4 ────────────────────────────────────────────────────────────
+    // -- Scénario 4 ------------------------------------------------------------
     std::cout << "\n--- Scénario 4 : ParallelBehaviour + OneShot ---\n";
     {
         int a = 0, b = 0;
@@ -173,7 +173,7 @@ int main()
         check(a == 1 && b == 1, "aucune ré-exécution après terminaison");
     }
 
-    // ── Scénario 5 ────────────────────────────────────────────────────────────
+    // -- Scénario 5 ------------------------------------------------------------
     std::cout << "\n--- Scénario 5 : SequentialBehaviour + OneShot ---\n";
     {
         int a = 0, b = 0;
@@ -189,8 +189,8 @@ int main()
         check(seq.done(),       "terminé après le dernier enfant");
     }
 
-    // ── Bilan ─────────────────────────────────────────────────────────────────
-    std::cout << "\n─────────────────────────────\n";
+    // -- Bilan -----------------------------------------------------------------
+    std::cout << "\n-----------------------------\n";
     std::cout << "Résultat : " << g_ok << " OK, " << g_fail << " FAIL\n\n";
 
     if (g_fail == 0) { std::cout << "[OK] Behaviours conformes\n"; return 0; }

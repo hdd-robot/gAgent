@@ -1,5 +1,5 @@
 /*
- * Service.hpp — Entrée dans le Directory Facilitator
+ * Service.hpp - Entrée dans le Directory Facilitator
  *
  * Le DF (Directory Facilitator) maintient l'annuaire des services
  * offerts par les agents de la plateforme.

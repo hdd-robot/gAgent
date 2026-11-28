@@ -8,7 +8,7 @@
 
 namespace gagent {
 
-/* ── parse ───────────────────────────────────────────────── */
+/* -- parse ------------------------------------------------- */
 
 std::optional<ACLMessage> ACLMessage::parse(const std::string& input)
 {
@@ -16,7 +16,7 @@ std::optional<ACLMessage> ACLMessage::parse(const std::string& input)
     return driver.parse(input);
 }
 
-/* ── toString ────────────────────────────────────────────── */
+/* -- toString ---------------------------------------------- */
 
 static std::string escapeString(const std::string& s)
 {
@@ -82,7 +82,7 @@ std::string ACLMessage::toString() const
     return os.str();
 }
 
-/* ── createReply ─────────────────────────────────────────── */
+/* -- createReply ------------------------------------------- */
 
 ACLMessage ACLMessage::createReply(Performative p) const
 {
@@ -99,7 +99,7 @@ ACLMessage ACLMessage::createReply(Performative p) const
     return reply;
 }
 
-/* ── performativeToString ────────────────────────────────── */
+/* -- performativeToString ---------------------------------- */
 
 std::string ACLMessage::performativeToString(Performative p)
 {
@@ -129,7 +129,7 @@ std::string ACLMessage::performativeToString(Performative p)
     }
 }
 
-/* ── stringToPerformative ────────────────────────────────── */
+/* -- stringToPerformative ---------------------------------- */
 
 ACLMessage::Performative ACLMessage::stringToPerformative(const std::string& s)
 {

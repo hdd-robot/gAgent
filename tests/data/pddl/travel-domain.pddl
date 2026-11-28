@@ -1,4 +1,4 @@
-; Déplacements sur des routes — domaine de test de gagent_splanner.
+; Déplacements sur des routes - domaine de test de gagent_splanner.
 ; (road ?a ?b) est statique : aucune action ne le modifie.
 (define (domain travel)
   (:requirements :strips)

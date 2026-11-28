@@ -1,4 +1,4 @@
-V — La plateforme
+V - La plateforme
 ==================
 
 .. toctree::

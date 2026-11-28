@@ -1,13 +1,13 @@
 /*
- * AMS.hpp — Agent Management System
+ * AMS.hpp - Agent Management System
  *
  * Registre central des agents de la plateforme.
  * Conforme FIPA : chaque agent doit s'enregistrer auprès de l'AMS
  * avant de pouvoir communiquer.
  *
  * Deux serveurs :
- *   serve()     — socket Unix (agents locaux)
- *   serve_tcp() — socket TCP  (agents sur esclaves distants)
+ *   serve()     - socket Unix (agents locaux)
+ *   serve_tcp() - socket TCP  (agents sur esclaves distants)
  */
 
 #ifndef GAGENT_PLATFORM_AMS_HPP_
@@ -28,7 +28,7 @@ class SlaveRegistry;
 
 class AMS {
 public:
-    // Enregistre un agent — retourne false si le nom est déjà pris
+    // Enregistre un agent - retourne false si le nom est déjà pris
     bool registerAgent(const AgentRecord& rec);
 
     // Enregistre ou met à jour l'endpoint de routage d'un agent
@@ -55,10 +55,10 @@ public:
     // Associe le registre des esclaves (pour les commandes REGISTER_SLAVE, etc.)
     void setSlaveRegistry(SlaveRegistry* reg) { slave_registry_ = reg; }
 
-    // Démarre le serveur socket Unix (boucle bloquante — à lancer dans un thread)
+    // Démarre le serveur socket Unix (boucle bloquante - à lancer dans un thread)
     void serve(const std::string& socket_path);
 
-    // Démarre le serveur TCP (boucle bloquante — à lancer dans un thread)
+    // Démarre le serveur TCP (boucle bloquante - à lancer dans un thread)
     void serve_tcp(int port);
 
 private:

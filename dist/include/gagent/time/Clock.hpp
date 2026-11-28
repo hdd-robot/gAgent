@@ -1,5 +1,5 @@
 /*
- * Clock.hpp — Abstraction d'horloge (réelle ou virtuelle)
+ * Clock.hpp - Abstraction d'horloge (réelle ou virtuelle)
  *
  * Toute lecture du temps dans gAgent passe par IClock :
  *   - RealClock    : steady_clock pour now(), system_clock pour timestamp() ;
@@ -24,7 +24,7 @@ namespace time {
 
 using Duration = std::chrono::microseconds;
 
-/** Horloge « étiquette » : distingue les TimePoint gAgent des autres. */
+/** Horloge 'étiquette' : distingue les TimePoint gAgent des autres. */
 struct GClock {
     using duration   = Duration;
     using rep        = Duration::rep;
@@ -46,7 +46,7 @@ inline TimePoint    fromMicros(std::int64_t us) { return TimePoint(Duration(us))
  */
 std::string formatIso8601Millis(std::int64_t unix_us);
 
-// ── IClock ───────────────────────────────────────────────────────────────────
+// -- IClock -------------------------------------------------------------------
 
 class IClock {
 public:
@@ -74,7 +74,7 @@ public:
     virtual bool isDeterministic() const { return false; }
 };
 
-// ── RealClock ────────────────────────────────────────────────────────────────
+// -- RealClock ----------------------------------------------------------------
 
 class RealClock final : public IClock {
 public:
@@ -91,7 +91,7 @@ public:
     bool        isVirtual() const override { return false; }
 };
 
-// ── VirtualClock ─────────────────────────────────────────────────────────────
+// -- VirtualClock -------------------------------------------------------------
 
 class VirtualClock final : public IClock {
 public:
@@ -119,7 +119,7 @@ private:
     TimePoint now_;
 };
 
-// ── Horloge courante ─────────────────────────────────────────────────────────
+// -- Horloge courante ---------------------------------------------------------
 
 /**
  * Horloge du thread courant : celle d'un ClockScope actif sur ce thread,

@@ -1,5 +1,5 @@
 /*
- * DF.hpp — Directory Facilitator
+ * DF.hpp - Directory Facilitator
  *
  * Annuaire des services : les agents s'y enregistrent pour que
  * d'autres agents puissent les découvrir par type/ontologie.
@@ -38,10 +38,10 @@ public:
 
     void dump() const;
 
-    // Démarre le serveur socket Unix (boucle bloquante — à lancer dans un thread)
+    // Démarre le serveur socket Unix (boucle bloquante - à lancer dans un thread)
     void serve(const std::string& socket_path);
 
-    // Démarre le serveur TCP (boucle bloquante — à lancer dans un thread)
+    // Démarre le serveur TCP (boucle bloquante - à lancer dans un thread)
     void serve_tcp(int port);
 
 private:

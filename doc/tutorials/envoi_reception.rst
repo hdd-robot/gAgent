@@ -1,10 +1,10 @@
-5 — Envoyer et recevoir un message
+5 - Envoyer et recevoir un message
 ====================================
 
 Ce tutoriel présente les briques fondamentales de la communication entre
 agents : comment créer un message, l'envoyer à un autre agent, et le
-recevoir. Tout le reste — les protocoles, la négociation, les abonnements
-— repose sur ces trois opérations.
+recevoir. Tout le reste - les protocoles, la négociation, les abonnements
+- repose sur ces trois opérations.
 
 Les includes nécessaires
 -------------------------
@@ -36,7 +36,7 @@ en renseignant ses champs un par un.
    // 3. Définir le contenu
    msg.setContent("la température est de 23°C");
 
-   // Champs optionnels — utiles pour organiser les échanges
+   // Champs optionnels - utiles pour organiser les échanges
    msg.setConversationId("conv-001");   // relie les messages d'un même échange
    msg.setOntology("meteo");            // vocabulaire partagé
    msg.setLanguage("fipa-sl");          // langage du contenu
@@ -97,7 +97,7 @@ millisecondes.
 
    if (!opt) {
        // Aucun message reçu dans le délai imparti
-       std::cout << "Timeout — aucun message." << std::endl;
+       std::cout << "Timeout - aucun message." << std::endl;
        return;
    }
 
@@ -154,7 +154,7 @@ Dans un behaviour, on réclame puis on lit sans attendre :
 
 .. note::
 
-   ``acl_receive("bob", …)`` reste utilisable dans un agent : il lit la file
+   ``acl_receive("bob", ...)`` reste utilisable dans un agent : il lit la file
    par défaut de la boîte (messages réclamés par aucun behaviour), en
    attente bloquante. Un tel behaviour bloque le thread de l'agent pendant
    son attente ; s'il cohabite avec d'autres behaviours, l'envelopper dans un
@@ -204,7 +204,7 @@ répondre plutôt que de construire un nouveau message à la main.
    // Envoyer la réponse à l'expéditeur original
    acl_send(demande.getSender().name, reponse);
 
-Exemple complet — deux agents qui se parlent
+Exemple complet - deux agents qui se parlent
 ---------------------------------------------
 
 Voici un exemple minimal : Alice envoie un message à Bob, Bob lui
@@ -223,7 +223,7 @@ répond, Alice affiche la réponse.
    using namespace gagent;
    using namespace gagent::messaging;
 
-   // ── Bob : reçoit une question et répond ──────────────────────────────────
+   // -- Bob : reçoit une question et répond ----------------------------------
 
    class BobBehaviour : public Behaviour {
    public:
@@ -257,7 +257,7 @@ répond, Alice affiche la réponse.
        }
    };
 
-   // ── Alice : envoie une question et attend la réponse ─────────────────────
+   // -- Alice : envoie une question et attend la réponse ---------------------
 
    class AliceBehaviour : public Behaviour {
        bool done_ = false;
@@ -298,7 +298,7 @@ répond, Alice affiche la réponse.
        }
    };
 
-   // ── main ─────────────────────────────────────────────────────────────────
+   // -- main -----------------------------------------------------------------
 
    int main() {
        AgentCore::initAgentSystem();
@@ -330,7 +330,7 @@ Résumé des fonctions
    * - Fonction
      - Rôle
    * - ``acl_bind("nom")``
-     - Ouvre la boîte de réception — à appeler dans ``onStart()``
+     - Ouvre la boîte de réception - à appeler dans ``onStart()``
    * - ``acl_send("destinataire", msg)``
      - Envoie un message à un agent
    * - ``acl_receive("nom", timeout_ms)``

@@ -1,5 +1,5 @@
 /*
- * Manager.hpp — Interface de gestion des agents (agentmanager)
+ * Manager.hpp - Interface de gestion des agents (agentmanager)
  *
  * Sous-commandes :
  *   agentmanager help
@@ -24,7 +24,7 @@ namespace platform {
 
 class Manager {
 public:
-    // Point d'entrée principal — dispatche sur la sous-commande
+    // Point d'entrée principal - dispatche sur la sous-commande
     int run(int argc, char* argv[]);
 
 private:

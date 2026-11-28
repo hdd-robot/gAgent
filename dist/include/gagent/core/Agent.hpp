@@ -73,7 +73,7 @@ public:
 	virtual void setup() = 0; // a redéfinir obligatoirement
 	virtual void takeDown();  // a redéfinir au choix
 
-	// Nom du type d'agent — à surcharger pour permettre la migration.
+	// Nom du type d'agent - à surcharger pour permettre la migration.
 	// Doit correspondre au nom enregistré dans AgentFactory::registerType().
 	virtual std::string agentTypeName() const { return ""; }
 
@@ -84,7 +84,7 @@ public:
 	int doWake();
 	int doMove();
 
-	// Migration vers un nœud distant.
+	// Migration vers un noeud distant.
 	// Sérialise les attributs, crée l'agent sur la cible, puis se supprime.
 	// Requiert agentTypeName() non vide et AgentFactory::startMigrationServer()
 	// démarré sur la machine cible.
@@ -108,7 +108,7 @@ public:
 
 	AgentID getAgentId() const;
 
-	// Transport de messagerie FIPA — injecté à l'init, ZmqTransport par défaut.
+	// Transport de messagerie FIPA - injecté à l'init, ZmqTransport par défaut.
 	// Remplacer via setTransport() avant setup() pour changer de transport.
 	messaging::ITransport& transport();
 	void setTransport(std::shared_ptr<messaging::ITransport> t);
@@ -128,7 +128,7 @@ public:
 	// Débranche toutes les boîtes (fin de l'agent, avant takeDown()).
 	void stopMailboxes();
 
-	// ── Exécution (contrat avec Executor ; interne) ───────────────────────
+	// -- Exécution (contrat avec Executor ; interne) -----------------------
 
 	// Exécute <fn> sur le thread de l'agent, entre deux action() ;
 	// thread-safe. Sans exécuteur, <fn> s'exécute immédiatement.
@@ -150,7 +150,7 @@ public:
 	// Comptes pour les tests et la supervision.
 	std::size_t activeBehaviourCount() const;
 
-	// Compteur des conversations ouvertes par cet agent (1, 2, …) : sert aux
+	// Compteur des conversations ouvertes par cet agent (1, 2, ...) : sert aux
 	// conversation-id des protocoles. Propre à l'agent, donc reproductible
 	// même si plusieurs simulations se succèdent dans un processus.
 	std::uint64_t nextConversationSeq() { return ++conversation_seq_; }
@@ -188,7 +188,7 @@ public:
 private:
 
 	// Fin de l'agent : désenregistrement AMS/DF, livraison des messages en
-	// attente, puis _exit(0) (processus d'agent) — ancien doDelete local.
+	// attente, puis _exit(0) (processus d'agent) - ancien doDelete local.
 	[[noreturn]] void finalizeAndExit();
 	void migrateNow();
 

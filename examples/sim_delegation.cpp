@@ -1,15 +1,15 @@
 /*
- * sim_delegation.cpp — Délégation de tâches en simulation, avec pertes
+ * sim_delegation.cpp - Délégation de tâches en simulation, avec pertes
  *
- * Un « coordinateur » doit confier 20 tâches à un « executant ». Chaque
- * délégation est une négociation FIPA Propose : PROPOSE → ACCEPT-PROPOSAL
+ * Un 'coordinateur' doit confier 20 tâches à un 'executant'. Chaque
+ * délégation est une négociation FIPA Propose : PROPOSE -> ACCEPT-PROPOSAL
  * (ou REJECT-PROPOSAL quand l'exécutant a atteint sa capacité de 15).
  * Le réseau perd 10 % des messages dans chaque sens et met 5 à 50 ms par
  * trajet. Une proposition sans réponse expire au bout de 200 ms et est
  * relancée, trois tentatives au plus.
  *
  * Tout se passe en temps virtuel (SimExecutor) : l'exécution est
- * instantanée et reproductible — même graine, même trace JSON.
+ * instantanée et reproductible - même graine, même trace JSON.
  *
  *   sim_delegation [--seed N] [--loss P] [--trace fichier.jsonl]
  *
@@ -35,7 +35,7 @@ using namespace gagent;
 using namespace gagent::protocols;
 using namespace std::chrono_literals;
 
-// ── Exécutant : accepte tant qu'il lui reste de la capacité ─────────────────
+// -- Exécutant : accepte tant qu'il lui reste de la capacité -----------------
 
 class Executant : public ProposeResponder {
 public:
@@ -62,7 +62,7 @@ private:
     std::map<std::string, bool> decisions_;
 };
 
-// ── Coordinateur : une délégation à la fois, relance sur échéance ───────────
+// -- Coordinateur : une délégation à la fois, relance sur échéance -----------
 
 /** Une tentative de délégation ; prévient le coordinateur quand elle se termine. */
 class Proposition : public ProposeInitiator {

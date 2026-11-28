@@ -1,26 +1,26 @@
 /*
- * Propose.hpp — Protocole FIPA Propose (FIPA SC00036H), avec annulation
+ * Propose.hpp - Protocole FIPA Propose (FIPA SC00036H), avec annulation
  *
  * Deux behaviours coopératifs :
  *
- *   ProposeInitiator  — envoie une PROPOSE, attend ACCEPT-PROPOSAL ou
+ *   ProposeInitiator  - envoie une PROPOSE, attend ACCEPT-PROPOSAL ou
  *                       REJECT-PROPOSAL avant une échéance ; peut annuler
  *                       (CANCEL, méta-protocole FIPA Cancel)
- *   ProposeResponder  — reçoit les PROPOSE, décide tout de suite ou plus
+ *   ProposeResponder  - reçoit les PROPOSE, décide tout de suite ou plus
  *                       tard (respond()), traite les CANCEL
  *
- * ── Flux FIPA ──────────────────────────────────────────────────────────────
+ * -- Flux FIPA --------------------------------------------------------------
  *
  *  Initiateur                Répondant
- *      │── PROPOSE ─────────────►│
- *      │◄── ACCEPT-PROPOSAL ─────│   (ou REJECT-PROPOSAL, NOT-UNDERSTOOD)
+ *      |-- PROPOSE ------------->|
+ *      |<-- ACCEPT-PROPOSAL -----|   (ou REJECT-PROPOSAL, NOT-UNDERSTOOD)
  *
  *  Annulation (avant la réponse, ou en croisant celle-ci) :
- *      │── CANCEL ──────────────►│
- *      │◄── INFORM ──────────────│   annulation confirmée
- *      │◄── FAILURE ─────────────│   annulation refusée (ex. déjà exécutée)
+ *      |-- CANCEL -------------->|
+ *      |<-- INFORM --------------|   annulation confirmée
+ *      |<-- FAILURE -------------|   annulation refusée (ex. déjà exécutée)
  *
- * ── Usage ──────────────────────────────────────────────────────────────────
+ * -- Usage ------------------------------------------------------------------
  *
  *  class Proposition : public ProposeInitiator {
  *  public:
@@ -40,7 +40,7 @@
  *  };
  *
  *  Décision différée : evaluateProposal() retourne Decision::Defer, puis un
- *  behaviour appelle respond(conversation_id, accepter) — par exemple après
+ *  behaviour appelle respond(conversation_id, accepter) - par exemple après
  *  une délibération confiée à runAsync() (temps de délibération simulé en
  *  simulation).
  *
@@ -67,9 +67,9 @@ namespace protocols {
 
 inline const char* const FIPA_PROPOSE = "fipa-propose";
 
-// ─────────────────────────────────────────────────────────────────────────────
+// -----------------------------------------------------------------------------
 // ProposeInitiator
-// ─────────────────────────────────────────────────────────────────────────────
+// -----------------------------------------------------------------------------
 
 class ProposeInitiator : public Behaviour {
 public:
@@ -107,7 +107,7 @@ public:
         listen(my_name_);
     }
 
-    // ── Callbacks ───────────────────────────────────────────────────────────
+    // -- Callbacks -----------------------------------------------------------
     virtual void handleAccept(const ACLMessage&) {}
     virtual void handleReject(const ACLMessage&) {}
     virtual void handleNotUnderstood(const ACLMessage&) {}
@@ -241,9 +241,9 @@ private:
     time::TimePoint deadline_{};
 };
 
-// ─────────────────────────────────────────────────────────────────────────────
+// -----------------------------------------------------------------------------
 // ProposeResponder
-// ─────────────────────────────────────────────────────────────────────────────
+// -----------------------------------------------------------------------------
 
 class ProposeResponder : public Behaviour {
 public:
@@ -263,7 +263,7 @@ public:
         listen(my_name_);
     }
 
-    // ── À surcharger ────────────────────────────────────────────────────────
+    // -- À surcharger --------------------------------------------------------
 
     /** Décider d'une offre ; Defer : décision ultérieure par respond(). */
     virtual Decision evaluateProposal(const ACLMessage& proposal) = 0;
@@ -280,7 +280,7 @@ public:
         return s != Status::Accepted;
     }
 
-    // ── Décision différée ───────────────────────────────────────────────────
+    // -- Décision différée ---------------------------------------------------
 
     /**
      * Répond à une offre différée. À appeler depuis un behaviour du même
@@ -301,7 +301,7 @@ public:
     /** Offres en attente de décision. */
     std::size_t pendingCount() const { return pending_.size(); }
 
-    // ── Behaviour ───────────────────────────────────────────────────────────
+    // -- Behaviour -----------------------------------------------------------
 
     void onStart() override { ensureClaimed(); }
 

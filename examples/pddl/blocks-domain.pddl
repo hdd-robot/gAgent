@@ -1,4 +1,4 @@
-; Monde des blocs — domaine des exemples de gAgent (actions et leurs effets)
+; Monde des blocs - domaine des exemples de gAgent (actions et leurs effets)
 (define (domain blocks)
   (:requirements :strips)
   (:predicates (on ?x ?y) (ontable ?x) (clear ?x) (handempty) (holding ?x))

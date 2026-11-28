@@ -1,14 +1,14 @@
 /*
- * SimTransport.hpp — Transport simulé : délai, perte, ordre, graine
+ * SimTransport.hpp - Transport simulé : délai, perte, ordre, graine
  *
  * Utilisé par SimExecutor (temps virtuel, un thread). Chaque send() :
  *   1. trace acl_send ;
- *   2. tire, dans le flux aléatoire propre au lien « émetteur->destinataire »,
+ *   2. tire, dans le flux aléatoire propre au lien 'émetteur->destinataire',
  *      d'abord la perte puis le délai (toujours les deux : le nombre de
  *      tirages par message est fixe, changer la perte ne décale pas les
  *      délais) ;
  *   3. perdu : trace acl_drop (raison sim_loss) ; sinon, planifie la
- *      livraison à now() + délai — avec fifo, jamais avant la livraison
+ *      livraison à now() + délai - avec fifo, jamais avant la livraison
  *      précédente du même lien (comme ZeroMQ sur TCP).
  * À la livraison : acl_recv puis remise à la boîte aux lettres ; un nom
  * inconnu à cet instant donne acl_drop (raison no_such_agent).
@@ -55,7 +55,7 @@ public:
     SimTransport(IEventScheduler& sched, std::uint64_t seed, LinkModel default_link = {});
 
     void setDefaultLink(LinkModel m) { default_ = std::move(m); }
-    /** Modèle propre au lien from → to (prioritaire sur le modèle par défaut). */
+    /** Modèle propre au lien from -> to (prioritaire sur le modèle par défaut). */
     void setLink(const std::string& from, const std::string& to, LinkModel m);
 
     struct Stats {

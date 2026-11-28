@@ -1,5 +1,5 @@
 """Script protocole v1 brut (sans gagent_py) : une action par événement,
-sans id. Lent (4 s) sur « lent » pour tester le rattrapage du décalage."""
+sans id. Lent (4 s) sur 'lent' pour tester le rattrapage du décalage."""
 import json, sys, time
 
 for line in sys.stdin:

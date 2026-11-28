@@ -1,12 +1,12 @@
 /*
- * ITransport.hpp — Interface abstraite de transport pour la messagerie FIPA ACL
+ * ITransport.hpp - Interface abstraite de transport pour la messagerie FIPA ACL
  *
- * Permet de brancher n'importe quel mécanisme de transport (ZeroMQ, Email, HTTP…)
+ * Permet de brancher n'importe quel mécanisme de transport (ZeroMQ, Email, HTTP...)
  * sans que les protocoles FIPA (ContractNet, Request, Subscribe) sachent comment
  * les messages voyagent physiquement.
  *
  * Implémentations fournies :
- *   ZmqTransport  — transport IPC/TCP ZeroMQ (défaut)
+ *   ZmqTransport  - transport IPC/TCP ZeroMQ (défaut)
  *
  * Usage (injection dans un agent) :
  *   agent.setTransport(std::make_shared<MyEmailTransport>(config));
@@ -61,7 +61,7 @@ public:
      */
     virtual void flush() = 0;
 
-    // ── Livraison poussée (optionnelle) ─────────────────────────────────────
+    // -- Livraison poussée (optionnelle) -------------------------------------
     //
     // Un transport qui sait pousser les messages entrants les remet à
     // <deliver> (depuis son propre thread de lecture, ou de façon synchrone

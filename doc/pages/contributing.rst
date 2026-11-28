@@ -23,8 +23,8 @@ Conventions de code
 
 - C++17 minimum
 - ``std::string`` partout (pas de ``char*``)
-- Headers publics → ``include/gagent/{module}/``
-- Implémentation privée → ``src/{module}/``
+- Headers publics -> ``include/gagent/{module}/``
+- Implémentation privée -> ``src/{module}/``
 - Zéro dépendance externe dans les headers publics (libgagent ne doit pas imposer Qt, gRPC, etc.)
 
 Ajouter un test
@@ -42,4 +42,4 @@ Mettre à jour la documentation
 
    cd doc
    make html
-   # → doc/_build/html/index.html
+   # -> doc/_build/html/index.html

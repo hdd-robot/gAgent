@@ -1,4 +1,4 @@
-Visualisation web — agentview
+Visualisation web - agentview
 ==============================
 
 ``agentview`` est un serveur HTTP minimal (zéro dépendance externe) qui expose
@@ -6,14 +6,14 @@ une page de visualisation SVG temps réel de l'environnement gAgent.
 
 .. code-block:: text
 
-   ┌──────────────────────────────────────────────────┐
-   │  Navigateur  GET /api/agents  ─►  agentview       │
-   │     ↑                              │               │
-   │  SVG rendu                   EnvClient             │
-   │     ↑                        AMSClient             │
-   │  polling JS 500 ms               │                 │
-   └─────────────────────────────────┼─────────────────┘
-                                     ▼
+   +--------------------------------------------------+
+   |  Navigateur  GET /api/agents  ->  agentview       |
+   |     ^                              |               |
+   |  SVG rendu                   EnvClient             |
+   |     ^                        AMSClient             |
+   |  polling JS 500 ms               |                 |
+   +---------------------------------+-----------------+
+                                     v
                         /tmp/gagent_env.sock  (Environnement)
                         /tmp/gagent_ams.sock  (AMS)
 
@@ -62,11 +62,11 @@ API HTTP
    * - ``GET /``
      - Page HTML (visualisation SVG + JS)
    * - ``GET /api/agents``
-     - JSON — liste des agents visuels (Environnement)
+     - JSON - liste des agents visuels (Environnement)
    * - ``GET /api/ams``
-     - JSON — liste des agents enregistrés (AMS)
+     - JSON - liste des agents enregistrés (AMS)
    * - ``GET /api/nsap``
-     - JSON — pile de snapshots NSAP
+     - JSON - pile de snapshots NSAP
 
 Tous les endpoints JSON incluent ``Access-Control-Allow-Origin: *``.
 
@@ -121,7 +121,7 @@ Shapes SVG supportées
    * - ``circle``
      - Cercle centré sur ``(x, y)``, rayon ``max(size_x, size_y)/2``
    * - ``square``
-     - Rectangle ``size_x × size_y`` centré sur ``(x, y)``
+     - Rectangle ``size_x x size_y`` centré sur ``(x, y)``
    * - ``triangle``
      - Triangle isocèle pointant vers le haut
    * - ``diamond``
@@ -131,7 +131,7 @@ Shapes SVG supportées
    * - ``star``
      - Étoile à 5 branches
    * - ``M...``
-     - Chemin SVG arbitraire (doit commencer par ``M``) — appliqué avec ``translate(x, y)``
+     - Chemin SVG arbitraire (doit commencer par ``M``) - appliqué avec ``translate(x, y)``
 
 Si ``shape`` est vide ou non reconnu, ``circle`` est utilisé par défaut.
 
@@ -141,25 +141,25 @@ Interface utilisateur
 
 .. code-block:: text
 
-   ┌─ header ──────────────────────────────────────────┐
-   │ gAgent Visualization   3 agents    ● live          │
-   └────────────────────────────────────────────────────┘
-   ┌─ canvas SVG ──────────────────┐ ┌─ sidebar ───────┐
-   │                               │ │ Agents visuels  │
-   │   ●alice   ■bob   ◆carol      │ │ ● alice  ok     │
-   │                               │ │ ■ bob    wait   │
-   │                               │ │ ◆ carol         │
-   │                               │ ├─────────────────┤
-   │                               │ │ AMS             │
-   │                               │ │ alice  active   │
-   │                               │ │ bob    suspended│
-   │                               │ ├─────────────────┤
-   │                               │ │ Rafraîchissement│
-   │                               │ │ ──●──  500 ms   │
-   └───────────────────────────────┘ └─────────────────┘
+   +- header ------------------------------------------+
+   | gAgent Visualization   3 agents    * live          |
+   +----------------------------------------------------+
+   +- canvas SVG ------------------+ +- sidebar -------+
+   |                               | | Agents visuels  |
+   |   *alice   #bob   *carol      | | * alice  ok     |
+   |                               | | # bob    wait   |
+   |                               | | * carol         |
+   |                               | +-----------------+
+   |                               | | AMS             |
+   |                               | | alice  active   |
+   |                               | | bob    suspended|
+   |                               | +-----------------+
+   |                               | | Rafraîchissement|
+   |                               | | --*--  500 ms   |
+   +-------------------------------+ +-----------------+
 
 - Le canvas SVG s'adapte aux dimensions déclarées par ``Environnement``
-  (``map_width`` × ``map_height``)
+  (``map_width`` x ``map_height``)
 - Le taux de rafraîchissement est réglable de 100 ms à 5 s via un slider
 - En mode dégradé (env socket absent), le canvas est vide et le statut
   affiche ``env offline``
@@ -193,7 +193,7 @@ avant ``event_loop()``.
        }
        void event_loop() override {
            while (true) {
-               make_agent();     // relit list_attr → list_visual_agents
+               make_agent();     // relit list_attr -> list_visual_agents
                sleep(1);
            }
        }
@@ -237,11 +237,11 @@ Protocole bas niveau (ligne de commande, une connexion par requête) :
 
 .. code-block:: text
 
-   → GET_AGENTS
-   ← {"width":600,"height":300,"agents":[...]}
+   -> GET_AGENTS
+   <- {"width":600,"height":300,"agents":[...]}
 
-   → GET_NSAP
-   ← {"count":2,"snaps":[{"seq":0,"timestamp":"2026-03-23T14:00:00.000"},...]}
+   -> GET_NSAP
+   <- {"count":2,"snaps":[{"seq":0,"timestamp":"2026-03-23T14:00:00.000"},...]}
 
 Exemple en Python :
 

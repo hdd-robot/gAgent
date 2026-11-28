@@ -1,5 +1,5 @@
 /*
- * DFClient.hpp — Client du Directory Facilitator
+ * DFClient.hpp - Client du Directory Facilitator
  *
  * Permet à un agent d'annoncer ses services et de chercher
  * des agents offrant un service donné.

@@ -1,4 +1,4 @@
-API — Core
+API - Core
 ==========
 
 Module ``gagent/core`` : cycle de vie des agents et comportements.

@@ -1,5 +1,5 @@
 /*
- * AclMQ.hpp — Transport ZeroMQ pour la messagerie FIPA ACL
+ * AclMQ.hpp - Transport ZeroMQ pour la messagerie FIPA ACL
  *
  * Mode local  : ipc:///tmp/acl_<nom>
  * Mode cluster: tcp://<slave_ip>:<port> (port dérivé du nom de l'agent)
@@ -37,7 +37,7 @@
 namespace gagent {
 namespace messaging {
 
-// ── Helper log erreurs ZMQ ────────────────────────────────────────────────────
+// -- Helper log erreurs ZMQ ----------------------------------------------------
 
 inline void zmq_log_error(const char* op, const std::string& detail = "")
 {
@@ -48,7 +48,7 @@ inline void zmq_log_error(const char* op, const std::string& detail = "")
              {"detail", detail});
 }
 
-// ── Endpoint local (IPC) ──────────────────────────────────────────────────────
+// -- Endpoint local (IPC) ------------------------------------------------------
 
 /**
  * Retourne l'endpoint IPC local pour un agent.
@@ -67,7 +67,7 @@ inline std::string acl_endpoint_ipc(const std::string& name)
     return "ipc:///tmp/acl_" + name;
 }
 
-// ── Contexte ZMQ (un par processus, lazy init) ────────────────────────────────
+// -- Contexte ZMQ (un par processus, lazy init) --------------------------------
 // Défini dans AclMQ.cpp (libgagent.so) pour éviter d'avoir un contexte
 // différent dans la bibliothèque et dans le binaire appelant.
 
@@ -81,7 +81,7 @@ void* zmq_ctx();
  */
 void zmq_ctx_terminate();
 
-// ── Cache des sockets PULL ────────────────────────────────────────────────────
+// -- Cache des sockets PULL ----------------------------------------------------
 
 class PullCache {
 public:
@@ -232,7 +232,7 @@ private:
     pid_t pid_;
 };
 
-// ── Cache des sockets PUSH ────────────────────────────────────────────────────
+// -- Cache des sockets PUSH ----------------------------------------------------
 
 class PushCache {
 public:
@@ -308,7 +308,7 @@ private:
     pid_t pid_;
 };
 
-// ── Lecteur unique du processus et redirection ────────────────────────────────
+// -- Lecteur unique du processus et redirection --------------------------------
 
 /**
  * @brief Seul thread du processus à lire les sockets PULL qu'il gère.
@@ -362,7 +362,7 @@ void setAclRedirect(std::shared_ptr<AclRedirect> r);
 /** Redirection active dans ce processus (nullptr sinon ; jamais héritée d'un fork). */
 std::shared_ptr<AclRedirect> aclRedirect();
 
-// ── API publique ──────────────────────────────────────────────────────────────
+// -- API publique --------------------------------------------------------------
 
 /**
  * Pré-bind le socket PULL pour <name> et enregistre l'endpoint dans l'AMS.
@@ -448,7 +448,7 @@ inline std::optional<ACLMessage> acl_receive_direct(const std::string& my_name,
             if (zmq_errno() == EINTR) continue;  // signal reçu, retry
             return std::nullopt;                  // erreur ZMQ réelle
         }
-        if (rc == 0) continue;             // sous-timeout → re-vérifier deadline
+        if (rc == 0) continue;             // sous-timeout -> re-vérifier deadline
 
         // zmq_poll indique ZMQ_POLLIN : essayer de recevoir sans bloquer
         zmq_msg_t zmsg;
@@ -492,7 +492,7 @@ inline void acl_unlink_direct(const std::string& name)
 }
 
 /**
- * Livre les messages en attente puis libère ZMQ — à appeler juste avant la
+ * Livre les messages en attente puis libère ZMQ - à appeler juste avant la
  * fin du processus (Agent::doDelete, migration).
  *
  * zmq_close() rend la main immédiatement : le linger (2 s sur les sockets

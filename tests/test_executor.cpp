@@ -1,19 +1,19 @@
 /*
- * test_executor.cpp — Behaviours coopératifs et exécuteurs (étape E1)
+ * test_executor.cpp - Behaviours coopératifs et exécuteurs (étape E1)
  *
  *  Temps virtuel (SimExecutor, MockTransport) :
  *    1. block(d) / blockUntil(t) : réveil à l'instant exact
  *    2. un message réveille un behaviour bloqué, au même instant
  *    3. WakerBehaviour : onWake() à t = délai, une seule fois
- *    4. TickerBehaviour : ticks à k × période, sans dérive
- *    5. runAsync : résultat livré à t + Δ ; l'agent répond entre-temps
+ *    4. TickerBehaviour : ticks à k x période, sans dérive
+ *    5. runAsync : résultat livré à t + delta ; l'agent répond entre-temps
  *    6. ThreadedBehaviour refusé en simulation
  *  Temps réel (RealExecutor dans ce processus, MockTransport) :
  *    7. réactivité : une REQUEST est servie pendant un runAsync de 500 ms
  *    8. compatibilité : un ancien behaviour bloquant (transport().receive
  *       avec délai) dans un ThreadedBehaviour, à côté d'un Ticker
  *  Processus d'agent (fork, ZeroMQ) :
- *    9. 4 behaviours coopératifs → 3 threads gAgent (agent, lecteur,
+ *    9. 4 behaviours coopératifs -> 3 threads gAgent (agent, lecteur,
  *       signaux), hors threads internes de ZeroMQ
  */
 
@@ -87,7 +87,7 @@ private:
     bool done_ = false;
 };
 
-// ── 1–6 : temps virtuel ──────────────────────────────────────────────────────
+// -- 1-6 : temps virtuel ------------------------------------------------------
 
 static void test_virtual()
 {
@@ -181,13 +181,13 @@ static void test_virtual()
     sim.runUntil(time::fromMicros(1'200'000));
 
     check(wakes.size() == 2 && wakes[0] == 300 && wakes[1] == 1000,
-          "block(300 ms) → réveil à 300 ms ; blockUntil(1 s) → réveil à 1000 ms");
+          "block(300 ms) -> réveil à 300 ms ; blockUntil(1 s) -> réveil à 1000 ms");
     check(msg_wake_at == 120, "un message réveille le behaviour bloqué à son instant d'arrivée (120 ms)");
     check(waker_at.size() == 1 && waker_at[0] == 250, "WakerBehaviour(250 ms) : onWake() une fois, à 250 ms");
     bool regular = ticks.size() == 10;
     for (std::size_t i = 0; regular && i < ticks.size(); ++i) regular = ticks[i] == 100 * (std::int64_t)(i + 1);
-    check(regular, "TickerBehaviour(100 ms) : 10 ticks à 100, 200, …, 1000 ms (sans dérive)");
-    check(async_done_at == 250 && async_value == 42, "runAsync(Δ = 250 ms) : résultat 42 livré à 250 ms");
+    check(regular, "TickerBehaviour(100 ms) : 10 ticks à 100, 200, ..., 1000 ms (sans dérive)");
+    check(async_done_at == 250 && async_value == 42, "runAsync(delta = 250 ms) : résultat 42 livré à 250 ms");
     check(replied_at == 120, "pendant le calcul, la REQUEST est servie à 120 ms");
 
     // 6. ThreadedBehaviour refusé
@@ -202,7 +202,7 @@ static void test_virtual()
     check(refused, "ThreadedBehaviour refusé par SimExecutor");
 }
 
-// ── 7–8 : temps réel, dans ce processus ──────────────────────────────────────
+// -- 7-8 : temps réel, dans ce processus --------------------------------------
 
 static void test_real()
 {
@@ -314,7 +314,7 @@ static void test_real()
                                     std::to_string(ticks_while_blocked) + " ticks en 300 ms)");
 }
 
-// ── 9 : threads d'un processus d'agent ───────────────────────────────────────
+// -- 9 : threads d'un processus d'agent ---------------------------------------
 
 struct Shared { int gagent_threads; int zmq_threads; int total; char names[512]; };
 static Shared* g_shared = nullptr;
@@ -382,7 +382,7 @@ static void test_process_threads()
     const int tsan_threads = 0;
 #endif
     check(g_shared->gagent_threads == 3 + tsan_threads,
-          "5 behaviours coopératifs → 3 threads gAgent (agent, lecteur, signaux) ; obtenu : " +
+          "5 behaviours coopératifs -> 3 threads gAgent (agent, lecteur, signaux) ; obtenu : " +
           std::to_string(g_shared->gagent_threads - tsan_threads));
 }
 

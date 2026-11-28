@@ -1,4 +1,4 @@
-19 — agentmanager et agentmonitor
+19 - agentmanager et agentmonitor
 ===================================
 
 gAgent fournit deux outils en ligne de commande pour superviser un
@@ -77,7 +77,7 @@ affichés en dessous.
 
 .. code-block:: text
 
-   gAgent — 14:32:05  (Ctrl+C pour quitter)
+   gAgent - 14:32:05  (Ctrl+C pour quitter)
 
    Agents (3)
    NOM                 PID     ENDPOINT ZMQ                   SLAVE        ÉTAT
@@ -127,7 +127,7 @@ agentmonitor
 -------------
 
 ``agentmonitor`` affiche les messages de log envoyés par les agents via
-``sendMsgMonitor()``. C'est un flux UDP en temps réel — chaque message
+``sendMsgMonitor()``. C'est un flux UDP en temps réel - chaque message
 arrive dans le terminal avec son numéro de séquence.
 
 .. code-block:: bash
@@ -162,47 +162,47 @@ Ordre de lancement recommandé
 
 .. code-block:: bash
 
-   # Terminal 1 — plateforme (AMS + DF via sockets Unix)
+   # Terminal 1 - plateforme (AMS + DF via sockets Unix)
    ./bin/agentplatform
 
-   # Terminal 2 — visualisation web (si vous utilisez l'environnement)
+   # Terminal 2 - visualisation web (si vous utilisez l'environnement)
    ./bin/agentview
 
-   # Terminal 3 — monitoring live
+   # Terminal 3 - monitoring live
    ./bin/agentmanager watch 500
 
-   # Terminal 4 — logs environnement
+   # Terminal 4 - logs environnement
    ./bin/agentmonitor
 
-   # Terminal 5 — votre simulation
+   # Terminal 5 - votre simulation
    ./build/ma_simulation
 
 **Mode cluster (plusieurs machines) :**
 
-Sur la **machine master** (ex. 192.168.1.10) — à lancer en premier :
+Sur la **machine master** (ex. 192.168.1.10) - à lancer en premier :
 
 .. code-block:: bash
 
-   # Terminal 1 — plateforme master (AMS TCP:40011, DF TCP:40012)
+   # Terminal 1 - plateforme master (AMS TCP:40011, DF TCP:40012)
    ./bin/agentplatform --master --ip 192.168.1.10
 
-   # Terminal 2 — supervision du cluster complet
+   # Terminal 2 - supervision du cluster complet
    ./bin/agentmanager watch 500
 
 Sur chaque **machine esclave** (ex. 192.168.1.20) :
 
 .. code-block:: bash
 
-   # Terminal 1 — plateforme esclave (se connecte au master)
+   # Terminal 1 - plateforme esclave (se connecte au master)
    ./bin/agentplatform --slave 192.168.1.10:40011
 
-   # Terminal 2 — votre simulation (les agents lisent /tmp/gagent.cfg)
+   # Terminal 2 - votre simulation (les agents lisent /tmp/gagent.cfg)
    ./build/ma_simulation
 
 .. note::
 
    ``agentmanager`` peut être lancé depuis n'importe quelle machine du
-   cluster — il interroge le master AMS et affiche tous les agents,
+   cluster - il interroge le master AMS et affiche tous les agents,
    locaux et distants, avec leur machine d'appartenance (colonne
    ``SLAVE``).
 

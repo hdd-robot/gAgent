@@ -1,8 +1,8 @@
-6 — Les protocoles d'interaction
+6 - Les protocoles d'interaction
 ==================================
 
 Vous savez maintenant envoyer et recevoir des messages individuels. Mais
-dans la réalité, les agents ne s'envoient pas des messages isolés — ils
+dans la réalité, les agents ne s'envoient pas des messages isolés - ils
 ont des **conversations structurées** qui suivent des règles précises.
 C'est ce qu'on appelle un protocole.
 
@@ -21,21 +21,21 @@ sait dans quel ordre remplir les cases, ce que signifie chaque case, et
 quand le formulaire est complet. Sans ce cadre commun, chaque échange
 serait à réinventer de zéro.
 
-**Sans protocole** — deux agents doivent inventer leur propre langage :
+**Sans protocole** - deux agents doivent inventer leur propre langage :
 
 .. code-block:: text
 
-   Alice → Bob : "calcule 6 * 7"
-   Bob → Alice : "42"
-   Alice → Bob : "c'est quoi 42 ?"   ← ambiguïté : est-ce la réponse ?
+   Alice -> Bob : "calcule 6 * 7"
+   Bob -> Alice : "42"
+   Alice -> Bob : "c'est quoi 42 ?"   <- ambiguïté : est-ce la réponse ?
 
-**Avec un protocole** — le déroulement est prévisible pour tout le monde :
+**Avec un protocole** - le déroulement est prévisible pour tout le monde :
 
 .. code-block:: text
 
-   Alice → Bob : REQUEST  "calcule 6 * 7"    ← demande formelle
-   Bob → Alice : INFORM   "42"               ← réponse formelle
-   → les deux agents savent exactement ce que signifie chaque message
+   Alice -> Bob : REQUEST  "calcule 6 * 7"    <- demande formelle
+   Bob -> Alice : INFORM   "42"               <- réponse formelle
+   -> les deux agents savent exactement ce que signifie chaque message
 
 Pourquoi les protocoles existent-ils ?
 ---------------------------------------
@@ -47,13 +47,13 @@ du moment qu'ils respectent le même protocole.
 
 C'est la même logique qu'un standard de communication humain :
 quand vous appelez un médecin, la consultation suit un protocole implicite
-(symptômes → diagnostic → ordonnance). Chacun sait ce qui vient ensuite.
+(symptômes -> diagnostic -> ordonnance). Chacun sait ce qui vient ensuite.
 
 Les protocoles disponibles dans gAgent
 ----------------------------------------
 
 gAgent implémente trois protocoles standardisés par FIPA. Chacun est
-fourni sous forme de behaviours prêts à l'emploi — vous n'avez pas à gérer
+fourni sous forme de behaviours prêts à l'emploi - vous n'avez pas à gérer
 les échanges de messages manuellement.
 
 .. list-table::
@@ -81,20 +81,20 @@ l'envoi de chaque message, les timeouts, les cas d'erreur, le suivi des
 conversations... C'est long et source de bugs.
 
 Avec gAgent, chaque protocole est encapsulé dans un behaviour. Vous
-n'implémentez que **la logique métier** — ce qui est spécifique à votre
-application — et le framework gère le reste :
+n'implémentez que **la logique métier** - ce qui est spécifique à votre
+application - et le framework gère le reste :
 
 .. code-block:: text
 
-   ┌─────────────────────────────────────────────────┐
-   │  Votre logique métier                           │
-   │  (que proposer ? comment choisir ? quoi faire ?)│
-   └───────────────┬─────────────────────────────────┘
-                   │ vous implémentez uniquement ces méthodes
-   ┌───────────────▼─────────────────────────────────┐
-   │  Behaviour gAgent (ContractNetInitiator, etc.)  │
-   │  (envoi des CFP, attente des réponses,          │
-   │   gestion des timeouts, accept/reject...)       │
-   └─────────────────────────────────────────────────┘
+   +-------------------------------------------------+
+   |  Votre logique métier                           |
+   |  (que proposer ? comment choisir ? quoi faire ?)|
+   +---------------+---------------------------------+
+                   | vous implémentez uniquement ces méthodes
+   +---------------v---------------------------------+
+   |  Behaviour gAgent (ContractNetInitiator, etc.)  |
+   |  (envoi des CFP, attente des réponses,          |
+   |   gestion des timeouts, accept/reject...)       |
+   +-------------------------------------------------+
 
 Les trois tutoriels suivants présentent chaque protocole en détail.

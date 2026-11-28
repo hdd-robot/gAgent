@@ -1,4 +1,4 @@
-VI — Simulation reproductible
+VI - Simulation reproductible
 ==============================
 
 Une expérience multi-agent doit pouvoir être rejouée à l'identique : mêmes
@@ -8,7 +8,7 @@ agents, les mêmes behaviours et les mêmes protocoles dans un seul processus,
 en **temps virtuel**, sur un réseau simulé dont on règle les délais et les
 pertes.
 
-Garantie : **même graine et mêmes paramètres → même trace JSON Lines, octet
+Garantie : **même graine et mêmes paramètres -> même trace JSON Lines, octet
 pour octet**, d'une exécution à l'autre et d'un processus à l'autre (même
 binaire, même plateforme).
 
@@ -18,7 +18,7 @@ Principe
 .. code-block:: text
 
    Mode réel                              Mode simulation
-   ──────────────────────────────         ──────────────────────────────
+   ------------------------------         ------------------------------
    un processus par agent (fork)          tous les agents, un processus
    un thread d'agent                      un seul thread
    ZeroMQ                                 SimTransport (délai, perte)
@@ -95,7 +95,7 @@ retombent exactement au même endroit.
 Régler le réseau
 ----------------
 
-Chaque lien « émetteur → destinataire » suit un ``LinkModel`` :
+Chaque lien "émetteur -> destinataire" suit un ``LinkModel`` :
 
 .. list-table::
    :widths: 25 75
@@ -143,12 +143,12 @@ Une ``action()`` ne prend aucun temps virtuel. Un temps de délibération
            block();
            return;
        }
-       if (!plan_->ready()) { block(); return; }          // pas avant t + Δ
+       if (!plan_->ready()) { block(); return; }          // pas avant t + delta
        executer(plan_->get());
    }
 
 En simulation, le calcul s'exécute sur place, mais son résultat n'est
-visible qu'à **t + Δ** : l'agent continue de répondre aux messages
+visible qu'à **t + delta** : l'agent continue de répondre aux messages
 entre-temps. En temps réel, le même code confie le calcul à un pool de
 workers.
 
@@ -187,7 +187,7 @@ Reproductibilité : ce qu'il faut savoir
   passent par la bibliothèque mathématique du système, qui peut différer
   d'une plateforme à l'autre.
 - Les agents doivent avoir un nom (``setAgentName``) ; sinon
-  ``SimExecutor`` les nomme ``agent-0``, ``agent-1``… dans l'ordre d'ajout.
+  ``SimExecutor`` les nomme ``agent-0``, ``agent-1``... dans l'ordre d'ajout.
   L'ordre d'ajout fait partie des paramètres.
 - Pas de ``ThreadedBehaviour`` en simulation (refusé à l'exécution) : un
   thread rendrait l'ordre des événements imprévisible. ``PythonBehaviour``

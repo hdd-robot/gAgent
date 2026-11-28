@@ -18,7 +18,7 @@ namespace gagent {
 
 namespace {
 
-// Instant RealClock (µs depuis l'époque de steady_clock) → time_point
+// Instant RealClock (µs depuis l'époque de steady_clock) -> time_point
 // steady_clock, pour les attentes bloquantes des ThreadedBehaviour.
 std::chrono::steady_clock::time_point to_steady(time::TimePoint t)
 {
@@ -88,7 +88,7 @@ int Behaviour::doAction(int a) {
 	return this_agent->doAction(a);
 }
 
-// ── Attente ──────────────────────────────────────────────────────────────────
+// -- Attente ------------------------------------------------------------------
 
 void Behaviour::block() {
 	sched_.block_requested = true;
@@ -121,7 +121,7 @@ time::TimePoint Behaviour::now() const {
 	return time::currentClock().now();
 }
 
-// ── Messages ─────────────────────────────────────────────────────────────────
+// -- Messages -----------------------------------------------------------------
 
 void Behaviour::listen(const std::string& queue_name) {
 	std::lock_guard<std::mutex> lk(inbox_mtx_);
@@ -186,13 +186,13 @@ void Behaviour::releaseInbox() {
 	inbox_.close();
 }
 
-// ── runAsync ─────────────────────────────────────────────────────────────────
+// -- runAsync -----------------------------------------------------------------
 
 void Behaviour::submitAsync(std::function<void()> job, std::function<void()> publish,
                             AsyncOptions opt) {
 	Behaviour* self = this;
 	// Le résultat n'est visible qu'à la livraison : en simulation, à
-	// t + Δ, même si le behaviour se réveille plus tôt pour autre chose.
+	// t + delta, même si le behaviour se réveille plus tôt pour autre chose.
 	std::function<void()> done = [self, publish = std::move(publish)] {
 		publish();
 		self->notifyWake();
@@ -301,7 +301,7 @@ WakerBehaviour::~WakerBehaviour() {
 }
 
 
-// TickerBehaviour : échéancier absolu (début + k × période).
+// TickerBehaviour : échéancier absolu (début + k x période).
 
 TickerBehaviour::TickerBehaviour() : SimpleBehaviour(), internalTimer(0) {
 
@@ -346,7 +346,7 @@ void TickerBehaviour::onTick() {
 TickerBehaviour::~TickerBehaviour() {
 }
 
-// ── ThreadedBehaviour ─────────────────────────────────────────────────────────
+// -- ThreadedBehaviour ---------------------------------------------------------
 
 ThreadedBehaviour::ThreadedBehaviour(Behaviour* inner)
 	: Behaviour(inner ? inner->this_agent : nullptr), inner_(inner)
@@ -415,7 +415,7 @@ void ThreadedBehaviour::onEnd() {
 	if (thread_.joinable()) thread_.join();
 }
 
-// ── CompositeBehaviour ────────────────────────────────────────────────────────
+// -- CompositeBehaviour --------------------------------------------------------
 
 CompositeBehaviour::CompositeBehaviour() : Behaviour() {}
 
@@ -450,7 +450,7 @@ void CompositeBehaviour::blockLike(const Behaviour* child) {
 	else                           block();
 }
 
-// ── SequentialBehaviour ───────────────────────────────────────────────────────
+// -- SequentialBehaviour -------------------------------------------------------
 
 SequentialBehaviour::SequentialBehaviour() : CompositeBehaviour() {}
 
@@ -487,7 +487,7 @@ bool SequentialBehaviour::done() {
 
 void SequentialBehaviour::onEnd() {}
 
-// ── ParallelBehaviour ─────────────────────────────────────────────────────────
+// -- ParallelBehaviour ---------------------------------------------------------
 
 ParallelBehaviour::ParallelBehaviour(WhenDone when)
 	: CompositeBehaviour(), when_(when) {}
@@ -554,7 +554,7 @@ bool ParallelBehaviour::done() {
 
 void ParallelBehaviour::onEnd() {}
 
-// ── FSMBehaviour ──────────────────────────────────────────────────────────────
+// -- FSMBehaviour --------------------------------------------------------------
 
 FSMBehaviour::FSMBehaviour() : CompositeBehaviour() {}
 
@@ -562,7 +562,7 @@ FSMBehaviour::FSMBehaviour(Agent* ag) : CompositeBehaviour(ag) {}
 
 FSMBehaviour::~FSMBehaviour() {
 	for (auto& [name, entry] : states_) delete entry.beh;
-	// children_ n'est pas utilisé par FSMBehaviour — éviter double-delete
+	// children_ n'est pas utilisé par FSMBehaviour - éviter double-delete
 	children_.clear();
 }
 

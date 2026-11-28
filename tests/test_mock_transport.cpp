@@ -1,14 +1,14 @@
 /*
- * test_mock_transport.cpp — Tests unitaires des protocoles FIPA via MockTransport
+ * test_mock_transport.cpp - Tests unitaires des protocoles FIPA via MockTransport
  *
  * Aucun fork, aucun ZeroMQ, aucun IPC, aucun timeout réel.
  * Les state machines sont pilotées manuellement (onStart + action).
  *
  * Scénarios :
- *   1. Request sync       : REQUEST → INFORM
- *   2. Request AGREE      : REQUEST → AGREE → INFORM  (FIPA SC00026H §3.4)
- *   3. Request refuse     : REQUEST → REFUSE
- *   4. ContractNet        : CFP → PROPOSE x2 → ACCEPT/REJECT → INFORM
+ *   1. Request sync       : REQUEST -> INFORM
+ *   2. Request AGREE      : REQUEST -> AGREE -> INFORM  (FIPA SC00026H §3.4)
+ *   3. Request refuse     : REQUEST -> REFUSE
+ *   4. ContractNet        : CFP -> PROPOSE x2 -> ACCEPT/REJECT -> INFORM
  */
 
 #include <gagent/core/Agent.hpp>
@@ -25,7 +25,7 @@ using namespace gagent;
 using namespace gagent::messaging;
 using namespace gagent::protocols;
 
-// ── StubAgent ─────────────────────────────────────────────────────────────────
+// -- StubAgent -----------------------------------------------------------------
 // Agent minimal pour les tests : pas d'init(), pas de fork, juste un transport.
 
 class StubAgent : public Agent {
@@ -36,7 +36,7 @@ public:
     void setup() override {}
 };
 
-// ── Helpers ───────────────────────────────────────────────────────────────────
+// -- Helpers -------------------------------------------------------------------
 
 static int g_ok   = 0;
 static int g_fail = 0;
@@ -47,11 +47,11 @@ static void check(bool cond, const std::string& label)
     cond ? g_ok++ : g_fail++;
 }
 
-// ── Scénario 1 : Request sync (REQUEST → INFORM) ──────────────────────────────
+// -- Scénario 1 : Request sync (REQUEST > INFORM) ------------------------------
 
 static void test_request_sync()
 {
-    std::cout << "\n--- Scénario 1 : Request sync (REQUEST → INFORM) ---\n";
+    std::cout << "\n--- Scénario 1 : Request sync (REQUEST -> INFORM) ---\n";
 
     auto bus = std::make_shared<MockBus>();
     StubAgent alice(std::make_shared<MockTransport>(bus));
@@ -89,9 +89,9 @@ static void test_request_sync()
     req.onStart();  // bind("alice")
     srv.onStart();  // bind("bob")
 
-    req.action();   // SEND_REQUEST → envoie REQUEST à "bob"
-    srv.action();   // reçoit REQUEST → envoie INFORM à "alice"
-    req.action();   // WAIT_RESPONSE → reçoit INFORM → handleInform()
+    req.action();   // SEND_REQUEST -> envoie REQUEST à "bob"
+    srv.action();   // reçoit REQUEST -> envoie INFORM à "alice"
+    req.action();   // WAIT_RESPONSE -> reçoit INFORM -> handleInform()
 
     check(request_handled,  "bob a traité la requête");
     check(inform_received,  "alice a reçu INFORM");
@@ -99,7 +99,7 @@ static void test_request_sync()
     check(srv.done(),       "server terminé");
 }
 
-// ── Scénario 2 : Request AGREE + INFORM ───────────────────────────────────────
+// -- Scénario 2 : Request AGREE + INFORM ---------------------------------------
 
 static void test_request_agree()
 {
@@ -143,9 +143,9 @@ static void test_request_agree()
     srv.onStart();
 
     req.action();   // envoie REQUEST
-    srv.action();   // reçoit REQUEST → envoie AGREE puis INFORM
-    req.action();   // reçoit AGREE → handleAgree(), reste en WAIT_RESPONSE
-    req.action();   // reçoit INFORM → handleInform() → done
+    srv.action();   // reçoit REQUEST -> envoie AGREE puis INFORM
+    req.action();   // reçoit AGREE -> handleAgree(), reste en WAIT_RESPONSE
+    req.action();   // reçoit INFORM -> handleInform() -> done
 
     check(agree_received,  "alice a reçu AGREE");
     check(inform_received, "alice a reçu INFORM après AGREE");
@@ -153,11 +153,11 @@ static void test_request_agree()
     check(srv.done(),      "server terminé");
 }
 
-// ── Scénario 3 : Request refuse ───────────────────────────────────────────────
+// -- Scénario 3 : Request refuse -----------------------------------------------
 
 static void test_request_refuse()
 {
-    std::cout << "\n--- Scénario 3 : Request refuse (REQUEST → REFUSE) ---\n";
+    std::cout << "\n--- Scénario 3 : Request refuse (REQUEST -> REFUSE) ---\n";
 
     auto bus = std::make_shared<MockBus>();
     StubAgent alice(std::make_shared<MockTransport>(bus));
@@ -196,8 +196,8 @@ static void test_request_refuse()
     srv.onStart();
 
     req.action();   // envoie REQUEST
-    srv.action();   // reçoit REQUEST → envoie REFUSE
-    req.action();   // reçoit REFUSE → handleRefuse() → done
+    srv.action();   // reçoit REQUEST -> envoie REFUSE
+    req.action();   // reçoit REFUSE -> handleRefuse() -> done
 
     check(refuse_received,  "alice a reçu REFUSE");
     check(!inform_received, "alice n'a PAS reçu INFORM");
@@ -205,11 +205,11 @@ static void test_request_refuse()
     check(srv.done(),       "server terminé");
 }
 
-// ── Scénario 4 : ContractNet complet ─────────────────────────────────────────
+// -- Scénario 4 : ContractNet complet -----------------------------------------
 
 static void test_contract_net()
 {
-    std::cout << "\n--- Scénario 4 : ContractNet (CFP → PROPOSE x2 → ACCEPT/REJECT → INFORM) ---\n";
+    std::cout << "\n--- Scénario 4 : ContractNet (CFP -> PROPOSE x2 -> ACCEPT/REJECT -> INFORM) ---\n";
 
     auto bus = std::make_shared<MockBus>();
     StubAgent manager_ag(std::make_shared<MockTransport>(bus));
@@ -279,26 +279,26 @@ static void test_contract_net()
     carol.onStart();
 
     // Étape 1 : manager envoie CFP à bob et carol
-    manager.action();   // SEND_CFP → envoie CFP × 2
+    manager.action();   // SEND_CFP -> envoie CFP x 2
 
     // Étape 2 : participants reçoivent le CFP et proposent
-    bob.action();       // WAIT_CFP → reçoit CFP → envoie PROPOSE(10)
-    carol.action();     // WAIT_CFP → reçoit CFP → envoie PROPOSE(5)
+    bob.action();       // WAIT_CFP -> reçoit CFP -> envoie PROPOSE(10)
+    carol.action();     // WAIT_CFP -> reçoit CFP -> envoie PROPOSE(5)
 
     // Étape 3 : manager collecte les offres
-    manager.action();   // WAIT_PROPOSALS → reçoit PROPOSE de bob (responded=1)
-    manager.action();   // WAIT_PROPOSALS → reçoit PROPOSE de carol (responded=2)
-                        // → HANDLE_PROPOSALS automatique
-    manager.action();   // HANDLE_PROPOSALS → envoie ACCEPT à carol, REJECT à bob
-                        // → WAIT_RESULTS
+    manager.action();   // WAIT_PROPOSALS -> reçoit PROPOSE de bob (responded=1)
+    manager.action();   // WAIT_PROPOSALS -> reçoit PROPOSE de carol (responded=2)
+                        // -> HANDLE_PROPOSALS automatique
+    manager.action();   // HANDLE_PROPOSALS -> envoie ACCEPT à carol, REJECT à bob
+                        // -> WAIT_RESULTS
 
     // Étape 4 : participants traitent ACCEPT/REJECT
-    bob.action();       // WAIT_DECISION → reçoit REJECT → done
-    carol.action();     // WAIT_DECISION → reçoit ACCEPT → exécute → envoie INFORM
+    bob.action();       // WAIT_DECISION -> reçoit REJECT -> done
+    carol.action();     // WAIT_DECISION -> reçoit ACCEPT -> exécute -> envoie INFORM
 
     // Étape 5 : manager reçoit INFORM
-    manager.action();   // WAIT_RESULTS → reçoit INFORM → handleInform() → state=DONE
-    manager.action();   // DONE → done_ = true
+    manager.action();   // WAIT_RESULTS -> reçoit INFORM -> handleInform() -> state=DONE
+    manager.action();   // DONE -> done_ = true
 
     check(accepted_name == "carol",  "carol sélectionnée (offre la moins chère : 5)");
     check(inform_received,           "manager a reçu INFORM de carol");
@@ -307,7 +307,7 @@ static void test_contract_net()
     check(carol.done(),              "carol terminée (ACCEPT + INFORM envoyé)");
 }
 
-// ── main ──────────────────────────────────────────────────────────────────────
+// -- main ----------------------------------------------------------------------
 
 int main()
 {
@@ -320,7 +320,7 @@ int main()
     test_request_refuse();
     test_contract_net();
 
-    std::cout << "\n─────────────────────────────\n";
+    std::cout << "\n-----------------------------\n";
     std::cout << "Résultat : " << g_ok << " OK, " << g_fail << " FAIL\n\n";
 
     if (g_fail == 0) { std::cout << "[OK] MockTransport fonctionne\n"; return 0; }

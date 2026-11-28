@@ -96,22 +96,22 @@ Transitions et méthodes
      - Transition
      - Signal POSIX RT envoyé (si externe)
    * - ``doActivate()``
-     - → ACTIVE
+     - -> ACTIVE
      - ``SIG_AGENT_ACTIVE`` (``SIGRTMIN+3``)
    * - ``doSuspend()``
-     - → SUSPENDED
+     - -> SUSPENDED
      - ``SIG_AGENT_SUSPEND`` (``SIGRTMIN+4``)
    * - ``doWait()``
-     - → WAITING
+     - -> WAITING
      - ``SIG_AGENT_WAIT`` (``SIGRTMIN+6``)
    * - ``doWake()``
-     - → WAKING → ACTIVE
+     - -> WAKING -> ACTIVE
      - ``SIG_AGENT_WAKE`` (``SIGRTMIN+5``)
    * - ``doMove()``
-     - → TRANSIT
+     - -> TRANSIT
      - ``SIG_AGENT_TRANSIT`` (``SIGRTMIN+7``)
    * - ``doDelete()``
-     - → DELETED
+     - -> DELETED
      - ``SIG_AGENT_DELETE`` (``SIGRTMIN+2``)
 
 Les transitions sont **locales** si la méthode est appelée depuis l'intérieur
@@ -126,36 +126,36 @@ Voici ce qui se passe exactement quand ``agent.init()`` est appelé :
 .. code-block:: text
 
    [PARENT]  agent.init()
-               └─ fork()
-               └─ retourne immédiatement
+               +- fork()
+               +- retourne immédiatement
 
    [CHILD]   _init()
-               ├─ agentStatus = INITED
-               ├─ thread gagent-signals : listener_extern_signals_Thread()
-               │             └─ reçoit SIG_AGENT_* et les transmet au
-               │                thread d'agent par post()
-               ├─ AMSClient::registerAgent()      → agentStatus = ACTIVE
-               ├─ redirection de acl_bind / acl_receive / acl_unlink
-               │  vers les boîtes aux lettres de l'agent
-               │
-               ├─ setup()                         ← à implémenter : addBehaviour(...)
-               │
-               ├─ RealExecutor::run()             ← ce thread = thread d'agent
-               │     boucle : commandes en attente (post), puis une action()
-               │     d'un behaviour prêt ; sinon attente d'un réveil
-               │     (message, échéance, restart, fin de runAsync)
-               │     chaque behaviour : onStart(), action()…, onEnd()
-               │
-               ├─ stopMailboxes()                 # plus de livraison
-               ├─ takeDown()                      ← à implémenter : nettoyage
-               │
-               └─ finalizeAndExit()
-                     ├─ AMSClient::deregisterAgent()
-                     ├─ DFClient::deregisterAgent()
-                     ├─ mq_unlink(/{8-char-id})     # ferme la queue de contrôle
-                     ├─ acl_flush()                  # livre les messages en attente
-                     │                               # (zmq_ctx_term, linger 2 s)
-                     └─ _exit(0)
+               +- agentStatus = INITED
+               +- thread gagent-signals : listener_extern_signals_Thread()
+               |             +- reçoit SIG_AGENT_* et les transmet au
+               |                thread d'agent par post()
+               +- AMSClient::registerAgent()      > agentStatus = ACTIVE
+               +- redirection de acl_bind / acl_receive / acl_unlink
+               |  vers les boîtes aux lettres de l'agent
+               |
+               +- setup()                         < à implémenter : addBehaviour(...)
+               |
+               +- RealExecutor::run()             < ce thread = thread d'agent
+               |     boucle : commandes en attente (post), puis une action()
+               |     d'un behaviour prêt ; sinon attente d'un réveil
+               |     (message, échéance, restart, fin de runAsync)
+               |     chaque behaviour : onStart(), action()., onEnd()
+               |
+               +- stopMailboxes()                 # plus de livraison
+               +- takeDown()                      < à implémenter : nettoyage
+               |
+               +- finalizeAndExit()
+                     +- AMSClient::deregisterAgent()
+                     +- DFClient::deregisterAgent()
+                     +- mq_unlink(/{8-char-id})     # ferme la queue de contrôle
+                     +- acl_flush()                  # livre les messages en attente
+                     |                               # (zmq_ctx_term, linger 2 s)
+                     +- _exit(0)
 
 Suspension et reprise des behaviours
 --------------------------------------
@@ -191,10 +191,10 @@ daemon avant les agents :
 
 .. code-block:: bash
 
-   # Terminal 1 — lancer la plateforme
+   # Terminal 1 - lancer la plateforme
    ./agentplatform
 
-   # Terminal 2 — lancer ton application
+   # Terminal 2 - lancer ton application
    ./my_agent_app
 
 Si la plateforme n'est pas disponible, les agents fonctionnent en

@@ -1,17 +1,15 @@
 Feuille de route
 ================
 
-Phase 1 — Stabilisation ✅
----------------------------
+Phase 1 - Stabilisation ---------------------------
 
 - [x] Suppression de CORBA
-- [x] Migration ``char*`` → ``std::string``
+- [x] Migration ``char*`` -> ``std::string``
 - [x] Parser FIPA ACL Flex/Bison C++ (remplacement Boost.Spirit)
 - [x] Réorganisation CMake moderne (``include/`` / ``src/``)
 - [x] Démonstration échange ACL entre deux agents
 
-Phase 2 — Infrastructure FIPA ✅
-----------------------------------
+Phase 2 - Infrastructure FIPA ----------------------------------
 
 - [x] **AMS** : registre central d'agents (Unix socket, protocole texte)
 - [x] **DF** : annuaire de services fonctionnel (recherche par type/ontologie)
@@ -19,15 +17,14 @@ Phase 2 — Infrastructure FIPA ✅
 - [x] **Auto-enregistrement** : ``Agent::_init()`` s'enregistre dans l'AMS automatiquement
 - [x] **agentmanager** CLI : list, watch, kill, suspend, wake, df search
 - [x] **agentmonitor** : logs UDP temps réel
-- [x] **Visualisation web** : ``agentview`` — HTTP + SVG, zéro dépendance externe
+- [x] **Visualisation web** : ``agentview`` - HTTP + SVG, zéro dépendance externe
 - [x] **Socket Environnement** : ``Environnement::serve()`` expose ``list_visual_agents`` en JSON
 - [x] **Tests unitaires** : ``test_acl`` (66 assertions), ``test_platform`` (24 assertions)
 - [x] **Cycle de vie documenté** : états, transitions, signaux RT, diagramme Graphviz
 
-Phase 3 — Neuro-symbolique 🎯
-------------------------------
+Phase 3 - Neuro-symbolique ------------------------------
 
-- [x] **Transport ZeroMQ** : PUSH/PULL sur ``ipc:///tmp/acl_<nom>`` (local) ou ``GAGENT_ENDPOINT_<NOM>=tcp://…`` (réseau), ``PullCache`` + ``PushCache`` (connexions persistantes)
+- [x] **Transport ZeroMQ** : PUSH/PULL sur ``ipc:///tmp/acl_<nom>`` (local) ou ``GAGENT_ENDPOINT_<NOM>=tcp://...`` (réseau), ``PullCache`` + ``PushCache`` (connexions persistantes)
 - [x] **Behaviours coopératifs** (2.0) : un thread d'agent, ``block()`` / ``receive()``, boîte aux lettres sans perte, ``runAsync``, ``ThreadedBehaviour``
 - [x] **Simulation reproductible** (2.0) : ``SimExecutor``, ``SimTransport`` (délais, pertes, graine), trace identique octet pour octet
 - [x] **Propose** (FIPA SC00036H) avec annulation : ``ProposeInitiator`` / ``ProposeResponder``
@@ -36,7 +33,7 @@ Phase 3 — Neuro-symbolique 🎯
 - [ ] **Couche ontologie** : définitions formelles liées aux champs ACL
 - [ ] **HTN-Planner** : planificateur hiérarchique externe (dépôt séparé) + ``PlannerBehaviour`` générique
 - [ ] **Bridge PDDL** : interface vers fast-downward ou un solver externe
-- [x] **PythonAgent** : ``PythonBehaviour`` — bridge C++ ↔ Python avec historique,
+- [x] **PythonAgent** : ``PythonBehaviour`` - bridge C++ <-> Python avec historique,
   config depuis C++ (system_prompt, model, max_tokens), détection crash
 - [x] **PythonBehaviour v2** (E7a) : protocole avec identifiants (plus de réponse
   attribuée au mauvais événement), behaviour coopératif, ``PythonConfig``

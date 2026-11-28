@@ -1,4 +1,4 @@
-8 — Le Contract Net
+8 - Le Contract Net
 ====================
 
 Le protocole **Contract Net** est le protocole de **négociation et
@@ -10,7 +10,7 @@ La logique du Contract Net
 ---------------------------
 
 Imaginez un chef de projet qui a une mission urgente à déléguer. Il ne
-va pas choisir un prestataire au hasard — il va lancer un appel d'offres,
+va pas choisir un prestataire au hasard - il va lancer un appel d'offres,
 comparer les réponses, et retenir la meilleure proposition.
 
 C'est exactement le fonctionnement du Contract Net :
@@ -31,51 +31,51 @@ Le déroulement complet
 .. code-block:: text
 
    Coordinateur       Candidat A      Candidat B      Candidat C
-        │                  │               │               │
-        │──── CFP ─────────►───────────────►───────────────►
-        │              "qui peut livrer Paris→Lyon ?"
-        │                  │               │               │
-        │◄─── PROPOSE ──────│               │               │  "120€"
-        │◄─── PROPOSE ──────────────────────│               │  "95€"
-        │◄─── REFUSE ───────────────────────────────────────│  "indisponible"
-        │
-        │  [sélection : B est le moins cher]
-        │
-        │──── ACCEPT ───────────────────────►  "tu as le contrat"
-        │──── REJECT ───────│                               │
-        │              "une meilleure offre a été retenue"
-        │                   │               │
-        │◄─── INFORM ───────────────────────│  "livraison effectuée"
-        │
+        |                  |               |               |
+        |---- CFP --------->--------------->--------------->
+        |              "qui peut livrer Paris>Lyon ?"
+        |                  |               |               |
+        |<--- PROPOSE ------|               |               |  "120€"
+        |<--- PROPOSE ----------------------|               |  "95€"
+        |<--- REFUSE ---------------------------------------|  "indisponible"
+        |
+        |  [sélection : B est le moins cher]
+        |
+        |---- ACCEPT ----------------------->  "tu as le contrat"
+        |---- REJECT -------|                               |
+        |              "une meilleure offre a été retenue"
+        |                   |               |
+        |<--- INFORM -----------------------|  "livraison effectuée"
+        |
 
 Cas particuliers
 ~~~~~~~~~~~~~~~~~
 
-**Tous les candidats refusent** — personne n'est disponible.
+**Tous les candidats refusent** - personne n'est disponible.
 Le coordinateur ne sélectionne personne, il n'envoie aucun ACCEPT.
 La négociation se termine sans résultat.
 
 .. code-block:: text
 
    Coordinateur       Candidat A      Candidat B
-        │                  │               │
-        │──── CFP ─────────►───────────────►
-        │◄─── REFUSE ───────│               │
-        │◄─── REFUSE ───────────────────────│
-        │
-        │  [aucune proposition → négociation terminée]
+        |                  |               |
+        |---- CFP --------->--------------->
+        |<--- REFUSE -------|               |
+        |<--- REFUSE -----------------------|
+        |
+        |  [aucune proposition > négociation terminée]
 
-**Le gagnant échoue dans l'exécution** — il avait promis mais n'a pas
+**Le gagnant échoue dans l'exécution** - il avait promis mais n'a pas
 pu tenir.
 
 .. code-block:: text
 
    Coordinateur       Candidat A
-        │                  │
-        │──── ACCEPT ───────►
-        │◄─── FAILURE ──────│  "véhicule en panne"
+        |                  |
+        |---- ACCEPT ------->
+        |<--- FAILURE ------|  "véhicule en panne"
 
-**Plusieurs gagnants** — le coordinateur peut accepter plusieurs
+**Plusieurs gagnants** - le coordinateur peut accepter plusieurs
 propositions à la fois si la tâche peut être répartie.
 
 Les deux rôles
@@ -83,26 +83,26 @@ Les deux rôles
 
 Le protocole implique toujours deux types d'agents :
 
-- **L'initiateur** (``ContractNetInitiator``) — celui qui lance l'appel
+- **L'initiateur** (``ContractNetInitiator``) - celui qui lance l'appel
   d'offres et choisit
-- **Le participant** (``ContractNetParticipant``) — celui qui répond à
+- **Le participant** (``ContractNetParticipant``) - celui qui répond à
   l'appel et exécute si retenu
 
 Chaque rôle est un behaviour à ajouter dans ``setup()``.
 
-L'initiateur — ``ContractNetInitiator``
+L'initiateur - ``ContractNetInitiator``
 -----------------------------------------
 
 L'initiateur gère toute la mécanique du protocole automatiquement.
 Vous n'implémentez que deux choses :
 
-**1. ``selectProposals()``** — la logique de sélection
+**1. ``selectProposals()``** - la logique de sélection
 
 C'est ici que vous décidez qui retenir parmi toutes les propositions
 reçues. Vous recevez la liste des messages ``PROPOSE`` et vous retournez
 les noms des agents retenus.
 
-**2. ``handleInform()``** — traiter le résultat
+**2. ``handleInform()``** - traiter le résultat
 
 Appelé quand le gagnant a terminé sa tâche et envoie son résultat.
 
@@ -160,7 +160,7 @@ Appelé quand le gagnant a terminé sa tâche et envoie son résultat.
    private:
        static ACLMessage preparerCFP() {
            ACLMessage cfp(ACLMessage::Performative::CFP);
-           cfp.setContent("livraison Paris→Lyon, 500kg");
+           cfp.setContent("livraison Paris->Lyon, 500kg");
            return cfp;
        }
    };
@@ -176,18 +176,18 @@ Appelé quand le gagnant a terminé sa tâche et envoie son résultat.
        }
    };
 
-Le participant — ``ContractNetParticipant``
+Le participant - ``ContractNetParticipant``
 --------------------------------------------
 
 Le participant attend un CFP, décide s'il propose ou refuse, et si
 retenu, exécute la tâche. Vous implémentez deux méthodes :
 
-**1. ``prepareProposal()``** — décider de proposer ou refuser
+**1. ``prepareProposal()``** - décider de proposer ou refuser
 
 Vous recevez le CFP et vous retournez soit un message ``PROPOSE`` avec votre
 offre, soit un message ``REFUSE`` avec la raison.
 
-**2. ``executeTask()``** — exécuter la tâche si retenu
+**2. ``executeTask()``** - exécuter la tâche si retenu
 
 Appelé uniquement si votre PROPOSE a été accepté. Vous effectuez le travail
 et vous retournez un ``INFORM`` avec le résultat, ou un ``FAILURE`` si
@@ -207,13 +207,13 @@ quelque chose a mal tourné.
 
        ACLMessage prepareProposal(const ACLMessage& cfp) override {
            if (!disponible_) {
-               // Je ne peux pas — je refuse
+               // Je ne peux pas - je refuse
                ACLMessage refus(ACLMessage::Performative::REFUSE);
                refus.setContent("véhicule indisponible");
                return refus;
            }
 
-           // Je peux — je propose mon tarif
+           // Je peux - je propose mon tarif
            ACLMessage proposition(ACLMessage::Performative::PROPOSE);
            proposition.setContent(std::to_string(tarif_));
            return proposition;
@@ -263,7 +263,7 @@ Assembler le tout dans ``main()``
        };
        AgentCoordinateur coordinateur(candidats);
 
-       // Lancement — l'ordre n'a pas d'importance
+       // Lancement - l'ordre n'a pas d'importance
        a.init();
        b.init();
        c.init();
@@ -288,7 +288,7 @@ Les timeouts
 -------------
 
 Le coordinateur attend les propositions pendant un délai configurable.
-Si un candidat ne répond pas à temps, il est simplement ignoré — la
+Si un candidat ne répond pas à temps, il est simplement ignoré - la
 sélection se fait avec les propositions reçues.
 
 .. code-block:: cpp

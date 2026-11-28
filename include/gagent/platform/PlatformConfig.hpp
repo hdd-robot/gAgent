@@ -1,5 +1,5 @@
 /*
- * PlatformConfig.hpp — Configuration de la plateforme gAgent
+ * PlatformConfig.hpp - Configuration de la plateforme gAgent
  *
  * Singleton qui lit /tmp/gagent.cfg (écrit par agentplatform).
  * En mode local (aucun fichier), se comporte comme avant.

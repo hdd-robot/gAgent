@@ -1,13 +1,13 @@
 /*
- * two_agents_acl.cpp — Test du transport ZeroMQ (AclMQ)
+ * two_agents_acl.cpp - Test du transport ZeroMQ (AclMQ)
  *
  * Scénario : 3 échanges REQUEST/INFORM consécutifs entre Alice et Bob.
  * But principal : valider que le PushCache réutilise les connexions
  * (pas de slow-joiner sur les messages 2 et 3).
  *
- *   Alice → REQUEST "compute:1" → Bob → INFORM "1" → Alice
- *   Alice → REQUEST "compute:2" → Bob → INFORM "2" → Alice
- *   Alice → REQUEST "compute:3" → Bob → INFORM "3" → Alice
+ *   Alice -> REQUEST "compute:1" -> Bob -> INFORM "1" -> Alice
+ *   Alice -> REQUEST "compute:2" -> Bob -> INFORM "2" -> Alice
+ *   Alice -> REQUEST "compute:3" -> Bob -> INFORM "3" -> Alice
  *
  * Assertions vérifiées :
  *   - Bob a traité 3 requêtes
@@ -31,7 +31,7 @@
 using namespace gagent;
 using namespace gagent::messaging;
 
-// ── Données partagées ─────────────────────────────────────────────────────────
+// -- Données partagées ---------------------------------------------------------
 
 struct Shared {
     int  bob_handled;      // nombre de requêtes traitées par Bob
@@ -50,7 +50,7 @@ static void init_shared() {
     memset(g_shared, 0, sizeof(Shared));
 }
 
-// ── Comportement d'Alice : N cycles REQUEST→INFORM séquentiels ───────────────
+// -- Comportement d'Alice : N cycles REQUEST>INFORM séquentiels ---------------
 
 class AliceBehaviour : public Behaviour {
     static constexpr int N = 3;
@@ -93,7 +93,7 @@ public:
     }
 };
 
-// ── Comportement de Bob : répond à N requêtes puis s'arrête ──────────────────
+// -- Comportement de Bob : répond à N requêtes puis s'arrête ------------------
 
 class BobBehaviour : public Behaviour {
     static constexpr int N = 3;
@@ -126,7 +126,7 @@ public:
     bool done() override { return count_ >= N; }
 };
 
-// ── Agents ────────────────────────────────────────────────────────────────────
+// -- Agents --------------------------------------------------------------------
 
 class AliceAgent : public Agent {
 public:
@@ -140,12 +140,12 @@ public:
     void takeDown() override { acl_unlink("bob"); }
 };
 
-// ── main ──────────────────────────────────────────────────────────────────────
+// -- main ----------------------------------------------------------------------
 
 int main()
 {
     std::cout << "======================================================\n"
-              << " Transport ZeroMQ — Alice ↔ Bob (3 cycles REQUEST/INFORM)\n"
+              << " Transport ZeroMQ - Alice <-> Bob (3 cycles REQUEST/INFORM)\n"
               << "======================================================\n\n";
 
     init_shared();
@@ -165,7 +165,7 @@ int main()
     AgentCore::syncAgentSystem();
     AgentCore::syncAgentSystem();
 
-    // ── Vérifications ─────────────────────────────────────────────────────────
+    // -- Vérifications ---------------------------------------------------------
 
     int ok = 0, fail = 0;
     auto check = [&](bool cond, const std::string& label) {
@@ -184,7 +184,7 @@ int main()
     check(std::string(g_shared->last_content) == "3", "3e INFORM contient \"3\"");
     check(g_shared->timeouts      == 0, "aucun timeout");
 
-    std::cout << "\n─────────────────────────────\n";
+    std::cout << "\n-----------------------------\n";
     std::cout << "Résultat : " << ok << " OK, " << fail << " FAIL\n\n";
 
     if (fail == 0) {

@@ -1,15 +1,15 @@
 /*
- * main.cpp — Point d'entrée du daemon gAgent Platform
+ * main.cpp - Point d'entrée du daemon gAgent Platform
  *
  * Le binaire détecte son rôle via son nom (ou via un symlink) :
  *
- *   agentplatform  →  AMS + DF  (registre des agents et services)
- *   agentmanager   →  gestionnaire de plateforme
- *   agentmonitor   →  affichage des logs UDP des agents
+ *   agentplatform  ->  AMS + DF  (registre des agents et services)
+ *   agentmanager   ->  gestionnaire de plateforme
+ *   agentmonitor   ->  affichage des logs UDP des agents
  *
  * Modes agentplatform :
- *   ./agentplatform                           — local pur (sockets Unix)
- *   ./agentplatform --master --ip 192.168.1.10 — master du cluster
+ *   ./agentplatform                           - local pur (sockets Unix)
+ *   ./agentplatform --master --ip 192.168.1.10 - master du cluster
  *   ./agentplatform --slave 192.168.1.10:40011 [--ip override]
  */
 
@@ -37,7 +37,7 @@
 #include <unistd.h>
 #include <signal.h>
 
-// ── Détection automatique d'IP ────────────────────────────────────────────────
+// -- Détection automatique d'IP ------------------------------------------------
 
 #include <ifaddrs.h>
 #include <net/if.h>
@@ -61,7 +61,7 @@ static std::string detect_local_ip()
     return result.empty() ? "127.0.0.1" : result;
 }
 
-// ── Écriture du fichier de configuration ─────────────────────────────────────
+// -- Écriture du fichier de configuration -------------------------------------
 
 static void write_config(const std::string& master_ip, int master_port,
                           const std::string& slave_ip,  int control_port,
@@ -77,7 +77,7 @@ static void write_config(const std::string& master_ip, int master_port,
     std::cout << "[platform] configuration écrite dans /tmp/gagent.cfg\n";
 }
 
-// ── Serveur de contrôle esclave ───────────────────────────────────────────────
+// -- Serveur de contrôle esclave -----------------------------------------------
 
 #define SIG_AGENT_DELETE  (__SIGRTMIN + 2)
 #define SIG_AGENT_SUSPEND (__SIGRTMIN + 4)
@@ -149,7 +149,7 @@ static void run_control_server(int port, std::atomic<bool>& running)
     ::close(server_fd);
 }
 
-// ── Connexion TCP simple vers l'AMS master ────────────────────────────────────
+// -- Connexion TCP simple vers l'AMS master ------------------------------------
 
 static std::string tcp_request(const std::string& ip, int port,
                                 const std::string& cmd)
@@ -179,7 +179,7 @@ static std::string tcp_request(const std::string& ip, int port,
     return resp;
 }
 
-// ── Chargement de la config libconfig (pour les anciens paramètres réseau) ────
+// -- Chargement de la config libconfig (pour les anciens paramètres réseau) ----
 
 static void load_config(const std::string& path, Args& args)
 {
@@ -195,7 +195,7 @@ static void load_config(const std::string& path, Args& args)
     } catch (...) {}
 }
 
-// ── main ──────────────────────────────────────────────────────────────────────
+// -- main ----------------------------------------------------------------------
 
 int main(int argc, char* argv[])
 {
@@ -231,7 +231,7 @@ int main(int argc, char* argv[])
             df.serve(gagent::platform::PlatformConfig::df_socket_path());
         }).detach();
 
-        // ── Mode MASTER ──────────────────────────────────────────────
+        // -- Mode MASTER ----------------------------------------------
         if (args.isMaster()) {
             std::string local_ip = args.localIP().empty()
                                  ? detect_local_ip()
@@ -257,12 +257,12 @@ int main(int argc, char* argv[])
                          /*slave_ip=*/local_ip,
                          args.controlPort(), args.basePort());
 
-            std::cout << "[Platform] master démarré — IP=" << local_ip
+            std::cout << "[Platform] master démarré - IP=" << local_ip
                       << " AMS TCP:" << ams_port
                       << " DF TCP:" << df_port << "\n";
         }
 
-        // ── Mode SLAVE ──────────────────────────────────────────────
+        // -- Mode SLAVE ----------------------------------------------
         else if (args.isSlave()) {
             // Parser l'adresse master "ip:port"
             std::string slave_str = args.slaveAddr();
@@ -298,7 +298,7 @@ int main(int argc, char* argv[])
             }
 
             effective_slave_ip = slave_ip;
-            std::cout << "[Platform] esclave démarré — IP=" << slave_ip
+            std::cout << "[Platform] esclave démarré - IP=" << slave_ip
                       << " master=" << master_ip << ":" << master_port << "\n";
 
             // Écrire le fichier de configuration pour les agents
@@ -322,7 +322,7 @@ int main(int argc, char* argv[])
             }).detach();
         }
 
-        // ── Mode LOCAL ───────────────────────────────────────────────
+        // -- Mode LOCAL -----------------------------------------------
         else {
             std::cout << "[Platform] mode local (Unix sockets uniquement)\n";
         }

@@ -1,4 +1,4 @@
-"""Source d'une cassette : répond « réponse n°k à <question> » après une
+"""Source d'une cassette : répond 'réponse n°k à <question>' après une
 courte réflexion, en reprenant la conversation de la question (reply)."""
 import os, sys, time
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "python"))

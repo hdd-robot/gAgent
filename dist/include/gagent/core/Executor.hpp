@@ -1,5 +1,5 @@
 /*
- * Executor.hpp — Qui fait avancer les agents, et quand
+ * Executor.hpp - Qui fait avancer les agents, et quand
  *
  * L'agent sait exécuter un pas (Agent::runOnce : une action() d'un behaviour
  * prêt, ou une commande en attente) ; l'exécuteur décide quand, sur quel
@@ -49,7 +49,7 @@ public:
 
     virtual time::IClock& clock() = 0;
 
-    // ── Contrat interne agent ↔ exécuteur ──────────────────────────────────
+    // -- Contrat interne agent - exécuteur ----------------------------------
 
     /** Un agent a du travail (message, réveil, commande) ; thread-safe. */
     virtual void wake(Agent& a) = 0;
@@ -67,7 +67,7 @@ public:
     virtual bool allowsThreads() const = 0;
 };
 
-// ── RealExecutor ─────────────────────────────────────────────────────────────
+// -- RealExecutor -------------------------------------------------------------
 
 class RealExecutor : public Executor {
 public:
@@ -116,7 +116,7 @@ private:
     bool                                pool_stop_ = false;
 };
 
-// ── SimExecutor ──────────────────────────────────────────────────────────────
+// -- SimExecutor --------------------------------------------------------------
 
 /**
  * @brief Simulation à événements discrets, en temps virtuel, sur un thread.
@@ -127,12 +127,12 @@ private:
  * l'ordre d'ajout) ; puis l'horloge saute au prochain événement ou à la
  * prochaine échéance de block(d). Une action() dure zéro temps virtuel.
  *
- * Reproductibilité : même graine, mêmes paramètres, même ordre d'ajout →
+ * Reproductibilité : même graine, mêmes paramètres, même ordre d'ajout ->
  * même suite d'événements, donc même trace JSON (horodatée en temps virtuel).
  *
  * Transport : un agent ajouté sans transport reçoit le SimTransport de
  * l'exécuteur (délai et perte selon Options::default_link et setLink()). Un
- * agent auquel on a donné un transport (MockTransport…) le garde.
+ * agent auquel on a donné un transport (MockTransport...) le garde.
  */
 class SimExecutor : public Executor, public messaging::IEventScheduler {
 public:
@@ -185,7 +185,7 @@ public:
     /** Vrai si un behaviour a été arrêté pour boucle à instant constant. */
     bool livelockDetected() const { return livelock_; }
 
-    /** Nombre d'événements traités (livraisons, fins de runAsync…). */
+    /** Nombre d'événements traités (livraisons, fins de runAsync...). */
     std::uint64_t eventsProcessed() const { return events_processed_; }
 
 private:

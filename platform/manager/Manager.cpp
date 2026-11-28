@@ -96,7 +96,7 @@ void Manager::print_services(const std::vector<ServiceInfo>& services)
 
 void Manager::cmd_help()
 {
-    std::cout << BOLD << "agentmanager — gestionnaire gAgent\n" << RESET
+    std::cout << BOLD << "agentmanager - gestionnaire gAgent\n" << RESET
               << "\n"
               << BOLD << "Usage :\n" << RESET
               << "  agentmanager <commande> [arguments]\n"
@@ -141,7 +141,7 @@ void Manager::cmd_watch(int interval_ms)
         // Horodatage
         auto now = std::chrono::system_clock::now();
         std::time_t t = std::chrono::system_clock::to_time_t(now);
-        std::cout << BOLD << "gAgent — " << std::put_time(std::localtime(&t), "%H:%M:%S")
+        std::cout << BOLD << "gAgent - " << std::put_time(std::localtime(&t), "%H:%M:%S")
                   << "  (Ctrl+C pour quitter)" << RESET << "\n\n";
 
         AMSClient ams;
@@ -248,7 +248,7 @@ bool Manager::send_signal(const std::string& name, int sig)
 void Manager::cmd_kill(const std::string& name)
 {
     if (send_signal(name, SIG_AGENT_DELETE))
-        std::cout << "[manager] SIG_AGENT_DELETE → " << name << "\n";
+        std::cout << "[manager] SIG_AGENT_DELETE -> " << name << "\n";
 }
 
 void Manager::cmd_suspend(const std::string& name)
@@ -256,7 +256,7 @@ void Manager::cmd_suspend(const std::string& name)
     if (send_signal(name, SIG_AGENT_SUSPEND)) {
         AMSClient ams;
         ams.setState(name, "suspended");
-        std::cout << "[manager] SIG_AGENT_SUSPEND → " << name << "\n";
+        std::cout << "[manager] SIG_AGENT_SUSPEND -> " << name << "\n";
     }
 }
 
@@ -265,7 +265,7 @@ void Manager::cmd_wake(const std::string& name)
     if (send_signal(name, SIG_AGENT_WAKE)) {
         AMSClient ams;
         ams.setState(name, "active");
-        std::cout << "[manager] SIG_AGENT_WAKE → " << name << "\n";
+        std::cout << "[manager] SIG_AGENT_WAKE -> " << name << "\n";
     }
 }
 

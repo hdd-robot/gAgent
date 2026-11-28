@@ -64,7 +64,7 @@ void Agent::init() {
 
 }
 
-// ── Transport vu par les behaviours ──────────────────────────────────────────
+// -- Transport vu par les behaviours ------------------------------------------
 //
 // transport() rend une vue qui envoie par le transport réel mais qui, pour la
 // réception, passe par les boîtes aux lettres de l'agent : l'ancien code qui
@@ -162,7 +162,7 @@ void Agent::stopMailboxes() {
 	for (auto& mb : all) mb->stop();
 }
 
-// ── Processus d'agent ────────────────────────────────────────────────────────
+// -- Processus d'agent --------------------------------------------------------
 
 void Agent::_init(int dbg) {
 
@@ -242,7 +242,7 @@ void Agent::_init(int dbg) {
 	this->finalizeAndExit();
 }
 
-// ── Exécution coopérative ────────────────────────────────────────────────────
+// -- Exécution coopérative ----------------------------------------------------
 
 void Agent::post(std::function<void()> fn) {
 	if (!executor_) { fn(); return; }
@@ -384,7 +384,7 @@ void Agent::migrateNow() {
 
 				if (type_name.empty()) {
 					std::cerr << "[Agent] doMove: agentTypeName() non défini"
-					             " — migration annulée\n";
+					             " - migration annulée\n";
 					paused_ = false;   // réactivation
 					return;
 				}
@@ -426,7 +426,7 @@ void Agent::migrateNow() {
 				if (!migrated) {
 					std::cerr << "[Agent] doMove: échec connexion à "
 					          << migration_target_.ip << ":" << mport
-					          << " — migration annulée\n";
+					          << " - migration annulée\n";
 					paused_ = false;   // réactivation
 					return;
 				}
@@ -726,7 +726,7 @@ std::string Agent::getAttribut(std::string attr) {
 }
 
 }
-// ── Identifiants de conversation ─────────────────────────────────────────────
+// -- Identifiants de conversation ---------------------------------------------
 
 #include <gagent/protocols/ConversationId.hpp>
 

@@ -1,5 +1,5 @@
 /*
- * ToolRegistry.hpp — Outils qu'un agent met à la disposition d'un LLM
+ * ToolRegistry.hpp - Outils qu'un agent met à la disposition d'un LLM
  *
  * Un outil est une fonction nommée, décrite pour le LLM : un nom, une
  * description, et le schéma JSON de ses arguments. La description suit le
@@ -7,10 +7,10 @@
  * inputSchema.
  *
  * Le registre est indépendant de la façon d'appeler le LLM : PythonBehaviour
- * l'utilise (action « call », événement « tool_result »), et tout autre
+ * l'utilise (action 'call', événement 'tool_result'), et tout autre
  * client peut faire de même.
  *
- * ── Usage ───────────────────────────────────────────────────────────────────
+ * -- Usage -------------------------------------------------------------------
  *
  *  auto outils = std::make_shared<tools::ToolRegistry>();
  *
@@ -29,18 +29,18 @@
  * registre n'impose aucune bibliothèque JSON au code de l'agent.
  *
  * Vérification des arguments (minimale, sans dépendance) : un objet JSON ;
- * les clés de « required » présentes ; pour chaque clé décrite dans
- * « properties » avec un « type » simple (string, number, integer, boolean,
+ * les clés de 'required' présentes ; pour chaque clé décrite dans
+ * 'properties' avec un 'type' simple (string, number, integer, boolean,
  * object, array, null), le bon type. Le reste du schéma est transmis au LLM
  * mais n'est pas vérifié.
  *
- * ── Garde-fou : le LLM propose, les validateurs vérifient, l'agent exécute ──
+ * -- Garde-fou : le LLM propose, les validateurs vérifient, l'agent exécute --
  *
  *  Un outil marqué world_effect (il agit sur le monde : confier une tâche,
- *  déplacer un objet…) n'est exécuté que si TOUS les validateurs du registre
+ *  déplacer un objet...) n'est exécuté que si TOUS les validateurs du registre
  *  l'acceptent, dans l'ordre où ils ont été ajoutés. Au premier refus, la
  *  fonction n'est pas appelée et l'appel échoue avec la raison :
- *      « refusé par <validateur> : <raison> »   (ToolResult::rejected_by)
+ *      'refusé par <validateur> : <raison>'   (ToolResult::rejected_by)
  *  Le LLM reçoit cette raison et peut proposer autre chose. Un validateur
  *  qui lève une exception refuse. Un outil sans world_effect n'est pas
  *  soumis aux validateurs ; sans validateur, un outil world_effect
@@ -56,7 +56,7 @@
  * n'est ensuite que lu. Les validateurs s'exécutent sur le thread de l'agent
  * qui appelle l'outil (un registre partagé entre agents d'un même processus
  * doit donc avoir des validateurs sûrs entre threads). Un outil
- * « long_running » s'exécute sur un worker (runAsync), après validation :
+ * 'long_running' s'exécute sur un worker (runAsync), après validation :
  * sa fonction doit alors pouvoir tourner hors du thread de l'agent.
  */
 
@@ -78,7 +78,7 @@ namespace tools {
 /** Description d'un outil (format des outils MCP). */
 struct ToolSpec {
     /**
-     * Nom unique : 1 à 64 lettres, chiffres, « _ » ou « - » (règle commune
+     * Nom unique : 1 à 64 lettres, chiffres, '_' ou '-' (règle commune
      * aux API d'outils d'OpenAI, d'Anthropic et d'Ollama).
      */
     std::string name;
@@ -101,7 +101,7 @@ struct ToolSpec {
 /** Résultat d'un appel d'outil. */
 struct ToolResult {
     bool        ok = true;
-    /** Résultat (texte JSON : objet, liste, nombre, chaîne entre guillemets…). */
+    /** Résultat (texte JSON : objet, liste, nombre, chaîne entre guillemets...). */
     std::string content = "null";
     /** Raison de l'échec, si !ok. */
     std::string error;
@@ -123,7 +123,7 @@ struct ToolResult {
 struct ProposedAction {
     /** Agent au nom duquel l'action serait faite (peut être vide). */
     std::string agent;
-    /** Nom de l'outil (ou « send » pour un message ACL, voir PythonConfig). */
+    /** Nom de l'outil (ou 'send' pour un message ACL, voir PythonConfig). */
     std::string tool;
     /** Arguments (texte JSON, déjà conformes au schéma de l'outil). */
     std::string args_json;
@@ -162,7 +162,7 @@ private:
     Fn          fn_;
 };
 
-/** Fonction d'un outil : arguments (texte JSON) → résultat. */
+/** Fonction d'un outil : arguments (texte JSON) -> résultat. */
 using ToolFn = std::function<ToolResult(const std::string& args_json)>;
 
 class ToolRegistry {
@@ -184,7 +184,7 @@ public:
 
     /**
      * Liste des outils au format MCP (texte JSON) :
-     *   [{"name":…,"description":…,"inputSchema":{…}}, …]
+     *   [{"name":...,"description":...,"inputSchema":{...}}, ...]
      */
     std::string describe() const;
 
@@ -197,7 +197,7 @@ public:
     /**
      * Appelle un outil, sur le thread courant : outil inconnu, arguments
      * invalides, exception levée ou résultat qui n'est pas du JSON
-     * → ToolResult::failure avec la raison. Ne lève jamais.
+     * -> ToolResult::failure avec la raison. Ne lève jamais.
      */
     ToolResult call(const std::string& name, const std::string& args_json,
                     const std::string& agent = "") const;
@@ -215,7 +215,7 @@ public:
 
     /**
      * Appel préparé : vérifications faites maintenant (outil, arguments,
-     * validateurs si world_effect), exécution plus tard — éventuellement sur
+     * validateurs si world_effect), exécution plus tard - éventuellement sur
      * un worker. call() = prepare() puis run().
      */
     struct Prepared {

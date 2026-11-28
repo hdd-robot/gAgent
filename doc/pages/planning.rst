@@ -9,11 +9,11 @@ précondition est fausse, quel but n'est pas atteint). Le LLM peut aussi
 demander à S-Planner de calculer un plan.
 
 C'est le garde-fou des agents LLM (:doc:`python_agent`, section
-« Garde-fou ») appliqué aux plans : **le LLM propose, S-Planner vérifie,
+"Garde-fou") appliqué aux plans : **le LLM propose, S-Planner vérifie,
 l'agent exécute.**
 
 Ce module est **optionnel** : la bibliothèque ``gagent_splanner`` n'est
-construite qu'avec ``-DGAGENT_WITH_SPLANNER=ON``. Le cœur de gAgent ne
+construite qu'avec ``-DGAGENT_WITH_SPLANNER=ON``. Le coeur de gAgent ne
 dépend jamais de S-Planner.
 
 .. contents:: Sur cette page
@@ -145,7 +145,7 @@ Dans un agent LLM
            exec.input_schema = R"({"type":"object","properties":{
                "plan":{"type":"array","items":{"type":"string"}}},"required":["plan"]})";
            outils.add(exec, executer);
-           planning::addPlanTool(outils, pddl_);  // outil « pddl_plan »
+           planning::addPlanTool(outils, pddl_);  // outil "pddl_plan"
        }
        void declareValidators(tools::ToolRegistry& outils) override {
            outils.addValidator(std::make_shared<planning::PddlPlanValidator>(pddl_));
@@ -165,7 +165,7 @@ Référence
      - Rôle
    * - ``PddlPlanner::fromFiles(domaine, problème, chargement)`` / ``fromStrings``
      - Charge et prépare le problème une fois ; ``std::runtime_error``
-       (« PDDL : … ») si le PDDL est illisible. Immuable ensuite :
+       ("PDDL : ...") si le PDDL est illisible. Immuable ensuite :
        ``validate``, ``analyze`` et ``solve`` peuvent être appelés depuis
        plusieurs threads. ``LoadOptions`` : voir `Faits statiques`_.
    * - ``validate(plan, requête)``
@@ -178,8 +178,8 @@ Référence
        final) ; ``steps_applied`` ; ``cost`` ; ``report_json``.
    * - ``analyze(plan, requête)``
      - Analyse causale d'un plan valide : pour chaque étape, ce qu'elle
-       apporte (liens « littéral produit par l'étape i, requis par l'étape
-       j ou par le but », avec les étapes qui le menacent) et si elle est
+       apporte (liens "littéral produit par l'étape i, requis par l'étape
+       j ou par le but", avec les étapes qui le menacent) et si elle est
        **inutile** (le plan reste valide sans elle) ; ``removableSteps()``.
    * - ``solve(requête, options)``
      - Calcule un plan. Résultat : ``status`` (``solved``, ``unsolvable``,
@@ -201,7 +201,7 @@ Référence
    * - ``addPlanTool(outils, planner, options)``
      - Ajoute l'outil ``pddl_plan`` (long, sans effet sur le monde) ;
        argument facultatif ``goal`` (liste de littéraux) ; il rend
-       ``{"status":…, "plan":[…], "cost":…}``. Par défaut 10 s au plus par
+       ``{"status":..., "plan":[...], "cost":...}``. Par défaut 10 s au plus par
        calcul ; ``sim_duration`` en simulation.
 
 Requête : état courant et autre but
@@ -251,11 +251,11 @@ Dans les deux cas refusés, par défaut (``LoadOptions::retry_without_pruning``)
 gAgent recharge **une fois** le problème sans élagage et recommence : l'appel
 est plus lent la première fois, mais il réussit ; la trace note
 ``pddl_unpruned_load``, et le résultat ``unpruned``. Sans relance, le refus
-dit lequel : « Initial state adds (road a c) … » ou « Initial state removes
-(blocked a b) … ».
+dit lequel : "Initial state adds (road a c) ..." ou "Initial state removes
+(blocked a b) ...".
 
 Règle pratique : si des faits statiques du domaine peuvent changer dans le
-monde réel (route ouverte, porte débloquée…), charger directement sans
+monde réel (route ouverte, porte débloquée...), charger directement sans
 élagage :
 
 .. code-block:: cpp
@@ -271,28 +271,28 @@ Exemples
 
 Deux exemples, construits avec l'option (et lancés par ``ctest``) :
 
-**pddl_check** — sans LLM ni Python : calculer, vérifier, protéger un outil.
+**pddl_check** - sans LLM ni Python : calculer, vérifier, protéger un outil.
 
 .. code-block:: text
 
    $ ./build/examples/pddl_check
-   Domaine « blocks », problème « tour-abc »
+   Domaine "blocks", problème "tour-abc"
 
    Plan calculé (solved, coût 4) : (pickup b) (stack b c) (pickup a) (stack a b)
    ...
    Étapes dans le désordre : (stack b c) (pickup b)
-     → refusé (preconditions-false) : step 1 (line 1) (stack b c): not applicable: unsatisfied precondition(s) (holding b)
+     -> refusé (preconditions-false) : step 1 (line 1) (stack b c): not applicable: unsatisfied precondition(s) (holding b)
 
    Action inconnue : (voler a)
-     → refusé (unknown-action) : step 1 (line 1) (voler a): unknown action: no action named 'voler'
+     -> refusé (unknown-action) : step 1 (line 1) (voler a): unknown action: no action named 'voler'
 
    Plan incomplet : (pickup b) (stack b c)
-     → refusé (goal-not-reached) : plan applied but goal not reached: unsatisfied goal(s) (on a b)
+     -> refusé (goal-not-reached) : plan applied but goal not reached: unsatisfied goal(s) (on a b)
    ...
    Garde-fou, plan faux :
-     ok=0 — refusé par pddl : step 1 (line 1) (stack a b): not applicable: unsatisfied precondition(s) (holding a)
+     ok=0 - refusé par pddl : step 1 (line 1) (stack a b): not applicable: unsatisfied precondition(s) (holding a)
 
-**llm_planner** — un agent LLM qui construit la tour, sous le contrôle de
+**llm_planner** - un agent LLM qui construit la tour, sous le contrôle de
 S-Planner. Sans clé, un LLM de démonstration se trompe exprès, puis se
 corrige ; avec ``GAGENT_LLM=anthropic`` (ou ``openai``, ``ollama``), un
 vrai LLM. Déroulé : :doc:`../tutorials/llm_planification`.
@@ -315,16 +315,16 @@ Dépannage
      - gAgent installé sans l'option : reconstruire avec
        ``-DGAGENT_WITH_SPLANNER=ON``, ou utiliser ``dist/``.
    * - ``libgagent_splanner.so: cannot open shared object file``
-     - Bibliothèque hors du chemin de recherche : ``LD_LIBRARY_PATH=<…>/lib``,
+     - Bibliothèque hors du chemin de recherche : ``LD_LIBRARY_PATH=<...>/lib``,
        ou un ``RPATH`` dans son projet.
-   * - ``unknown action: no action named …``
+   * - ``unknown action: no action named ...``
      - Nom d'action absent du domaine, ou mauvais nombre d'arguments ; vérifier
        l'écriture (``(stack b c)``).
    * - ``erreur du LLM : process() takes no keyword arguments`` (OpenAI)
      - Le SDK ``openai`` récent demande un ``brotli`` récent ; celui du
        paquet système (``python3-brotli`` 1.0.9, Ubuntu 22.04) est trop
        ancien : ``pip install --user -U brotli``.
-   * - ``std::runtime_error`` « PDDL : … » au chargement
-     - Fichier absent (« Cannot open file: … ») ou PDDL invalide : le
+   * - ``std::runtime_error`` "PDDL : ..." au chargement
+     - Fichier absent ("Cannot open file: ...") ou PDDL invalide : le
        message dit si c'est le domaine ou le problème, et donne la ligne et
-       la colonne (« Failed to parse domain: 4.1: syntax error … »).
+       la colonne ("Failed to parse domain: 4.1: syntax error ...").

@@ -1,4 +1,4 @@
-; Routes a → b → c ; but : arriver en c.
+; Routes a -> b -> c ; but : arriver en c.
 (define (problem trajet)
   (:domain travel)
   (:objects a b c)

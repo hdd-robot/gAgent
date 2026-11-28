@@ -1,5 +1,5 @@
 /*
- * Random.hpp — Générateur pseudo-aléatoire reproductible
+ * Random.hpp - Générateur pseudo-aléatoire reproductible
  *
  * gAgent n'utilise pas les distributions de <random> pour la simulation :
  * leurs résultats varient d'une bibliothèque standard à l'autre. Le
@@ -51,7 +51,7 @@ inline std::uint64_t fnv1a64(const std::string& s)
 /**
  * @brief xoshiro256** (Blackman & Vigna, 2018).
  *
- * Période 2^256 − 1. État initialisé par SplitMix64 à partir de la graine,
+ * Période 2^256 - 1. État initialisé par SplitMix64 à partir de la graine,
  * comme recommandé par les auteurs. Non thread-safe : un Rng par flux.
  */
 class Rng {
