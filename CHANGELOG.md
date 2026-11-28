@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.0.0] - 2026-11-28
+
+Refonte du modèle d'exécution (behaviours coopératifs, un thread par agent
+dans un processus par agent), simulation reproductible, protocole Propose,
+agents LLM fiables (outils, garde-fou, `LlmAgent`, fournisseurs Python,
+enregistrement et rejeu) et validateur de plans PDDL optionnel sur S-Planner
+(`gagent_splanner`). Guide de migration : `doc/pages/migration.rst`.
+
 ### Added — validateur de plans PDDL (étape E7b, fin)
 
 - **`gagent_splanner`** (option `-DGAGENT_WITH_SPLANNER=ON`, désactivée
@@ -157,12 +165,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `llm_bad_action`, `python_protocol_v1`.
 - `test_python_behaviour` (15 assertions, scripts factices dans
   `tests/python/`).
-
-## [2.0.0] - 2026-11-20
-
-Refonte du modèle d'exécution (behaviours coopératifs, un thread par agent
-dans un processus par agent), simulation reproductible, protocole Propose.
-Guide de migration : `doc/pages/migration.rst`.
 
 ### Added — simulation (étape E3)
 
