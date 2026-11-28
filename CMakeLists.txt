@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.15)
-project(gAgent VERSION 2.0.0 LANGUAGES CXX)
+project(gAgent VERSION 2.0.1 LANGUAGES CXX)
 
 # Supprimer le warning sur le module FindBoost obsolète (Boost >= 1.82 fournit son propre config)
 if(POLICY CMP0167)

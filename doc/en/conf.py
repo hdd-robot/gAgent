@@ -9,7 +9,7 @@ import subprocess
 project   = 'gAgent'
 copyright = '2025-2026, Halim Djerroud - LISV, UVSQ, Université Paris-Saclay'
 author    = 'Halim Djerroud'
-release   = '2.0.0'
+release   = '2.0.1'
 version   = '2.0'
 
 extensions = [

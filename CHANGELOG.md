@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.0.1] - 2026-11-28
+
+Version de maintenance : aucun changement d'API ni de comportement de la
+bibliothèque. Intégration continue, paquet Python, documentation anglaise
+complète, figures TikZ, exemples de la documentation mis au modèle 2.0.
+
 ### Added - pratiques du projet
 
 - Intégration continue sur Codeberg (`.woodpecker/ci.yaml`) : compilation
