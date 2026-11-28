@@ -6,7 +6,7 @@ authors:
   - family-names: Djerroud
     given-names: Halim
     affiliation: "Université Paris-Saclay, UVSQ, LISV"
-    # orcid: "https://orcid.org/0000-0000-0000-0000"
+    orcid: "https://orcid.org/0000-0002-1243-8320"
 version: 2.0.0
 date-released: 2026-11-28
 license: GPL-3.0-or-later

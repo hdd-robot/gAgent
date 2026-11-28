@@ -1,3 +1,5 @@
+<p align="center"><img src="doc/_static/gagent-logo.png" alt="gAgent" width="240"></p>
+
 # gAgent - C++17 FIPA Multi-Agent Platform
 
 **English** - [Français](README_fr.md)

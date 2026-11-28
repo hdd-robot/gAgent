@@ -44,6 +44,7 @@ try:
 except ImportError:
     html_theme = 'alabaster'
 html_static_path = []
+html_logo = '../_static/gagent-logo.png'
 html_theme_options = {
     'navigation_depth': 4,
     'collapse_navigation': False,
