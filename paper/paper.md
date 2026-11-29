@@ -205,20 +205,16 @@ reference.
 
 # AI usage disclosure
 
-The architecture of gAgent, its environment engine and its first French
-documentation date from 2016--2021, before the availability of modern
-generative AI tools. During the modernisation for version 2.0 (2026), the
-author used Claude Code (Anthropic) with the Claude Opus 5.5 model for
-code generation and refactoring (execution model, simulation, LLM
-integration), test scaffolding, continuous-integration and packaging
-files, the English translation of the documentation, the documentation
-figures, and the drafting of this paper. ChatGPT (OpenAI) was used to
-obtain feedback on a draft of the paper. No AI tool made architectural,
-design or scientific decisions. AI-assisted code was checked by the test
-suite and by manual review, documentation examples were compiled against
-the library, and the claims of this paper were checked against the code,
-the documentation and the cited sources. The author takes full
-responsibility for the software and for this paper.
+The author has designed and developed gAgent since 2016; its architecture,
+its environment engine and its French documentation predate generative
+AI. For version 2.0 (2026), the
+author led the development and used Claude Code (Anthropic, Claude Opus
+5.5) as an assistant for parts of the code, tests and documentation
+(including its English translation and figures) and for drafting this
+paper; ChatGPT (OpenAI, GPT-5.5) was used for feedback on the paper. The
+author made all design decisions, reviewed, debugged and corrected the
+AI-assisted code and text, and takes full responsibility for the software
+and for this paper.
 
 # Acknowledgements
 
