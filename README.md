@@ -5,7 +5,7 @@
 **English** - [Français](README_fr.md)
 
 [![C++17](https://img.shields.io/badge/C++-17-blue.svg)](https://en.cppreference.com/w/cpp/17)
-[![FIPA](https://img.shields.io/badge/FIPA-ACL-orange.svg)](http://www.fipa.org)
+[![FIPA](https://img.shields.io/badge/FIPA-ACL-orange.svg)](https://web.archive.org/web/20250719195949/http://www.fipa.org/specs/fipa00061/)
 [![License: GPL v3](https://img.shields.io/badge/license-GPLv3-blue.svg)](LICENSE)
 
 **gAgent** is a C++17 multi-agent platform compliant with the **FIPA ACL** standard,
