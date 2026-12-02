@@ -1,0 +1,19 @@
+I/O error while reading file configuration.
+No setting in configuration file. The defaults values are set
+start Agent :101553
+[AMSClient] plateforme non disponible, agent constructeur non enregistré
+start Agent :101562
+[AMSClient] plateforme non disponible, agent client non enregistré
+[client] réponse (inform) : Je n’ai pas pu atteindre le but avec un plan valide à cause d’une contrainte de dégagement dans la tour initiale.
+
+Le problème est que pour obtenir :
+
+- on e d
+- on d c
+- on c b
+- on b a
+
+il faut démonter la pile initiale, puis reconstruire dans l’ordre inverse.  
+Mais le bras ne peut pas faire `pickup d` tant que `d` n’est pas clair, et dans cette configuration il faut libérer `d` en gérant soigneusement les blocs du dessus.
+
+Si vous voulez, je peux continuer et chercher un plan correct étape par étape.

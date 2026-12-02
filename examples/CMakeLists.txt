@@ -39,6 +39,11 @@ if(GAGENT_WITH_SPLANNER)
     add_gagent_example(llm_planner     llm_planner.cpp)
     target_link_libraries(llm_planner gagent_splanner)
     target_compile_definitions(llm_planner PRIVATE GAGENT_EXAMPLES_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
+    # Expérience de l'article SoftwareX (experiments/llm_guard) : un vrai LLM, une clé
+    set(LLM_GUARD_DIR ${CMAKE_SOURCE_DIR}/experiments/llm_guard)
+    add_gagent_example(llm_guard_experiment ${LLM_GUARD_DIR}/llm_guard.cpp)
+    target_link_libraries(llm_guard_experiment gagent_splanner)
+    target_compile_definitions(llm_guard_experiment PRIVATE EXP_DIR="${LLM_GUARD_DIR}")
 endif()
 
 # Les exemples de planification sont aussi des tests (sans clé, sans réseau).

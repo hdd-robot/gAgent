@@ -1,0 +1,9 @@
+I/O error while reading file configuration.
+No setting in configuration file. The defaults values are set
+start Agent :101641
+[AMSClient] plateforme non disponible, agent constructeur non enregistré
+start Agent :101650
+[AMSClient] plateforme non disponible, agent client non enregistré
+[client] réponse (inform) : Je n’ai pas encore réussi à construire une séquence valide : le moteur refuse le plan car `c` n’est pas libre au moment de `pickup c` / `stack d c` selon la configuration intermédiaire.
+
+Si tu veux, je peux reprendre depuis l’état initial et chercher un plan correct pas à pas.

@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Ajouté
+- `experiments/llm_guard/` : expérience de l'article SoftwareX. Un vrai LLM
+  (OpenAI) planifie dans le monde des blocs, le garde-fou PDDL contrôle ses
+  plans ; programme (cible `llm_guard_experiment`, avec
+  `-DGAGENT_WITH_SPLANNER=ON`), problèmes, scripts de lancement et de bilan,
+  et journaux bruts des 75 essais du 2 décembre 2026.
+
+### Corrigé
+- `.gitignore` : deux règles collées ; les fichiers `.pyc` sont de nouveau ignorés.
+- `Licence.txt` (copie de `LICENSE`), demandé par SoftwareX.
+
 ## [2.0.1] - 2026-11-28
 
 Version de maintenance : aucun changement d'API ni de comportement de la

@@ -1,0 +1,16 @@
+I/O error while reading file configuration.
+No setting in configuration file. The defaults values are set
+start Agent :103634
+[AMSClient] plateforme non disponible, agent constructeur non enregistré
+start Agent :103643
+[AMSClient] plateforme non disponible, agent client non enregistré
+[constructeur] exécute le plan {"plan":["(pickup b)","(stack b c)","(pickup a)","(stack a b)"]}
+[client] réponse (inform) : Configuration construite avec succès.
+
+Plan exécuté :
+1. `(pickup b)`
+2. `(stack b c)`
+3. `(pickup a)`
+4. `(stack a b)`
+
+But atteint : `(on a b)` et `(on b c)`.
