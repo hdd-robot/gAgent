@@ -54,7 +54,7 @@ fichier de configuration, aux files ACL des agents et à l'environnement :
    export GAGENT_INSTANCE=essai1
    ./agentplatform      # /tmp/gagent_essai1_ams.sock, /tmp/gagent_essai1_df.sock,
                         # /tmp/gagent_essai1.cfg
-   ./ma_simulation      # files ipc:///tmp/acl_essai1_<agent>,
+   ./ma_simulation      # files ipc:///tmp/acl.essai1.<agent>,
                         # environnement /tmp/gagent_essai1_env.sock
 
 Les agents, l'environnement et ``agentview`` lancés avec la même valeur

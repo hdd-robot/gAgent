@@ -54,7 +54,7 @@ configuration file, the agents' ACL queues and the environment:
    export GAGENT_INSTANCE=trial1
    ./agentplatform      # /tmp/gagent_trial1_ams.sock, /tmp/gagent_trial1_df.sock,
                         # /tmp/gagent_trial1.cfg
-   ./my_simulation      # queues ipc:///tmp/acl_trial1_<agent>,
+   ./my_simulation      # queues ipc:///tmp/acl.trial1.<agent>,
                         # environment /tmp/gagent_trial1_env.sock
 
 Agents, the environment and ``agentview`` started with the same value

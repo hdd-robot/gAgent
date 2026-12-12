@@ -56,7 +56,7 @@ inline void zmq_log_error(const char* op, const std::string& detail = "")
  *
  * Priorité :
  *   1. Variable d'environnement GAGENT_ENDPOINT_<NOM>
- *   2. IPC local : ipc:///tmp/acl_<nom>, ou ipc:///tmp/acl_<instance>_<nom>
+ *   2. IPC local : ipc:///tmp/acl_<nom>, ou ipc:///tmp/acl.<instance>.<nom>
  *      avec GAGENT_INSTANCE
  */
 inline std::string acl_endpoint_ipc(const std::string& name)
@@ -66,8 +66,10 @@ inline std::string acl_endpoint_ipc(const std::string& name)
     const char* ep = std::getenv(var.c_str());
     if (ep && ep[0] != '\0') return ep;
     std::string inst = gagent::platform::instance_name();
+    // Le point ne figure pas dans un nom d'instance : acl.<instance>.<nom>
+    // ne peut se confondre ni avec acl_<nom> ni avec une autre instance.
     return inst.empty() ? "ipc:///tmp/acl_" + name
-                        : "ipc:///tmp/acl_" + inst + "_" + name;
+                        : "ipc:///tmp/acl." + inst + "." + name;
 }
 
 /**

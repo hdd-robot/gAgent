@@ -32,6 +32,7 @@
 #include <atomic>
 
 #include <sys/socket.h>
+#include <sys/un.h>
 #include <netinet/in.h>
 #include <arpa/inet.h>
 #include <unistd.h>
@@ -41,6 +42,20 @@
 
 #include <ifaddrs.h>
 #include <net/if.h>
+
+// Vrai si un serveur répond sur le socket Unix <path>.
+static bool unix_socket_live(const std::string& path)
+{
+    struct sockaddr_un addr{};
+    if (path.size() >= sizeof(addr.sun_path)) return false;
+    addr.sun_family = AF_UNIX;
+    std::memcpy(addr.sun_path, path.c_str(), path.size() + 1);
+    int fd = ::socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
+    if (fd < 0) return false;
+    bool live = ::connect(fd, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) == 0;
+    ::close(fd);
+    return live;
+}
 
 static std::string detect_local_ip()
 {
@@ -210,6 +225,21 @@ int main(int argc, char* argv[])
     /* ---------------------------------------------------------------- */
     case Args::AGENT_PLATFORM: {
         if (Args::argsUsageAgentPlatform(argc, argv, &args) != 0) return 1;
+
+        // Une plateforme sert déjà cette instance : ne pas lui prendre ses
+        // sockets (elles seraient effacées à l'arrêt de l'une des deux).
+        for (const std::string& p : {gagent::platform::PlatformConfig::ams_socket_path(),
+                                     gagent::platform::PlatformConfig::df_socket_path()}) {
+            if (unix_socket_live(p)) {
+                std::cerr << "[Platform] " << p << " : une plateforme tourne déjà"
+                             " (GAGENT_INSTANCE pour en lancer une autre)\n";
+                return 1;
+            }
+        }
+
+        // Un client parti avant la réponse ne doit pas arrêter la plateforme :
+        // l'écriture échoue (EPIPE) au lieu de lever SIGPIPE.
+        std::signal(SIGPIPE, SIG_IGN);
 
         // Bloquer SIGINT/SIGTERM avant de créer les threads
         sigset_t mask;

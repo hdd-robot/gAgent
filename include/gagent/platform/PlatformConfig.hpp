@@ -7,7 +7,7 @@
  * Instances : GAGENT_INSTANCE=nom sépare deux plateformes sur une même
  * machine. Le nom s'ajoute aux sockets (/tmp/gagent_<nom>_ams.sock, _df,
  * _env), au fichier de configuration (/tmp/gagent_<nom>.cfg) et aux files
- * ACL (ipc:///tmp/acl_<nom>_<agent>). Sans la variable : les noms par défaut.
+ * ACL (ipc:///tmp/acl.<nom>.<agent>). Sans la variable : les noms par défaut.
  * Lettres, chiffres, '_' et '-' (64 au plus) ; un autre caractère devient '_'.
  *
  * Format du fichier de configuration (key=value) :
