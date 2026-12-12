@@ -552,7 +552,17 @@ bool ParallelBehaviour::done() {
 	return true;
 }
 
-void ParallelBehaviour::onEnd() {}
+// Fin du parallèle (WhenDone::ANY : un enfant a fini) : les enfants encore
+// actifs sont terminés eux aussi (onEnd()), pour qu'ils libèrent ce qu'ils
+// tiennent (thread, abonnement).
+void ParallelBehaviour::onEnd() {
+	for (std::size_t i = 0; i < children_.size() && i < ended_.size(); ++i) {
+		if (ended_[i]) continue;
+		children_[i]->onEnd();
+		children_[i]->releaseInbox();
+		ended_[i] = true;
+	}
+}
 
 // -- FSMBehaviour --------------------------------------------------------------
 

@@ -213,6 +213,7 @@ bool SimExecutor::stepAtCurrentInstant()
             retired_[idx] = true;
             a->stopMailboxes();
             a->takeDown();
+            a->leaveEnvironment();
             rr_ = idx + 1;
             return true;
         }

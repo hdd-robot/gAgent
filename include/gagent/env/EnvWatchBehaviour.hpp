@@ -16,10 +16,14 @@
  *           return f;
  *       }
  *       void onEvent(const EnvEvent& ev) override {
- *           if (ev.kind == "updated")
- *               std::cout << ev.id << " : pos " << ev.old_values.at("pos")
- *                         << " -> " << ev.new_values.at("pos")
- *                         << " (par " << ev.author << ")\n";
+ *           if (ev.kind != "updated") return;
+ *           // Clé ajoutée ou retirée : absente de old_values ou de new_values.
+ *           auto o = ev.old_values.find("pos");
+ *           auto n = ev.new_values.find("pos");
+ *           std::cout << ev.id << " : pos "
+ *                     << (o != ev.old_values.end() ? o->second : "(absente)") << " -> "
+ *                     << (n != ev.new_values.end() ? n->second : "(retirée)")
+ *                     << " (par " << ev.author << ")\n";
  *       }
  *   };
  *
@@ -30,7 +34,12 @@
  *
  * Un thread par behaviour attend les événements (sans consommer de
  * processeur) et réveille l'agent ; onEvent() s'exécute dans le thread de
- * l'agent.
+ * l'agent. L'abonnement est pris dans onStart() : une écriture faite après
+ * est vue. Le thread s'arrête à onEnd() ou à l'arrêt de l'agent. Refusé
+ * sous SimExecutor (pas de thread). Au-delà de 10 000 événements en
+ * attente (agent suspendu), la file est vidée et remplacée par un "reset".
+ * Repris (état de FSM, séquence relancée), un watcher Once attend un
+ * nouvel événement.
  */
 
 #ifndef GAGENT_ENVWATCHBEHAVIOUR_HPP_
@@ -89,7 +98,7 @@ public:
 
 private:
     struct Impl;
-    std::unique_ptr<Impl> impl_;
+    std::shared_ptr<Impl> impl_;
 };
 
 } // namespace gagent

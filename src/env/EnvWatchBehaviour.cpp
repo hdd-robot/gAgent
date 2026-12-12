@@ -3,12 +3,15 @@
  */
 
 #include <gagent/env/EnvWatchBehaviour.hpp>
+#include <gagent/core/Executor.hpp>
 
 #include <nlohmann/json.hpp>
 
 #include <atomic>
 #include <deque>
+#include <memory>
 #include <mutex>
+#include <stdexcept>
 #include <thread>
 
 using json = nlohmann::json;
@@ -48,6 +51,10 @@ EnvEvent to_event(const std::string& raw)
 
 } // namespace
 
+// Événements en attente au plus (agent suspendu, watcher abandonné) : au-delà,
+// la file est vidée et l'abonnement repart de l'état complet (reset).
+constexpr std::size_t MAX_QUEUE = 10000;
+
 struct EnvWatchBehaviour::Impl {
     platform::EnvFilter  filter;
     platform::EnvAddress addr;
@@ -60,6 +67,8 @@ struct EnvWatchBehaviour::Impl {
     std::deque<std::string> queue;
     std::atomic<std::uint64_t> received{0};
     bool finished = false;
+    bool hooked   = false;   // fonction d'arrêt posée sur l'agent
+    std::unique_ptr<platform::EnvSubscription> sub;   // prêt avant le thread
 
     Impl(platform::EnvFilter f, platform::EnvAddress a, Mode m)
         : filter(std::move(f)), addr(std::move(a)), mode(m), broadcasts(filter.broadcasts) {}
@@ -68,6 +77,7 @@ struct EnvWatchBehaviour::Impl {
     {
         running = false;
         if (thr.joinable()) thr.join();
+        sub.reset();
     }
 };
 
@@ -77,7 +87,7 @@ EnvWatchBehaviour::EnvWatchBehaviour(Agent* ag, platform::EnvFilter filter, Mode
 
 EnvWatchBehaviour::EnvWatchBehaviour(Agent* ag, platform::EnvFilter filter, Mode mode,
                                      platform::EnvAddress addr)
-    : Behaviour(ag), impl_(new Impl(std::move(filter), std::move(addr), mode))
+    : Behaviour(ag), impl_(std::make_shared<Impl>(std::move(filter), std::move(addr), mode))
 {}
 
 EnvWatchBehaviour::~EnvWatchBehaviour()
@@ -90,25 +100,51 @@ std::uint64_t EnvWatchBehaviour::received() const { return impl_->received.load(
 
 void EnvWatchBehaviour::onStart()
 {
-    // Dans le processus de l'agent : le thread y naît (pas avant un fork).
+    // Un thread : refusé par un exécuteur sans thread (simulation), qui ne
+    // pourrait pas être réveillé par lui.
+    if (this_agent && this_agent->executor()
+        && !this_agent->executor()->allowsThreads())
+        throw std::logic_error(
+            "EnvWatchBehaviour refusé : l'exécuteur (simulation) n'autorise pas de thread");
+
     Impl& m = *impl_;
     if (m.running) return;
-    m.running = true;
+    // Nouveau départ (état d'une FSM, séquence reprise) : rien de l'ancien.
+    m.finished = false;
+    {
+        std::lock_guard<std::mutex> lk(m.mtx);
+        m.queue.clear();
+    }
     platform::EnvFilter f = m.filter;
     f.broadcasts = true;   // le choix se fait ici, à la volée (setBroadcasts)
-    m.thr = std::thread([this, f] {
+    // Abonnement pris ici, dans le thread de l'agent : une écriture faite
+    // juste après onStart() est vue. Le thread (dans le processus de
+    // l'agent, pas avant un fork) ne fait que le lire.
+    m.sub.reset(new platform::EnvSubscription(f, m.addr));
+    m.running = true;
+    m.thr = std::thread([this] {
         Impl& im = *impl_;
-        platform::EnvSubscription sub(f, im.addr);
         while (im.running) {
-            std::string ev = sub.next(100);
+            std::string ev = im.sub->next(100);
             if (ev.empty()) continue;
             {
                 std::lock_guard<std::mutex> lk(im.mtx);
+                if (im.queue.size() >= MAX_QUEUE) {
+                    im.queue.clear();
+                    im.sub->resync();
+                    continue;
+                }
                 im.queue.push_back(std::move(ev));
             }
             restart();   // réveille l'agent : action() lira la file
         }
     });
+    // Thread arrêté avec l'agent, même si onEnd() n'est jamais appelé.
+    if (this_agent && !m.hooked) {
+        m.hooked = true;
+        std::weak_ptr<Impl> w = impl_;
+        this_agent->addStopHook([w] { if (auto p = w.lock()) p->stop(); });
+    }
 }
 
 void EnvWatchBehaviour::onEnd()

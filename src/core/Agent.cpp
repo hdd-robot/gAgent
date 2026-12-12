@@ -164,11 +164,19 @@ void Agent::unlinkMailbox(const std::string& name) {
 
 void Agent::stopMailboxes() {
 	std::vector<std::shared_ptr<messaging::Mailbox>> all;
+	std::vector<std::function<void()>> hooks;
 	{
 		std::lock_guard<std::mutex> lk(mailboxes_mtx_);
 		for (auto& [n, mb] : mailboxes_) all.push_back(mb);
+		hooks.swap(stop_hooks_);
 	}
 	for (auto& mb : all) mb->stop();
+	for (auto& h : hooks) h();
+}
+
+void Agent::addStopHook(std::function<void()> fn) {
+	std::lock_guard<std::mutex> lk(mailboxes_mtx_);
+	stop_hooks_.push_back(std::move(fn));
 }
 
 // -- Processus d'agent --------------------------------------------------------
@@ -482,10 +490,30 @@ void Agent::migrateNow() {
 				ams.deregisterAgent(name);
 				gagent::platform::DFClient df;
 				df.deregisterAgent(name);
+				leaveEnvironment();
 				transport_->flush();
 				gagent::platform::EnvClient::flush();
 				_exit(0);
 			}
+}
+
+// Entrées d'agent publiées par attributUpdated() : retirées de
+// l'environnement (seulement celles que cet agent a créées). Appelée à
+// l'arrêt de l'agent, à sa migration et par les exécuteurs qui le retirent.
+void Agent::leaveEnvironment() {
+	if (!env_published_) return;
+	env_published_ = false;
+	gagent::platform::EnvClient::Options o;
+	o.type = "agent";
+	if (in_process_) {
+		// Seul agent du processus : ses entrées sont celles que le processus a créées.
+		gagent::platform::EnvClient().remove("", o);
+	} else {
+		// Plusieurs agents dans ce processus (exécuteur) : son entrée seulement.
+		std::string me = agentId.getAgentName();
+		if (me.empty()) me = agentId.getAgentID();
+		gagent::platform::EnvClient().remove(me, o);
+	}
 }
 
 // Fin de l'agent : désenregistrement, livraison des messages en attente,
@@ -507,13 +535,7 @@ void Agent::finalizeAndExit() {
 		gagent::platform::DFClient df;
 		df.deregisterAgent(name);
 
-		// Entrées d'agent publiées par attributUpdated() : retirées de
-		// l'environnement (seulement celles dont cet agent est encore l'auteur).
-		if (env_published_) {
-			gagent::platform::EnvClient::Options o;
-			o.type = "agent";
-			gagent::platform::EnvClient().remove("", o);
-		}
+		leaveEnvironment();
 	}
 
 	// Nettoie la queue de contrôle interne

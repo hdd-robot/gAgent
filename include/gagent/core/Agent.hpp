@@ -125,8 +125,17 @@ public:
 	// Ferme la file <name> : boîte débranchée, socket fermé, AMS informé.
 	void unlinkMailbox(const std::string& name);
 
-	// Débranche toutes les boîtes (fin de l'agent, avant takeDown()).
+	// Débranche toutes les boîtes (fin de l'agent, avant takeDown()) et
+	// appelle les fonctions d'arrêt (addStopHook).
 	void stopMailboxes();
+
+	// Interne : <fn> est appelée à l'arrêt de l'agent (stopMailboxes), par
+	// exemple pour arrêter le thread d'un behaviour. Thread-safe.
+	void addStopHook(std::function<void()> fn);
+
+	// Retire de l'environnement les entrées d'agent publiées par
+	// attributUpdated() (fin, migration, retrait par un exécuteur).
+	void leaveEnvironment();
 
 	// -- Exécution (contrat avec Executor ; interne) -----------------------
 
@@ -197,6 +206,7 @@ private:
 	std::shared_ptr<messaging::ITransport> transport_;
 	std::shared_ptr<messaging::ITransport> transport_view_;
 	mutable std::mutex mailboxes_mtx_;
+	std::vector<std::function<void()>> stop_hooks_;   // sous mailboxes_mtx_
 	std::map<std::string, std::shared_ptr<messaging::Mailbox>> mailboxes_;
 
 	Executor* executor_ = nullptr;
