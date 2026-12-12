@@ -21,19 +21,27 @@
 
 #include <gagent/core/Agent.hpp>
 #include <gagent/core/AgentCore.hpp>
+#include <gagent/core/AgentFactory.hpp>
 #include <gagent/core/Behaviour.hpp>
+#include <gagent/core/Executor.hpp>
 #include <gagent/env/EnvWatchBehaviour.hpp>
 #include <gagent/env/Environnement.hpp>
+#include <gagent/messaging/AclMQ.hpp>
+#include <gagent/messaging/MockTransport.hpp>
 #include <gagent/platform/EnvClient.hpp>
 
 #include <nlohmann/json.hpp>
+#include <zmq.h>
 
+#include <poll.h>
 #include <sys/socket.h>
 #include <sys/un.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
 #include <algorithm>
+#include <atomic>
+#include <limits>
 #include <chrono>
 #include <fstream>
 #include <sstream>
@@ -803,6 +811,355 @@ static void scenario_watch(EnvClient& c, const std::string& inst)
     }
 }
 
+// -- Points relevés par la relecture -------------------------------------------
+
+/** Envoie un message brut sur le PULL de l'environnement (client quelconque). */
+static void raw_push(const EnvAddress& a, const std::string& msg)
+{
+    void* ctx = zmq_ctx_new();
+    void* s = zmq_socket(ctx, ZMQ_PUSH);
+    int linger = 1000;
+    zmq_setsockopt(s, ZMQ_LINGER, &linger, sizeof(linger));
+    zmq_connect(s, a.ipcWriteEndpoint().c_str());
+    zmq_send(s, msg.data(), msg.size(), 0);
+    zmq_close(s);
+    zmq_ctx_term(ctx);
+}
+
+/** Envoie une ligne brute sur le socket de lecture, rend la réponse. */
+static std::string raw_line(const EnvAddress& a, const std::string& line)
+{
+    int fd = connect_unix(a.socketPath());
+    if (fd < 0) return "";
+    std::string l = line + "\n";
+    if (::send(fd, l.data(), l.size(), MSG_NOSIGNAL) < 0) { ::close(fd); return ""; }
+    std::string r;
+    char buf[4096];
+    struct timeval tv{3, 0};
+    ::setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+    ssize_t n;
+    while ((n = ::recv(fd, buf, sizeof(buf), 0)) > 0) r.append(buf, static_cast<std::size_t>(n));
+    ::close(fd);
+    return r;
+}
+
+class OnceWatch : public EnvWatchBehaviour {
+public:
+    OnceWatch(Agent* ag, platform::EnvFilter f, EnvAddress a)
+        : EnvWatchBehaviour(ag, std::move(f), Mode::Once, std::move(a)) {}
+    void onEvent(const EnvEvent& ev) override { last = ev; }
+    EnvEvent last;
+};
+
+// Un watcher « une fois » et, juste après, l'écriture qu'il attend.
+class RaceAgent : public Agent {
+public:
+    void setup() override {
+        platform::EnvFilter f;
+        f.id = getAgentId().getAgentName() + "-porte";
+        struct W : EnvWatchBehaviour {
+            W(Agent* ag, platform::EnvFilter f) : EnvWatchBehaviour(ag, std::move(f), Mode::Once) {}
+            void onEvent(const EnvEvent& ev) override {
+                append_line(g_dir + "/" + this_agent->getAgentId().getAgentName(), ev.kind);
+            }
+        };
+        addBehaviour(new W(this, f));
+        struct Put : OneShotBehaviour {
+            explicit Put(Agent* ag) : OneShotBehaviour(ag) {}
+            void action() override {
+                EnvClient::Options o;
+                o.sync = true;
+                EnvClient().put(this_agent->getAgentId().getAgentName() + "-porte", {{"etat", "ouverte"}}, o);
+            }
+        };
+        addBehaviour(new Put(this));
+    }
+};
+
+// Publie son entrée, puis migre vers le serveur de migration de la cible.
+static int g_mig_port = 0;
+class MovingAgent : public Agent {
+public:
+    void setup() override {
+        addAttribut("id");
+        setAttribut("id", getAgentId().getAgentName());
+        attributUpdated();
+        struct Move : Behaviour {
+            explicit Move(Agent* ag) : Behaviour(ag) {}
+            bool waited = false, moved = false;
+            void action() override {
+                if (!waited) { waited = true; block(std::chrono::milliseconds(300)); return; }
+                this_agent->doMove(Agent::MigrationTarget{"127.0.0.1", g_mig_port});
+                moved = true;
+            }
+            bool done() override { return moved; }
+        };
+        addBehaviour(new Move(this));
+        addBehaviour(new IdleBehaviour(this));
+    }
+    std::string agentTypeName() const override { return "Mobile"; }
+};
+
+class CountEnd : public CyclicBehaviour {
+public:
+    explicit CountEnd(int* n) : CyclicBehaviour(nullptr), n_(n) {}
+    void action() override { block(); }
+    void onEnd() override { ++*n_; }
+private:
+    int* n_;
+};
+
+static void scenario_review(Environnement& env, EnvClient& c, const std::string& inst)
+{
+    std::cout << "\n-- points relevés par la relecture\n";
+    EnvAddress addr = c.address();
+
+    // Écriture mal formée : refusée, l'environnement continue.
+    raw_push(addr, R"({"op":"delete","id":"x","if_author":1})");
+    std::this_thread::sleep_for(std::chrono::milliseconds(200));
+    std::string w = raw_line(addr, R"(WRITE {"op":"delete","id":"x","if_author":"oui"})");
+    CHECK(c.version() >= 0 && w.find("\"ok\":false") != std::string::npos,
+          "if_author qui n'est pas un booléen : écriture refusée, l'environnement continue");
+
+    // Profondeur : refusée sans risque pour la pile.
+    std::string deep = std::string(200, '[') + std::string(200, ']');
+    w = raw_line(addr, R"(WRITE {"op":"broadcast","content":)" + deep + "}");
+    CHECK(w.find("\"ok\":false") != std::string::npos && c.version() >= 0,
+          "JSON imbriqué sur 200 niveaux : refusé");
+
+    // Message trop grand sur le PULL : l'environnement continue.
+    raw_push(addr, std::string(200 * 1024, 'x'));
+    std::this_thread::sleep_for(std::chrono::milliseconds(200));
+    CHECK(c.version() >= 0, "message de 200 Ko sur le PULL : l'environnement continue");
+
+    // L'effacement à l'arrêt vise ce que l'agent a créé, pas ce qu'il a modifié.
+    as_process("robot1", [&] {
+        EnvClient::Options o; o.type = "agent"; o.sync = true; o.default_id = "robot1";
+        EnvClient(addr).put("", {{"x", "0"}}, o);
+    });
+    as_process("controleur", [&] {
+        EnvClient e(addr);
+        EnvClient::Options o; o.type = "agent"; o.sync = true; o.default_id = "controleur";
+        e.put("", {{"x", "1"}}, o);
+        e.merge("robot1", {{"x", "5"}}, sync_t());
+        EnvClient::Options d; d.type = "agent"; d.sync = true; d.default_id = "controleur";
+        e.remove("", d);
+    });
+    CHECK(!get_entry(c, "robot1").is_null() && get_entry(c, "controleur").is_null(),
+          "l'arrêt de controleur efface son entrée, pas celle de robot1 qu'il a modifiée");
+    as_process("robot1", [&] {
+        EnvClient::Options d; d.type = "agent"; d.sync = true; d.default_id = "robot1";
+        EnvClient(addr).remove("", d);
+    });
+    CHECK(get_entry(c, "robot1").is_null(), "... et l'arrêt de robot1 efface la sienne");
+
+    // UTF-8 invalide : l'écriture arrive (octets remplacés).
+    bool ok = c.put("utf", {{"v", std::string("caf\xe9")}}, sync_t());
+    CHECK(ok && !get_entry(c, "utf").is_null(), "valeur en UTF-8 invalide : écrite (octets remplacés)");
+
+    // Durée de vie énorme : pas d'expiration immédiate.
+    EnvClient::Options big = sync_t();
+    big.ttl_ms = std::numeric_limits<std::int64_t>::max();
+    c.put("eternel", {{"k", "v"}}, big);
+    std::this_thread::sleep_for(std::chrono::milliseconds(200));
+    CHECK(!get_entry(c, "eternel").is_null(), "ttl_ms = INT64_MAX : l'entrée reste");
+
+    // next(0) lit ce qui est déjà arrivé.
+    {
+        EnvSubscription sub(EnvSubscription::Filter(), addr);
+        std::this_thread::sleep_for(std::chrono::milliseconds(300));   // abonné relié
+        c.put("n0", {{"k", "v"}}, sync_t());
+        std::this_thread::sleep_for(std::chrono::milliseconds(200));
+        CHECK(!sub.next(0).empty(), "next(0) rend un événement déjà arrivé");
+    }
+
+    // Un abonnement « à partir de maintenant » ne rejoue pas le journal, même
+    // si sa première requête échoue (lecteurs saturés).
+    {
+        std::vector<int> mutes;
+        for (int i = 0; i < Environnement::MAX_READERS + 4; ++i) {
+            int fd = connect_unix(addr.socketPath());
+            if (fd >= 0) mutes.push_back(fd);
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        EnvSubscription sub(EnvSubscription::Filter(), addr);
+        for (int fd : mutes) ::close(fd);
+        std::this_thread::sleep_for(std::chrono::milliseconds(200));
+        c.put("maintenant", {{"k", "v"}}, sync_t());
+        json ev = next_event(sub, 3000);
+        CHECK(ev.value("id", "") == "maintenant",
+              "abonnement dont la 1re requête échoue : pas de vieux événements (" + ev.value("id", "?") + ")");
+    }
+
+    // Un client qui envoie un octet à la fois est coupé après le délai.
+    {
+        int fd = connect_unix(addr.socketPath());
+        auto t0 = std::chrono::steady_clock::now();
+        bool closed = false;
+        while (fd >= 0 && ms_since(t0) < 9000) {
+            if (::send(fd, "G", 1, MSG_NOSIGNAL) <= 0) { closed = true; break; }
+            struct pollfd p{fd, POLLIN, 0};
+            if (::poll(&p, 1, 500) > 0) {
+                char b;
+                if (::recv(fd, &b, 1, 0) <= 0) { closed = true; break; }
+            }
+        }
+        if (fd >= 0) ::close(fd);
+        CHECK(closed && ms_since(t0) < 8000,
+              "client qui envoie un octet toutes les 500 ms : coupé en " + std::to_string(ms_since(t0)) + " ms");
+    }
+
+    // Un watcher « une fois » repris (FSM, séquence) attend un nouvel événement.
+    {
+        platform::EnvFilter f;
+        f.id = "porte";
+        OnceWatch wtch(nullptr, f, addr);
+        wtch.onStart();
+        std::this_thread::sleep_for(std::chrono::milliseconds(200));
+        c.put("porte", {{"etat", "ouverte"}}, sync_t());
+        bool got = false;
+        auto t0 = std::chrono::steady_clock::now();
+        while (!got && ms_since(t0) < 3000) {
+            wtch.action();
+            got = wtch.done();
+            if (!got) std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        }
+        wtch.onEnd();
+        wtch.onStart();
+        CHECK(got && !wtch.done(), "watcher « une fois » repris : n'est plus fini");
+        wtch.onEnd();
+    }
+
+    // ParallelBehaviour(ANY) termine (onEnd) les enfants encore actifs.
+    {
+        int ends = 0;
+        ParallelBehaviour par(ParallelBehaviour::WhenDone::ANY);
+        par.addSubBehaviour(new OneShotBehaviour());
+        par.addSubBehaviour(new CountEnd(&ends));
+        par.onStart();
+        par.action();
+        bool d = par.done();
+        par.onEnd();
+        CHECK(d && ends == 1, "Parallel(ANY) fini : onEnd() des enfants encore actifs");
+    }
+
+    // Sous SimExecutor (pas de thread), un watcher est refusé.
+    {
+        bool refused = false;
+        try {
+            auto bus = std::make_shared<messaging::MockBus>();
+            struct SimAgent : Agent {
+                void setup() override {
+                    addBehaviour(new OnceWatch(this, platform::EnvFilter(), EnvAddress::fromEnvironment()));
+                }
+            } ag;
+            ag.setAgentName(inst + "-sim");
+            ag.setTransport(std::make_shared<messaging::MockTransport>(bus));
+            SimExecutor sim(SimExecutor::Options{1});
+            sim.add(ag);
+            sim.run();
+        } catch (const std::logic_error&) { refused = true; }
+        CHECK(refused, "EnvWatchBehaviour refusé par SimExecutor");
+    }
+
+    // Watcher « une fois » ajouté juste avant l'écriture qu'il attend.
+    {
+        char tmpl[] = "/tmp/gagent-environment-XXXXXX";
+        if (::mkdtemp(tmpl)) {
+            g_dir = tmpl;
+            const std::string name = inst + "-course";
+            pid_t grp = ::fork();
+            if (grp == 0) {
+                ::setpgid(0, 0);
+                AgentCore::initAgentSystem();
+                auto* a = new RaceAgent();
+                a->setAgentName(name);
+                a->init();
+                AgentCore::syncAgentSystem();
+                _exit(0);
+            }
+            ::setpgid(grp, grp);
+            bool seen = wait_for([&] { return !read_lines(g_dir + "/" + name).empty(); }, 4000);
+            CHECK(seen, "watcher « une fois » : voit l'écriture faite juste après son ajout");
+            ::kill(-grp, SIGKILL);
+            ::waitpid(grp, nullptr, 0);
+            std::string cmd = "rm -rf '" + g_dir + "'";
+            if (std::system(cmd.c_str()) != 0) {}
+        }
+    }
+
+    // Migration vers une autre plateforme : l'entrée quitte l'environnement de départ.
+    {
+        g_mig_port = 46000 + (::getpid() % 1000) * 2;
+        pid_t srv = ::fork();
+        if (srv == 0) {
+            ::setpgid(0, 0);
+            ::setenv("GAGENT_INSTANCE", (inst + "_cible").c_str(), 1);
+            AgentFactory::instance().registerType("Mobile", [] { return new PublishingAgent(); });
+            AgentFactory::instance().startMigrationServer(g_mig_port);
+            _exit(3);
+        }
+        ::setpgid(srv, srv);
+        std::this_thread::sleep_for(std::chrono::milliseconds(300));
+        const std::string name = inst + "-mobile";
+        pid_t grp = ::fork();
+        if (grp == 0) {
+            ::setpgid(0, 0);
+            AgentCore::initAgentSystem();
+            auto* a = new MovingAgent();
+            a->setAgentName(name);
+            a->init();
+            AgentCore::syncAgentSystem();
+            _exit(0);
+        }
+        ::setpgid(grp, grp);
+        bool there = wait_for([&] { return !get_entry(c, name).is_null(); }, 3000);
+        bool gone  = there && wait_for([&] { return get_entry(c, name).is_null(); }, 5000);
+        CHECK(there && gone, "agent migré vers une autre plateforme : son entrée quitte l'environnement de départ");
+        ::kill(-grp, SIGKILL);
+        ::kill(-srv, SIGKILL);
+        ::waitpid(grp, nullptr, 0);
+        ::waitpid(srv, nullptr, 0);
+        while (::waitpid(-1, nullptr, WNOHANG) > 0) {}
+    }
+
+    // Id avec retour à la ligne : relisible par GET.
+    c.put("ligne\nsuite", {{"k", "v"}}, sync_t());
+    CHECK(!get_entry(c, "ligne\nsuite").is_null(), "id avec retour à la ligne : relu par GET");
+
+    // forSpace() reste local même si GAGENT_ENV_HOST est posé.
+    ::setenv("GAGENT_ENV_HOST", "192.0.2.1", 1);
+    ::setenv("GAGENT_ENV_PORT", "47000", 1);
+    bool local = !EnvAddress::forSpace("x").remote();
+    ::unsetenv("GAGENT_ENV_HOST");
+    ::unsetenv("GAGENT_ENV_PORT");
+    CHECK(local, "forSpace() : adresse locale");
+
+    // Files ACL : pas de collision entre instances.
+    std::string a1, a2;
+    ::setenv("GAGENT_INSTANCE", "a", 1);
+    a1 = messaging::acl_endpoint_ipc("b");
+    ::unsetenv("GAGENT_INSTANCE");
+    a2 = messaging::acl_endpoint_ipc("a_b");
+    ::setenv("GAGENT_INSTANCE", inst.c_str(), 1);
+    CHECK(a1 != a2, "file ACL de l'agent b (instance a) différente de celle de a_b (" + a1 + ")");
+
+    // Deux environnements ouverts en même temps sur un même espace : un seul.
+    int both = 0;
+    for (int i = 0; i < 10; ++i) {
+        EnvAddress s = EnvAddress::forSpace(inst + "_duo" + std::to_string(i));
+        Environnement e1, e2;
+        std::atomic<int> opened{0};
+        std::thread t1([&] { if (e1.open(s)) ++opened; });
+        std::thread t2([&] { if (e2.open(s)) ++opened; });
+        t1.join(); t2.join();
+        if (opened == 2) ++both;
+        e1.close(); e2.close();
+    }
+    CHECK(both == 0, "deux ouvertures simultanées : un seul environnement (" + std::to_string(both) + " doublons sur 10)");
+    (void)env;
+}
+
 int main()
 {
     std::cout.setf(std::ios::unitbuf);
@@ -828,6 +1185,7 @@ int main()
     scenario_agent_without_env(inst + "-seul");
     scenario_watch(c, inst);
     scenario_spaces(inst, c);
+    scenario_review(env, c, inst);
 
     env.close();
     EnvClient::flush();

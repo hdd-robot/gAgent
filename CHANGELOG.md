@@ -54,6 +54,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   change.
 - Test `test_environment` : chaque défaut et chaque ajout ci-dessus, avec
   de vrais processus.
+- `EnvSubscription::resync()` : repartir de l'état complet (un `reset`).
+- `Agent::addStopHook()` (fonctions appelées à l'arrêt de l'agent, par
+  exemple pour arrêter le thread d'un behaviour) et
+  `Agent::leaveEnvironment()` (retire l'entrée publiée par
+  `attributUpdated()`).
 
 ### Modifié
 - Les écritures dans l'environnement passent par ZeroMQ
@@ -66,11 +71,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `env_socket_path()` rendent un `std::string` (le chemin dépend de
   `GAGENT_INSTANCE`).
 - `Agent::attributUpdated()` publie une entrée de type `agent`, effacée à
-  l'arrêt de l'agent.
+  l'arrêt de l'agent, à sa migration et à son retrait par un exécuteur, si
+  l'agent l'a créée.
+- `delete` avec `if_author` (et l'effacement à l'arrêt d'un agent) vise
+  les entrées créées par l'envoyeur (`created_by`), plus celles dont il est
+  le dernier auteur.
+- `ParallelBehaviour::onEnd()` termine aussi (`onEnd()`) les enfants
+  encore actifs, par exemple en `WhenDone::ANY`.
+- `EnvWatchBehaviour` est refusé sous `SimExecutor` (`std::logic_error`),
+  comme `ThreadedBehaviour`.
+- Files ACL avec `GAGENT_INSTANCE` : `ipc:///tmp/acl.<instance>.<nom>`
+  (au lieu de `acl_<instance>_<nom>`, qui pouvait se confondre avec
+  l'agent `<instance>_<nom>` sans instance).
+- `EnvAddress::forSpace()` donne une adresse locale (sans
+  `GAGENT_ENV_HOST` ni `GAGENT_ENV_PORT`).
+- Journal de l'environnement borné aussi en octets (64 Mo) ; files
+  d'événements ZeroMQ ramenées à 10 000 messages.
+- `agentplatform` refuse de démarrer si une plateforme sert déjà la même
+  instance.
 
 ### Corrigé
 - Environnement : une écriture ne bloque plus l'agent quand la file est
-  pleine ou l'environnement absent (elle est perdue et comptée,
+  pleine ou l'environnement absent (elle attend dans une file de 10 000,
+  au-delà elle est perdue et comptée,
   `EnvClient::droppedWrites`, un seul message d'erreur). Plus de limite de
   1000 octets (64 Ko par écriture, refus dit au-delà). Plus de coupure
   sur `;` ou `:` dans les valeurs. Toutes les clés sont exportées.
@@ -108,6 +131,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Test `test_robustness` : ces cinq défauts, avec de vrais processus.
 - `.gitignore` : deux règles collées ; les fichiers `.pyc` sont de nouveau ignorés.
 - `Licence.txt` (copie de `LICENSE`), demandé par SoftwareX.
+- Environnement, après relecture :
+  - une écriture mal formée (`if_author` qui n'est pas un booléen, JSON
+    imbriqué sur plus de 32 niveaux, nom de processus inattendu) est
+    refusée au lieu d'arrêter l'environnement ;
+  - un `merge` ne fait plus grandir une entrée au-delà de 64 Ko ;
+  - les durées de vie suivent une horloge monotone (un changement d'heure
+    ne fait plus tout expirer) et sont bornées à 100 ans (plus de
+    débordement avec `INT64_MAX`) ;
+  - un client lent ne garde plus sa place de lecture au-delà de 5 s pour
+    toute sa commande ;
+  - `close()` attend la fin des threads de lecture ;
+  - deux environnements ouverts au même moment sur un espace : un seul
+    l'obtient (verrou) ;
+  - `GET` accepte un id en chaîne JSON (id avec retour à la ligne) ;
+  - taille des messages limitée sur les sockets d'écriture.
+- Client de l'environnement : une valeur en UTF-8 invalide est remplacée
+  au lieu de faire échouer, sans message, toutes les publications de
+  l'agent ; une écriture de plus de 64 Ko est comptée comme perdue.
+- `EnvSubscription` : un abonnement « à partir de maintenant » ne rejoue
+  plus le journal quand sa première requête échoue ; `next(0)` lit ce qui
+  est déjà arrivé.
+- `EnvWatchBehaviour` :
+  - l'abonnement est pris dans `onStart()`, donc une écriture faite juste
+    après est vue (un watcher `Once` pouvait attendre pour toujours) ;
+  - un watcher `Once` repris (état de FSM, séquence) attend un nouvel
+    événement ;
+  - son thread s'arrête avec l'agent ;
+  - sa file est bornée (10 000 événements, puis `reset`).
+- Un agent migré retire son entrée de l'environnement de départ.
+- `agentplatform` ignore SIGPIPE : un client parti avant la réponse de
+  l'AMS ou du DF arrêtait toute la plateforme.
 
 ## [2.0.1] - 2026-11-28
 

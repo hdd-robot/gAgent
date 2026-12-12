@@ -30,7 +30,8 @@ an agent may write objects (``cube-1``, ``table``...).
        on every write in the whole environment
    * - ``expires_ms``
      - Deadline, when the entry has a lifetime (``ttl_ms``): it is then
-       deleted on its own, with an ``expired`` event
+       deleted on its own, with an ``expired`` event. The deadline follows
+       a monotonic clock: a clock change (NTP) does not move it
    * - ``attrs``
      - Attributes: a JSON object, every key and value kept (UTF-8,
        numbers, lists...)
@@ -45,7 +46,9 @@ Environnement
 environment's three channels, then runs ``event_loop()``. For an
 environment without a loop (a test, a tool), ``open()`` and ``close()``
 are enough. ``open()`` refuses a space already served by a live
-environment.
+environment, even when two environments open at the same moment (lock
+``/tmp/gagent[_<space>]_env.sock.lock``, removed by ``close()``).
+``EnvAddress::forSpace(name)`` gives the local address of another space.
 
 NSAP methods
 ~~~~~~~~~~~~
@@ -89,13 +92,16 @@ The three channels
      - Role
    * - Writes
      - ``ipc:///tmp/gagent_env.in`` (ZeroMQ PUSH -> PULL)
-     - One JSON line per write, at most 64 KiB. Sending never blocks: if
-       the environment is absent or overloaded, the write is lost and
-       counted (``EnvClient::droppedWrites()``).
+     - One JSON line per write, at most 64 KiB and 32 levels of nesting.
+       Sending never blocks. If the environment is absent, writes wait in
+       a queue of 10,000 and are delivered when it arrives; beyond that,
+       or if it is overloaded, the write is lost and counted
+       (``EnvClient::droppedWrites()``).
    * - Reads
      - ``/tmp/gagent_env.sock`` (Unix socket)
      - One command per connection, one JSON reply on one line. One thread
-       per client, 5 s timeout, bounded line length.
+       per client, 64 clients at a time; the whole command must arrive
+       within 5 s, bounded line length.
    * - Events
      - ``ipc:///tmp/gagent_env.pub`` (ZeroMQ PUB -> SUB)
      - One JSON event per change (see ``EnvSubscription``).
@@ -144,7 +150,8 @@ Read commands
    * - ``GET_NSAP``
      - ``{count, snaps:[{seq, timestamp},...]}``
    * - ``GET <id>``
-     - ``{found, version, entry}``
+     - ``{found, version, entry}``. The id may be given as a JSON string
+       (``GET "a\nb"``), for an id that contains a newline
    * - ``QUERY <filter>``
      - ``{epoch, version, entries:[...]}``; JSON filter:
        ``{"type":"object", "id_prefix":"cube-", "where":{"color":"red"}}``
@@ -156,8 +163,9 @@ Read commands
    * - ``JOURNAL [n]``
      - ``{epoch, version, size, events:[...]}``: the last ``n`` events
        kept (all of them without ``n``), each with its time (``time_ms``),
-       author and version. The journal keeps 10,000 events by default:
-       ``setJournalSize(n)`` or ``GAGENT_ENV_JOURNAL=n``
+       author and version. The journal keeps 10,000 events by default
+       (``setJournalSize(n)`` or ``GAGENT_ENV_JOURNAL=n``), and 64 MiB at
+       most: beyond that, the oldest leave
    * - ``VERSION``
      - ``{epoch, version}``
    * - ``PEEK_NSAP <seq>``
@@ -184,8 +192,16 @@ Writes
   (a ``null`` value removes the key) and creates the entry if needed;
   ``unset`` removes keys; ``delete`` deletes the entry; ``broadcast``
   sends a message (text or JSON) on the space's channel.
-- ``ttl_ms``: lifetime from the write (``0``: no deadline). When absent,
-  ``put`` clears the deadline, ``merge`` and ``unset`` keep it.
+- ``ttl_ms``: lifetime from the write (``0``: no deadline; 100 years at
+  most). When absent, ``put`` clears the deadline, ``merge`` and ``unset``
+  keep it.
+- A ``merge`` that would take the entry past 64 KiB is refused.
+- ``delete`` with ``"if_author":true`` only deletes entries created by the
+  sender (``created_by``); without ``id``, it deletes all its entries of
+  the given ``type`` (``agent`` by default).
+- A malformed write (field of the wrong type, invalid or too deeply nested
+  JSON) is refused and counted in ``STATS``; the environment keeps
+  running.
 - ``put`` without ``id``: the environment takes the value of the ``id``
   key (``link_id``) of the attributes, otherwise the author. This is what
   ``Agent::attributUpdated()`` does.
@@ -280,7 +296,13 @@ A subscriber never loses anything silently: if a version number jumps, if
 the environment is restarted or a snapshot is restored, it catches up on
 its own through ``SINCE``. It then receives the missed events, or a
 ``reset`` event carrying every entry (``entries``). A subscriber may also
-start from a past version (``from_version``).
+start from a past version (``from_version``). Started "now" while the
+environment does not answer yet, it never replays the journal: its
+starting point is taken at the first answer.
+
+``next(0)`` reads, without waiting, what has already arrived; ``resync()``
+drops the pending events and starts again from the full state (a
+``reset``).
 
 EnvWatchBehaviour
 -----------------
@@ -306,10 +328,15 @@ long as the agent. It also receives broadcasts (unless
        }
 
        void onEvent(const gagent::EnvEvent& ev) override {
-           if (ev.kind == "updated")
-               std::cout << ev.id << ": " << ev.old_values.at("pos") << " -> "
-                         << ev.new_values.at("pos") << " (" << ev.author
-                         << ", version " << ev.version << ")\n";
+           if (ev.kind == "updated") {
+               // Key added or removed: missing on one side.
+               auto o = ev.old_values.find("pos");
+               auto n = ev.new_values.find("pos");
+               std::cout << ev.id << ": "
+                         << (o != ev.old_values.end() ? o->second : "(absent)") << " -> "
+                         << (n != ev.new_values.end() ? n->second : "(removed)")
+                         << " (" << ev.author << ", version " << ev.version << ")\n";
+           }
            else if (ev.kind == "broadcast")
                std::cout << ev.author << " broadcasts: " << ev.content << "\n";
        }
@@ -321,9 +348,21 @@ long as the agent. It also receives broadcasts (unless
 ``EnvEvent``: ``kind`` (created, updated, deleted, expired, broadcast,
 reset), ``id``, ``type``, ``author``, ``version``, ``time_ms``,
 ``changed``, ``old_values``, ``new_values``, ``content`` and ``json`` (the
-full event). Locally, the delay between a write and the call to
-``onEvent()`` is about a millisecond (``test_environment`` measures it:
-target 10 ms).
+full event). In ``old_values`` and ``new_values``, a key that was added or
+removed is missing on one side: read them with ``find()``. Locally, the
+delay between a write and the call to ``onEvent()`` is about a
+millisecond (``test_environment`` measures it: target 10 ms).
+
+- The subscription is taken in ``onStart()``: a write made afterwards (for
+  example by the next behaviour) is seen.
+- Resumed (``FSMBehaviour`` state, restarted sequence), a ``Once`` watcher
+  waits for a new event.
+- Its thread stops at ``onEnd()``, at the end of a ``ParallelBehaviour``
+  (which ends its children still running) and when the agent stops.
+- Beyond 10,000 pending events (suspended agent), the queue is emptied and
+  replaced by a ``reset``.
+- Refused under ``SimExecutor`` (``std::logic_error``), like
+  ``ThreadedBehaviour``: the simulation has no threads.
 
 Agents
 ------
@@ -331,9 +370,10 @@ Agents
 ``Agent::attributUpdated()`` publishes the agent's attributes: an entry of
 type ``agent``, replaced as a whole, whose author is the agent. Sending
 does not block. When the agent stops (normal end, ``doDelete()``,
-``SIGTERM``, Ctrl+C), the entry is deleted if the agent is still its
-author. After a crash, a lifetime (``ttl_ms``) avoids keeping the entry
-forever.
+``SIGTERM``, Ctrl+C), migrates or is retired by an executor, the entry is
+deleted if the agent created it: another agent that only modified it does
+not delete it when stopping. After a crash, a lifetime (``ttl_ms``) avoids
+keeping the entry forever.
 
 VisualAgent
 -----------

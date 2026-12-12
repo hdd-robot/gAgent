@@ -30,7 +30,8 @@ agent : un agent peut y écrire des objets (``cube-1``, ``table``...).
        augmente de 1 à chaque écriture dans tout l'environnement
    * - ``expires_ms``
      - Échéance, si l'entrée a une durée de vie (``ttl_ms``) : elle est
-       alors effacée seule, avec un événement ``expired``
+       alors effacée seule, avec un événement ``expired``. L'échéance suit
+       une horloge monotone : un changement d'heure (NTP) ne la déplace pas
    * - ``attrs``
      - Attributs : un objet JSON, toutes clés et valeurs gardées (UTF-8,
        nombres, listes...)
@@ -45,7 +46,9 @@ Environnement
 trois voies de l'environnement, puis exécute ``event_loop()``. Pour un
 environnement sans boucle (un test, un outil), ``open()`` et ``close()``
 suffisent. ``open()`` refuse un espace déjà servi par un environnement
-vivant.
+vivant, même si deux environnements s'ouvrent au même moment (verrou
+``/tmp/gagent[_<espace>]_env.sock.lock``, retiré par ``close()``).
+``EnvAddress::forSpace(nom)`` donne l'adresse locale d'un autre espace.
 
 Méthodes NSAP
 ~~~~~~~~~~~~~
@@ -90,13 +93,16 @@ Les trois voies
      - Rôle
    * - Écritures
      - ``ipc:///tmp/gagent_env.in`` (ZeroMQ PUSH -> PULL)
-     - Une ligne JSON par écriture, 64 Ko au plus. L'envoi ne bloque
-       jamais : si l'environnement est absent ou débordé, l'écriture est
+     - Une ligne JSON par écriture, 64 Ko au plus, imbriquée sur 32
+       niveaux au plus. L'envoi ne bloque jamais. Si l'environnement est
+       absent, les écritures attendent dans une file de 10 000 et lui sont
+       livrées à son arrivée ; au-delà, ou s'il est débordé, l'écriture est
        perdue et comptée (``EnvClient::droppedWrites()``).
    * - Lectures
      - ``/tmp/gagent_env.sock`` (socket Unix)
      - Une commande par connexion, une réponse JSON sur une ligne. Un
-       thread par client, délai de 5 s, ligne bornée.
+       thread par client, 64 clients à la fois ; la commande doit arriver
+       en entier dans les 5 s, ligne bornée.
    * - Événements
      - ``ipc:///tmp/gagent_env.pub`` (ZeroMQ PUB -> SUB)
      - Un événement JSON par changement (voir ``EnvSubscription``).
@@ -145,7 +151,8 @@ Commandes de lecture
    * - ``GET_NSAP``
      - ``{count, snaps:[{seq, timestamp},...]}``
    * - ``GET <id>``
-     - ``{found, version, entry}``
+     - ``{found, version, entry}``. L'id peut être donné en chaîne JSON
+       (``GET "a\nb"``), pour un id qui contient un retour à la ligne
    * - ``QUERY <filtre>``
      - ``{epoch, version, entries:[...]}`` ; filtre JSON :
        ``{"type":"object", "id_prefix":"cube-", "where":{"color":"rouge"}}``
@@ -158,8 +165,9 @@ Commandes de lecture
      - ``{epoch, version, size, events:[...]}`` : les ``n`` derniers
        événements gardés (tous sans ``n``), chacun avec sa date
        (``time_ms``), son auteur et sa version. Le journal garde 10 000
-       événements par défaut : ``setJournalSize(n)`` ou
-       ``GAGENT_ENV_JOURNAL=n``
+       événements par défaut (``setJournalSize(n)`` ou
+       ``GAGENT_ENV_JOURNAL=n``), et 64 Mo au plus : au-delà, les plus
+       anciens sortent
    * - ``VERSION``
      - ``{epoch, version}``
    * - ``PEEK_NSAP <seq>``
@@ -185,8 +193,16 @@ Commandes de lecture
   données (une valeur ``null`` retire la clé) et crée l'entrée si besoin ;
   ``unset`` retire des clés ; ``delete`` efface l'entrée ; ``broadcast``
   diffuse un message (texte ou JSON) sur le canal de l'espace.
-- ``ttl_ms`` : durée de vie depuis l'écriture (``0`` : sans échéance).
-  Absent : ``put`` retire l'échéance, ``merge`` et ``unset`` la gardent.
+- ``ttl_ms`` : durée de vie depuis l'écriture (``0`` : sans échéance ;
+  100 ans au plus). Absent : ``put`` retire l'échéance, ``merge`` et
+  ``unset`` la gardent.
+- Un ``merge`` qui ferait passer l'entrée au-delà de 64 Ko est refusé.
+- ``delete`` avec ``"if_author":true`` n'efface que les entrées créées par
+  l'envoyeur (``created_by``) ; sans ``id``, il efface toutes ses entrées
+  du ``type`` donné (``agent`` par défaut).
+- Une écriture mal formée (champ du mauvais type, JSON invalide ou trop
+  imbriqué) est refusée et comptée dans ``STATS`` ; l'environnement
+  continue.
 - ``put`` sans ``id`` : l'environnement prend la valeur de la clé ``id``
   (``link_id``) des attributs, sinon l'auteur. C'est ce que fait
   ``Agent::attributUpdated()``.
@@ -282,7 +298,14 @@ L'abonné ne perd rien en silence : si un numéro de version saute, si
 l'environnement est relancé ou si un snapshot est restauré, il se
 rattrape seul par ``SINCE``. Il reçoit alors les événements manqués, ou un
 événement ``reset`` qui porte toutes les entrées (``entries``). Un abonné
-peut aussi partir d'une version passée (``from_version``).
+peut aussi partir d'une version passée (``from_version``). Parti
+« maintenant » alors que l'environnement ne répond pas encore, il ne
+rejoue jamais le journal : son point de départ est pris à la première
+réponse.
+
+``next(0)`` lit sans attendre ce qui est déjà arrivé ; ``resync()``
+abandonne les événements en attente et repart de l'état complet (un
+``reset``).
 
 EnvWatchBehaviour
 -----------------
@@ -307,10 +330,15 @@ que l'agent. Il reçoit aussi les diffusions (sauf ``setBroadcasts(false)``).
        }
 
        void onEvent(const gagent::EnvEvent& ev) override {
-           if (ev.kind == "updated")
-               std::cout << ev.id << " : " << ev.old_values.at("pos") << " -> "
-                         << ev.new_values.at("pos") << " (" << ev.author
-                         << ", version " << ev.version << ")\n";
+           if (ev.kind == "updated") {
+               // Clé ajoutée ou retirée : absente d'un des deux côtés.
+               auto o = ev.old_values.find("pos");
+               auto n = ev.new_values.find("pos");
+               std::cout << ev.id << " : "
+                         << (o != ev.old_values.end() ? o->second : "(absente)") << " -> "
+                         << (n != ev.new_values.end() ? n->second : "(retirée)")
+                         << " (" << ev.author << ", version " << ev.version << ")\n";
+           }
            else if (ev.kind == "broadcast")
                std::cout << ev.author << " diffuse : " << ev.content << "\n";
        }
@@ -322,9 +350,21 @@ que l'agent. Il reçoit aussi les diffusions (sauf ``setBroadcasts(false)``).
 ``EnvEvent`` : ``kind`` (created, updated, deleted, expired, broadcast,
 reset), ``id``, ``type``, ``author``, ``version``, ``time_ms``,
 ``changed``, ``old_values``, ``new_values``, ``content`` et ``json``
-(l'événement complet). En local, le délai entre une écriture et l'appel de
-``onEvent()`` est de l'ordre de la milliseconde (``test_environment`` le
-mesure : cible 10 ms).
+(l'événement complet). Dans ``old_values`` et ``new_values``, une clé
+ajoutée ou retirée manque d'un côté : lire avec ``find()``. En local, le
+délai entre une écriture et l'appel de ``onEvent()`` est de l'ordre de la
+milliseconde (``test_environment`` le mesure : cible 10 ms).
+
+- L'abonnement est pris dans ``onStart()`` : une écriture faite ensuite
+  (par exemple par le behaviour suivant) est vue.
+- Repris (état de ``FSMBehaviour``, séquence relancée), un watcher
+  ``Once`` attend un nouvel événement.
+- Son thread s'arrête à ``onEnd()``, à la fin d'un ``ParallelBehaviour``
+  (qui termine ses enfants encore actifs) et à l'arrêt de l'agent.
+- Au-delà de 10 000 événements en attente (agent suspendu), la file est
+  vidée et remplacée par un ``reset``.
+- Refusé sous ``SimExecutor`` (``std::logic_error``), comme
+  ``ThreadedBehaviour`` : la simulation n'a pas de thread.
 
 Agents
 ------
@@ -332,9 +372,10 @@ Agents
 ``Agent::attributUpdated()`` publie les attributs de l'agent : une entrée
 de type ``agent``, remplacée en entier, dont l'auteur est l'agent. L'envoi
 ne bloque pas. À l'arrêt de l'agent (fin normale, ``doDelete()``,
-``SIGTERM``, Ctrl+C), l'entrée est effacée si l'agent en est encore
-l'auteur. Après un crash, une durée de vie (``ttl_ms``) permet de ne pas
-garder l'entrée pour toujours.
+``SIGTERM``, Ctrl+C), à sa migration ou à son retrait par un exécuteur,
+l'entrée est effacée si l'agent l'a créée : un autre agent qui l'a
+seulement modifiée ne l'efface pas en s'arrêtant. Après un crash, une
+durée de vie (``ttl_ms``) permet de ne pas garder l'entrée pour toujours.
 
 VisualAgent
 -----------
