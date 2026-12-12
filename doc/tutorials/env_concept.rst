@@ -77,10 +77,12 @@ Ce que gAgent appelle un environnement
 Dans gAgent, l'environnement joue trois rôles :
 
 1. **Récepteur d'état** - il collecte les attributs de chaque agent
-   (position, couleur, valeur...) publiés via la file de messages interne.
+   (position, couleur, valeur...), et les objets que les agents y
+   décrivent.
 
-2. **Mémoire partagée** - il maintient une vue consolidée de l'état de
-   tous les agents à un instant donné.
+2. **Mémoire partagée** - il tient ces entrées, datées et numérotées,
+   les efface à l'échéance de leur durée de vie, et prévient les abonnés
+   de chaque changement.
 
 3. **Passerelle de visualisation** - il expose cet état via un socket
    Unix que ``agentview`` interroge en temps réel pour afficher la carte.

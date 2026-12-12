@@ -150,8 +150,14 @@ updates them over time by calling ``attributUpdated()``.
    };
 
 At each call to ``attributUpdated()``, the agent sends its current
-attributes to the environment through the internal message queue. The
-environment then updates its view.
+attributes to the environment (ZeroMQ, without blocking: if the
+environment is absent, the write is lost and the agent goes on). The
+environment then updates the agent's entry, which is deleted when the
+agent stops.
+
+An agent may also write other entries (objects), merge keys, give a
+lifetime, read by query or subscribe to changes: see ``EnvClient`` and
+``EnvSubscription`` in :doc:`../api/env`.
 
 Starting the environment
 ------------------------

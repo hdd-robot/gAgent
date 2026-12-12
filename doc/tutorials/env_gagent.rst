@@ -150,8 +150,14 @@ met à jour au fil du temps en appelant ``attributUpdated()``.
    };
 
 À chaque appel à ``attributUpdated()``, l'agent envoie ses attributs
-courants à l'environnement via la file de messages interne. L'environnement
-met alors à jour sa vue.
+courants à l'environnement (ZeroMQ, sans bloquer : si l'environnement est
+absent, l'écriture est perdue et l'agent continue). L'environnement met
+alors à jour l'entrée de l'agent, qui est effacée à l'arrêt de l'agent.
+
+Un agent peut aussi écrire d'autres entrées (des objets), fusionner des
+clés, donner une durée de vie, lire par requête ou s'abonner aux
+changements : voir ``EnvClient`` et ``EnvSubscription`` dans
+:doc:`../api/env`.
 
 Lancer l'environnement
 ------------------------

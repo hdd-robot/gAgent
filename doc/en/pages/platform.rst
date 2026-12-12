@@ -338,6 +338,7 @@ C++ integration
    std::string json_nsap   = env.getNsap();
 
 The path follows ``GAGENT_INSTANCE`` (``/tmp/gagent_<instance>_env.sock``).
+Writes, queries, subscriptions: see :doc:`../api/env`.
 
 Web visualization
 ~~~~~~~~~~~~~~~~~

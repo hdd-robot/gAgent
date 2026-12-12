@@ -339,6 +339,7 @@ Intégration C++
    std::string json_nsap   = env.getNsap();
 
 Le chemin suit ``GAGENT_INSTANCE`` (``/tmp/gagent_<instance>_env.sock``).
+Écritures, requêtes, abonnements : voir :doc:`../api/env`.
 
 Visualisation web
 ~~~~~~~~~~~~~~~~~

@@ -75,11 +75,11 @@ What gAgent calls an environment
 In gAgent, the environment plays three roles:
 
 1. **State receiver** - it collects the attributes of each agent
-   (position, colour, value...) published through the internal message
-   queue.
+   (position, colour, value...), and the objects agents describe in it.
 
-2. **Shared memory** - it keeps a consolidated view of the state of all
-   agents at a given time.
+2. **Shared memory** - it holds these entries, dated and numbered,
+   deletes them when their lifetime ends, and notifies subscribers of
+   every change.
 
 3. **Visualization gateway** - it exposes this state through a Unix
    socket that ``agentview`` queries in real time to draw the map.
