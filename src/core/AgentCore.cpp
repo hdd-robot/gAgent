@@ -7,6 +7,9 @@
 
 #include "AgentCore.hpp"
 #include <gagent/platform/PlatformConfig.hpp>
+#include <atomic>
+#include <cstring>
+#include <ctime>
 #include <thread>
 
 namespace gagent {
@@ -20,17 +23,20 @@ namespace gagent {
 	std::string AgentCore::ipAdrMng = "";
 	std::string AgentCore::portMng  = "";
 
-/**
- * @brief Initialize the agent system with proper signal handling
- * 
- * Sets up signal handlers for SIGINT, SIGTERM, and SIGQUIT to ensure
- * graceful shutdown of all child processes in the process group.
- */
 void AgentCore::initAgentSystem() {
-	// Register signal handlers for graceful shutdown
-	signal(SIGINT, AgentCore::cache_signal_handler);
-	signal(SIGTERM, AgentCore::cache_signal_handler);
-	signal(SIGQUIT, AgentCore::cache_signal_handler);
+	// Arrêt propre du lanceur et de ses agents (voir cache_signal_handler).
+	// Les trois signaux sont bloqués pendant le gestionnaire : un second
+	// Ctrl+C n'interrompt pas l'arrêt en cours.
+	struct sigaction sa{};
+	sa.sa_handler = AgentCore::cache_signal_handler;
+	sigemptyset(&sa.sa_mask);
+	sigaddset(&sa.sa_mask, SIGINT);
+	sigaddset(&sa.sa_mask, SIGTERM);
+	sigaddset(&sa.sa_mask, SIGQUIT);
+	sa.sa_flags = SA_RESTART;
+	sigaction(SIGINT,  &sa, nullptr);
+	sigaction(SIGTERM, &sa, nullptr);
+	sigaction(SIGQUIT, &sa, nullptr);
 
 	libconfig::Config cfg;
 
@@ -69,33 +75,97 @@ void AgentCore::syncAgentSystem() {
 	while (waitpid(-1, NULL, 0) > 0);
 }
 
-void AgentCore::cache_signal_handler(int signal_num) {
-	const char* signal_name = "UNKNOWN";
-	switch(signal_num) {
-		case SIGINT:  signal_name = "SIGINT";  break;
-		case SIGTERM: signal_name = "SIGTERM"; break;
-		case SIGQUIT: signal_name = "SIGQUIT"; break;
-	}
-	
-	std::cout << "Caught signal " << signal_name << " (" << signal_num 
-	          << "), shutting down all agents..." << std::endl;
+// -- Fils du lanceur ------------------------------------------------------------
+//
+// Lus par le gestionnaire de signal : tableau sans verrou, pid 0 = case libre.
 
-	// Get current process group ID
-	pid_t pgid = getpgrp();
-	
-	// Send SIGTERM to all processes in the process group
-	// Using negative PID sends to the entire process group
-	if (kill(-pgid, SIGTERM) == -1) {
-		perror("Failed to send SIGTERM to process group");
+namespace {
+
+constexpr int kMaxChildren = 1024;
+std::atomic<pid_t> g_children[kMaxChildren];
+std::atomic<bool>  g_shutting_down{false};
+
+void say(const char* s)
+{
+	ssize_t r = ::write(STDERR_FILENO, s, std::strlen(s));
+	(void)r;
+}
+
+/** Vrai si <pid> est un fils de ce processus pas encore terminé. */
+bool child_running(pid_t pid)
+{
+	return ::waitpid(pid, nullptr, WNOHANG) == 0;
+}
+
+} // namespace
+
+void AgentCore::registerChild(pid_t pid)
+{
+	if (pid <= 0) return;
+	for (auto& c : g_children) {
+		pid_t expected = 0;
+		if (c.compare_exchange_strong(expected, pid)) return;
+		if (expected == pid) return;
 	}
-	
-	// Give processes time to clean up
-	sleep(1);
-	
-	// Force kill any remaining processes
-	kill(-pgid, SIGKILL);
-	
-	exit(EXIT_SUCCESS);
+	// Plus de place : ce fils ne sera pas prévenu à l'arrêt (rare : 1024
+	// agents dans un même lanceur).
+}
+
+void AgentCore::resetAfterFork()
+{
+	for (auto& c : g_children) c.store(0);
+	g_shutting_down.store(false);
+	::signal(SIGINT,  SIG_DFL);
+	::signal(SIGTERM, SIG_DFL);
+	::signal(SIGQUIT, SIG_DFL);
+}
+
+// Gestionnaire du lanceur. N'appelle que des fonctions sûres dans un
+// gestionnaire de signal (kill, waitpid, nanosleep, write, _exit).
+void AgentCore::cache_signal_handler(int signal_num) {
+	if (g_shutting_down.exchange(true)) return;   // déjà en cours
+
+	switch (signal_num) {
+		case SIGINT:  say("\n[gAgent] SIGINT : arrêt des agents...\n");  break;
+		case SIGTERM: say("[gAgent] SIGTERM : arrêt des agents...\n"); break;
+		default:      say("[gAgent] signal : arrêt des agents...\n");  break;
+	}
+
+	// Chaque agent s'arrête lui-même (takeDown, désinscription). Avec
+	// Ctrl+C, il a déjà reçu SIGINT du terminal : un second signal ne
+	// change rien.
+	for (auto& c : g_children) {
+		pid_t p = c.load();
+		if (p > 0 && child_running(p)) ::kill(p, SIGTERM);
+	}
+
+	// Attendre qu'ils aient fini, SHUTDOWN_GRACE_MS au plus.
+	const struct timespec step { 0, 50 * 1000 * 1000 };
+	for (int waited = 0; waited < SHUTDOWN_GRACE_MS; waited += 50) {
+		bool any = false;
+		for (auto& c : g_children) {
+			pid_t p = c.load();
+			if (p <= 0) continue;
+			if (child_running(p)) any = true;
+			else c.store(0);
+		}
+		if (!any) break;
+		::nanosleep(&step, nullptr);
+	}
+
+	// Ceux qui ne répondent pas.
+	bool killed = false;
+	for (auto& c : g_children) {
+		pid_t p = c.load();
+		if (p > 0 && child_running(p)) {
+			::kill(p, SIGKILL);
+			::waitpid(p, nullptr, 0);
+			killed = true;
+		}
+	}
+	if (killed) say("[gAgent] agents arrêtés de force (SIGKILL) après le délai\n");
+
+	_exit(signal_num == SIGINT ? 130 : EXIT_SUCCESS);
 }
 
 
@@ -104,8 +174,9 @@ void AgentCore::initEnvironnementSystem(gagent::Environnement& env) {
 	if (pid == -1) {
 		std::cerr << "error fork" << std::endl;
 	}
-	if (pid > 0) return;
+	if (pid > 0) { registerChild(pid); return; }
 	if (pid == 0) {
+		resetAfterFork();
 		std::string sock_path = gagent::platform::env_socket_path();
 		std::thread(&gagent::Environnement::serve, &env, sock_path).detach();
 		env.start();    // bloque dans event_loop() jusqu'à la fin de la simulation

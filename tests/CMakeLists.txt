@@ -48,6 +48,9 @@ add_gagent_test(test_exit_flush        test_exit_flush.cpp)
 add_gagent_test(test_multiprotocol     test_multiprotocol.cpp)
 add_gagent_test(test_mailbox_stress    test_mailbox_stress.cpp)
 add_gagent_test(test_executor          test_executor.cpp)
+# Serveur de migration, signaux, noms en double
+add_gagent_test(test_robustness        test_robustness.cpp)
+set_tests_properties(test_robustness PROPERTIES TIMEOUT 180)
 
 if(GAGENT_SANITIZE MATCHES "thread")
     # ThreadSanitizer ne prend pas en charge fork() depuis un processus déjà

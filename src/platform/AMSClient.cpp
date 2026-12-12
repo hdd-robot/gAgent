@@ -89,6 +89,13 @@ bool AMSClient::registerAgent(const std::string& name,
                                int               pid,
                                const std::string& endpoint)
 {
+    return tryRegisterAgent(name, pid, endpoint) == RegisterResult::Ok;
+}
+
+AMSClient::RegisterResult AMSClient::tryRegisterAgent(const std::string& name,
+                                                      int               pid,
+                                                      const std::string& endpoint)
+{
     auto& cfg  = PlatformConfig::instance();
     std::string cmd = "REGISTER " + name + " "
                     + std::to_string(pid) + " " + endpoint;
@@ -100,9 +107,9 @@ bool AMSClient::registerAgent(const std::string& name,
     if (resp.empty()) {
         std::cerr << "[AMSClient] plateforme non disponible,"
                      " agent " << name << " non enregistré\n";
-        return false;
+        return RegisterResult::Unavailable;
     }
-    return resp.substr(0, 2) == "OK";
+    return resp.substr(0, 2) == "OK" ? RegisterResult::Ok : RegisterResult::Refused;
 }
 
 void AMSClient::registerEndpoint(const std::string& name,

@@ -29,10 +29,19 @@ struct AgentInfo {
 
 class AMSClient {
 public:
+    // Résultat d'un enregistrement : accepté, nom refusé (déjà pris), ou
+    // AMS injoignable (pas de plateforme : mode dégradé).
+    enum class RegisterResult { Ok, Refused, Unavailable };
+
     // Enregistre l'agent - retourne true si succès
     bool registerAgent(const std::string& name,
                        int               pid,
                        const std::string& endpoint);
+
+    // Comme registerAgent, en distinguant un refus d'une AMS absente.
+    RegisterResult tryRegisterAgent(const std::string& name,
+                                    int               pid,
+                                    const std::string& endpoint);
 
     // Enregistre ou met à jour l'endpoint de routage (utilisé par acl_bind)
     // Toujours succède - crée ou écrase l'entrée existante

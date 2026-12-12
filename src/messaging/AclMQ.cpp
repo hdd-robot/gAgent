@@ -10,6 +10,9 @@
 #include <gagent/messaging/AclMQ.hpp>
 #include <gagent/utils/CvWait.hpp>
 #include <unistd.h>
+#include <sys/socket.h>
+#include <sys/un.h>
+#include <cstring>
 #include <cerrno>
 #include <mutex>
 #include <condition_variable>
@@ -47,6 +50,26 @@ void zmq_ctx_terminate()
     while (zmq_ctx_term(g_ctx) != 0 && zmq_errno() == EINTR) {}
     g_ctx     = nullptr;
     g_ctx_pid = 0;
+}
+
+bool acl_endpoint_in_use(const std::string& name)
+{
+    std::string ep = acl_endpoint_ipc(name);
+    if (ep.rfind("ipc://", 0) != 0) return false;
+    std::string path = ep.substr(6);
+
+    struct sockaddr_un addr{};
+    if (path.empty() || path.size() >= sizeof(addr.sun_path)) return false;
+    addr.sun_family = AF_UNIX;
+    std::memcpy(addr.sun_path, path.c_str(), path.size() + 1);
+
+    int fd = ::socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
+    if (fd < 0) return false;
+    // Un socket qui écoute accepte la connexion ; un fichier resté d'un
+    // processus terminé la refuse (ECONNREFUSED), un fichier absent aussi.
+    bool live = ::connect(fd, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) == 0;
+    ::close(fd);
+    return live;
 }
 
 PullCache& PullCache::instance()

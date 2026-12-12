@@ -67,6 +67,13 @@ inline std::string acl_endpoint_ipc(const std::string& name)
     return "ipc:///tmp/acl_" + name;
 }
 
+/**
+ * Vrai si la file locale de <name> (ipc://, mode local) a déjà un lecteur
+ * vivant, dans ce processus ou un autre. Un fichier resté d'un processus
+ * terminé ne compte pas. Toujours faux pour un endpoint autre qu'ipc://.
+ */
+bool acl_endpoint_in_use(const std::string& name);
+
 // -- Contexte ZMQ (un par processus, lazy init) --------------------------------
 // Défini dans AclMQ.cpp (libgagent.so) pour éviter d'avoir un contexte
 // différent dans la bibliothèque et dans le binaire appelant.
@@ -143,6 +150,16 @@ public:
         } else {
             // Mode local : bind IPC
             ep = acl_endpoint_ipc(name);
+            // Un fichier resté d'un processus terminé est retiré ; une file
+            // qu'un autre processus lit encore ne l'est jamais : la lier
+            // ici lui volerait ses messages.
+            if (acl_endpoint_in_use(name)) {
+                LOG_JSON("acl_error", {"op", "zmq_bind/IPC"},
+                         {"reason", "queue already read by a live process"},
+                         {"detail", name});
+                zmq_close(sock);
+                return nullptr;
+            }
             if (ep.rfind("ipc://", 0) == 0)
                 ::unlink(ep.substr(6).c_str());
             if (zmq_bind(sock, ep.c_str()) != 0) {

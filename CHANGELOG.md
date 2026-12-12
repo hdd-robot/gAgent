@@ -15,6 +15,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   et journaux bruts des 75 essais du 2 décembre 2026.
 
 ### Corrigé
+- Serveur de migration (`AgentFactory::startMigrationServer`) : un thread
+  par connexion, ligne `ARRIVE` lue en 5 s au plus et limitée à 4 Ko ; un
+  client muet ou une ligne sans fin ne bloque plus les migrations et
+  créations d'agents. Réponses envoyées avec `MSG_NOSIGNAL` : un client
+  qui coupe ne tue plus le serveur par SIGPIPE.
+- Les agents créés par le serveur de migration ne gardent plus son socket
+  d'écoute ni les connexions en cours (le port restait pris après la fin
+  du serveur).
+- Signaux : le gestionnaire de `initAgentSystem()` n'est plus hérité par
+  les agents. Un SIGTERM à un seul agent n'arrête que lui ; Ctrl+C ou
+  SIGTERM au lanceur arrêtent chaque agent par `takeDown()` (désinscription
+  AMS/DF, file retirée), SIGKILL seulement après 3 s. Un second Ctrl+C
+  force l'arrêt d'un agent bloqué.
+- Deux agents vivants ne peuvent plus porter le même nom : un agent dont
+  le nom est refusé par l'AMS, ou dont la file locale a déjà un lecteur
+  vivant, s'arrête avant `setup()` (le second volait les messages du
+  premier). `acl_bind` refuse aussi une file lue par un autre processus.
+  Nouveaux : `AMSClient::tryRegisterAgent`, `acl_endpoint_in_use`.
+- Test `test_robustness` : ces cinq défauts, avec de vrais processus.
 - `.gitignore` : deux règles collées ; les fichiers `.pyc` sont de nouveau ignorés.
 - `Licence.txt` (copie de `LICENSE`), demandé par SoftwareX.
 

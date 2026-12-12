@@ -1,5 +1,6 @@
 #include "Agent.hpp"
 #include "AgentFactory.hpp"
+#include "AgentCore.hpp"
 #include <gagent/platform/AMSClient.hpp>
 #include <gagent/platform/PlatformConfig.hpp>
 #include <gagent/platform/DFClient.hpp>
@@ -47,11 +48,18 @@ void Agent::init() {
 
 		this->ppid = getpid();
 		this->chldpid = pid;
+		AgentCore::registerChild(pid);   // arrêté avec le lanceur
 
 		this_agent = this;
 		return;
 	}
 	if (pid == 0) { // the child
+
+		// Rien du parent ne doit survivre ici : ni son gestionnaire de
+		// signaux (qui arrête tout le groupe), ni la liste de ses fils, ni
+		// les sockets du serveur de migration (le port resterait pris).
+		AgentCore::resetAfterFork();
+		AgentFactory::closeInheritedSockets();
 
 		this->ppid = getppid();
 		this->chldpid = getpid();
@@ -190,12 +198,36 @@ void Agent::_init(int dbg) {
 	std::cout << "start Agent :" + pid << std::endl;
 	this->sendMsgMonitor("Start agent PID : " + pid);
 
-	// Enregistrement FIPA auprès de l'AMS
+	// Enregistrement FIPA auprès de l'AMS. Un nom déjà porté par un agent
+	// vivant est refusé : le second agent lirait la file du premier et lui
+	// volerait ses messages. Il s'arrête alors avant setup(), sans toucher
+	// à ce qui appartient au premier (AMS, DF, file).
 	{
 		std::string name = agentId.getAgentName();
 		if (name.empty()) name = agentId.getAgentID();
+
+		auto refuse = [&](const char* why) {
+			std::cerr << "[Agent] nom " << name << " déjà pris (" << why
+			          << ") : agent non démarré\n";
+			LOG_JSON("agent_start",
+			    {"agent", name},
+			    {"pid",   std::to_string(chldpid)},
+			    {"status", "refused_duplicate_name"},
+			    {"reason", why}
+			);
+			std::cout.flush();
+			_exit(EXIT_FAILURE);
+		};
+
+		// Mode local : la file du nom a-t-elle déjà un lecteur vivant ?
+		if (messaging::acl_endpoint_in_use(name))
+			refuse("file locale déjà lue");
+
 		gagent::platform::AMSClient ams;
-		if (ams.registerAgent(name, chldpid, get_msg_queue_name())) {
+		auto reg = ams.tryRegisterAgent(name, chldpid, get_msg_queue_name());
+		if (reg == gagent::platform::AMSClient::RegisterResult::Refused)
+			refuse("refusé par l'AMS");
+		if (reg == gagent::platform::AMSClient::RegisterResult::Ok) {
 			this->agentStatus = AGENT_ACTIVE;
 			LOG_JSON("agent_start",
 			    {"agent", name},
@@ -346,6 +378,10 @@ void Agent::listener_extern_signals_Thread() {
 		signals.add(SIG_AGENT_WAKE);
 		signals.add(SIG_AGENT_WAIT);
 		signals.add(SIG_AGENT_TRANSIT);
+		// Arrêt propre sur Ctrl+C, kill, SIGQUIT : comme doDelete().
+		signals.add(SIGINT);
+		signals.add(SIGTERM);
+		signals.add(SIGQUIT);
 
 		signals.async_wait(
 				boost::bind(&Agent::signal_handler, this->this_agent, boost::asio::placeholders::error,
@@ -644,8 +680,27 @@ int Agent::doAction(const int act) {
 }
 
 void Agent::signal_handler(const boost::system::error_code& error, int signal_number) {
-	std::cout << "received and processed signal " << std::endl;
+	if (error) return;
 	switch (signal_number) {
+	case SIGINT:
+	case SIGTERM:
+	case SIGQUIT: {
+		// Premier signal : arrêt propre (takeDown, désinscription). Le même
+		// signal une seconde fois (second Ctrl+C) : sortie immédiate, pour un
+		// agent bloqué dans son action(). Un signal d'un autre type ne force
+		// rien : avec Ctrl+C, l'agent reçoit SIGINT du terminal puis SIGTERM
+		// du lanceur.
+		static int first = 0;
+		if (first == 0) {
+			first = signal_number;
+			LOG_JSON("agent_lifecycle", {"agent", agentId.getAgentName()},
+			         {"state", "stopping"}, {"signal", std::to_string(signal_number)});
+			this_agent->doAction(Agent::AGENT_DELETED);
+		} else if (first == signal_number) {
+			_exit(128 + signal_number);
+		}
+		break;
+	}
 	case SIG_AGENT_DELETE:
 		this_agent->doAction(Agent::AGENT_DELETED);
 		break;

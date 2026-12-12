@@ -27,7 +27,30 @@ namespace gagent {
 class AgentCore {
 public:
 
+	/**
+	 * Prépare le processus lanceur : lit config.cfg et installe l'arrêt
+	 * propre. Sur SIGINT (Ctrl+C), SIGTERM ou SIGQUIT, le lanceur demande à
+	 * chacun de ses agents de s'arrêter (SIGTERM : takeDown() puis
+	 * désinscription AMS/DF), attend SHUTDOWN_GRACE_MS, tue ceux qui restent,
+	 * puis se termine. Un signal envoyé à un seul agent n'arrête que lui.
+	 */
 	static void initAgentSystem();
+
+	/** Délai laissé aux agents pour s'arrêter avant SIGKILL. */
+	static constexpr int SHUTDOWN_GRACE_MS = 3000;
+
+	/**
+	 * Note un processus fils (agent, environnement) à arrêter avec le
+	 * lanceur. Appelé par Agent::init() ; sûr depuis n'importe quel thread.
+	 */
+	static void registerChild(pid_t pid);
+
+	/**
+	 * Dans un processus qui vient de naître par fork() : oublie les fils du
+	 * parent et remet SIGINT, SIGTERM, SIGQUIT au défaut (l'agent installe
+	 * ensuite son propre arrêt propre).
+	 */
+	static void resetAfterFork();
 
 	static void stopAgentSystem();
 

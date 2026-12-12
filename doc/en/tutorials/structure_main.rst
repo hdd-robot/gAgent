@@ -89,7 +89,13 @@ The simulation stops in two ways:
   shut down, the program ends.
 
 - **Ctrl+C** - at any time, Ctrl+C stops all agents cleanly. This is
-  what ``initAgentSystem()`` set up.
+  what ``initAgentSystem()`` set up. Each agent goes through ``takeDown()``
+  and deregisters from the platform; an agent still running after 3
+  seconds is killed. A second Ctrl+C stops stuck agents at once.
+  ``kill <program pid>`` does the same.
+
+- **A single agent** - ``kill <agent pid>`` (SIGTERM) stops only that
+  agent, cleanly; the others keep running.
 
 .. note::
 
