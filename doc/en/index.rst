@@ -22,6 +22,7 @@ translation where it helps.
 
    pages/overview
    pages/quickstart
+   pages/migration_3
    pages/migration
    pages/architecture
    pages/agent_lifecycle

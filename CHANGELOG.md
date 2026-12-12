@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.0.0] - 2026-12-12
+
+### Ruptures (migration depuis 2.0.1, détaillée dans `doc/pages/migration_3.rst`)
+- La file POSIX `/envqueuemsg` n'existe plus : un programme qui écrivait
+  dedans passe par `EnvClient` (ou envoie du JSON sur
+  `ipc:///tmp/gagent_env.in`, voir `doc/api/env.rst`).
+- `Environnement::readDataFromQueueMsg()` et `Environnement::serve()` sont
+  retirés : `open()` et `close()`, ou `start()`.
+- `PlatformConfig::ams_socket_path()`, `df_socket_path()` et
+  `env_socket_path()` rendent un `std::string` (ajouter `.c_str()` là où
+  un `const char*` était attendu).
+- Avec `GAGENT_INSTANCE`, les files ACL s'appellent
+  `ipc:///tmp/acl.<instance>.<nom>`.
+- À son arrêt, un agent efface les entrées d'environnement qu'il a créées
+  (plus celles dont il est le dernier auteur) ; `ParallelBehaviour::onEnd()`
+  termine aussi les enfants encore actifs ; `EnvWatchBehaviour` est refusé
+  sous `SimExecutor`.
+
 ### Ajouté
 - `experiments/llm_guard/` : expérience de l'article SoftwareX. Un vrai LLM
   (OpenAI) planifie dans le monde des blocs, le garde-fou PDDL contrôle ses

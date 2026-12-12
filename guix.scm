@@ -25,7 +25,7 @@
 
 (package
   (name "gagent")
-  (version "2.0.1-git")
+  (version "3.0.0")
   (source (local-file %source-dir "gagent-checkout"
                       #:recursive? #t
                       #:select? (git-predicate %source-dir)))
