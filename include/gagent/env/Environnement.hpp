@@ -36,6 +36,8 @@ class Environnement {
 public:
     /** Taille par défaut du journal des événements (SINCE, JOURNAL). */
     static constexpr std::size_t JOURNAL_SIZE = 10000;
+    /** Taille au plus du journal en octets (les plus anciens événements sortent). */
+    static constexpr std::size_t JOURNAL_BYTES = 64u * 1024 * 1024;
     /** Clients de lecture servis en même temps. */
     static constexpr int MAX_READERS = 64;
 

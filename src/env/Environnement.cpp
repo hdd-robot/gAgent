@@ -20,7 +20,9 @@
 #include <arpa/inet.h>
 #include <netinet/in.h>
 #include <poll.h>
+#include <sys/file.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <sys/un.h>
 #include <unistd.h>
 
@@ -34,7 +36,9 @@
 #include <fstream>
 #include <functional>
 #include <iomanip>
+#include <fcntl.h>
 #include <iostream>
+#include <list>
 #include <mutex>
 #include <set>
 #include <sstream>
@@ -48,6 +52,38 @@ namespace {
 
 constexpr int READ_TIMEOUT_S = 5;
 constexpr std::size_t MAX_LINE = platform::EnvClient::MAX_WRITE + 64;
+// Profondeur d'imbrication JSON acceptée (au-delà : copies récursives).
+constexpr int MAX_DEPTH = 32;
+// Durée de vie au plus : 100 ans (évite le débordement de now + ttl).
+constexpr std::int64_t MAX_TTL_MS = 100LL * 365 * 24 * 3600 * 1000;
+
+// Horloge monotone : les échéances (ttl) ne bougent pas si l'heure change.
+std::int64_t steady_ms()
+{
+    return std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+
+// Vrai si le texte JSON s'imbrique sur plus de max niveaux ([ et { hors
+// chaînes). Vérifié avant l'analyse.
+bool too_deep(const char* p, std::size_t n, int max)
+{
+    int depth = 0;
+    bool in_str = false, esc = false;
+    for (std::size_t i = 0; i < n; ++i) {
+        char c = p[i];
+        if (in_str) {
+            if (esc)              esc = false;
+            else if (c == '\\') esc = true;
+            else if (c == '"')    in_str = false;
+            continue;
+        }
+        if (c == '"') in_str = true;
+        else if (c == '[' || c == '{') { if (++depth > max) return true; }
+        else if (c == ']' || c == '}') --depth;
+    }
+    return false;
+}
 
 std::int64_t wall_ms()
 {
@@ -107,6 +143,10 @@ bool send_all(int fd, const std::string& s)
 struct LineReader {
     int fd;
     std::string buf;
+    // Échéance de toute la ligne (pas de chaque recv) : un client qui envoie
+    // un octet à la fois ne garde pas sa place au-delà.
+    std::chrono::steady_clock::time_point deadline =
+        std::chrono::steady_clock::now() + std::chrono::seconds(READ_TIMEOUT_S);
 
     bool next(std::string& line)
     {
@@ -119,6 +159,13 @@ struct LineReader {
                 return true;
             }
             if (buf.size() > MAX_LINE) return false;
+            auto left = std::chrono::duration_cast<std::chrono::milliseconds>(
+                deadline - std::chrono::steady_clock::now()).count();
+            if (left <= 0) return false;
+            struct pollfd p{fd, POLLIN, 0};
+            int pr = ::poll(&p, 1, static_cast<int>(left));
+            if (pr < 0 && errno == EINTR) continue;
+            if (pr <= 0) return false;
             char tmp[8192];
             ssize_t n = ::recv(fd, tmp, sizeof(tmp), 0);
             if (n < 0 && errno == EINTR) continue;
@@ -184,7 +231,7 @@ unsigned long long proc_start(pid_t pid)
     std::string stat;
     if (!f || !std::getline(f, stat)) return 0;
     auto rp = stat.rfind(')');
-    if (rp == std::string::npos) return 0;
+    if (rp == std::string::npos || rp + 2 > stat.size()) return 0;
     std::istringstream ss(stat.substr(rp + 2));
     std::string field;
     for (int i = 3; i <= 22 && ss >> field; ++i)
@@ -195,6 +242,7 @@ unsigned long long proc_start(pid_t pid)
 struct Entry {
     std::string   id, type, author, created_by;
     std::int64_t  created_ms = 0, modified_ms = 0, expires_ms = 0;
+    std::int64_t  expires_at = 0;   // échéance sur steady_ms() ; 0 : aucune
     std::uint64_t version = 0;
     json          attrs = json::object();
 
@@ -246,6 +294,8 @@ struct Environnement::Impl {
     std::uint64_t floor   = 0;     // SINCE n répond pour n >= floor
     std::uint64_t epoch   = 0;
     std::deque<json> journal;
+    std::deque<std::size_t> journal_sz;   // taille (octets) de chaque événement
+    std::size_t journal_bytes = 0;
     std::size_t journal_max = JOURNAL_SIZE;
     std::map<int, Snap> snaps;
     std::map<int, std::string> nsap_index;
@@ -272,6 +322,11 @@ struct Environnement::Impl {
     std::mutex conn_mtx;
     std::condition_variable conn_cv;
     std::set<int> conns;
+    // Threads des lecteurs : joints à la fermeture (et au fil de l'eau).
+    struct Worker { std::thread thr; std::shared_ptr<std::atomic<bool>> done; };
+    std::list<Worker> workers;
+    int lock_fd = -1;
+    std::string lock_path;
 
     explicit Impl(Environnement* o) : owner(o) {}
 
@@ -282,16 +337,25 @@ struct Environnement::Impl {
         ev["epoch"]   = epoch;
         ev["version"] = version;
         ev["time_ms"] = wall_ms();
+        std::string s = dump(ev);
         if (keep) {
-            journal.push_back(ev);
-            while (journal.size() > journal_max) {
-                floor = journal.front()["version"].get<std::uint64_t>();
-                journal.pop_front();
-            }
+            journal.push_back(std::move(ev));
+            journal_sz.push_back(s.size());
+            journal_bytes += s.size();
+            trim_journal();
         }
-        if (pub) {
-            std::string s = dump(ev);
-            zmq_send(pub, s.data(), s.size(), ZMQ_DONTWAIT);
+        if (pub) zmq_send(pub, s.data(), s.size(), ZMQ_DONTWAIT);
+    }
+
+    // Journal borné en nombre d'événements et en octets (JOURNAL_BYTES).
+    void trim_journal()
+    {
+        while (!journal.empty()
+               && (journal.size() > journal_max || journal_bytes > JOURNAL_BYTES)) {
+            floor = journal.front()["version"].get<std::uint64_t>();
+            journal_bytes -= journal_sz.front();
+            journal.pop_front();
+            journal_sz.pop_front();
         }
     }
 
@@ -323,7 +387,7 @@ struct Environnement::Impl {
     void sweep(std::int64_t now)
     {
         for (auto it = entries.begin(); it != entries.end();) {
-            if (it->second.expires_ms && it->second.expires_ms <= now) {
+            if (it->second.expires_at && it->second.expires_at <= now) {
                 Entry e = std::move(it->second);
                 it = entries.erase(it);
                 ++version;
@@ -385,10 +449,7 @@ struct Environnement::Impl {
     void set_journal_size(std::size_t n)
     {
         journal_max = n;
-        while (journal.size() > journal_max) {
-            floor = journal.front()["version"].get<std::uint64_t>();
-            journal.pop_front();
-        }
+        trim_journal();
     }
 
     bool fail(std::string& err, const std::string& why)
@@ -422,11 +483,21 @@ struct Environnement::Impl {
         if (has_ttl) {
             if (!w["ttl_ms"].is_number_integer() || w["ttl_ms"].get<std::int64_t>() < 0)
                 return fail(err, "bad ttl_ms");
-            ttl = w["ttl_ms"].get<std::int64_t>();
+            ttl = std::min(w["ttl_ms"].get<std::int64_t>(), MAX_TTL_MS);
+        }
+        bool if_author = false;
+        if (auto ia = w.find("if_author"); ia != w.end()) {
+            if (!ia->is_boolean()) return fail(err, "bad if_author");
+            if_author = ia->get<bool>();
         }
 
-        const std::int64_t now = wall_ms();
-        sweep(now);
+        const std::int64_t now  = wall_ms();     // dates affichées
+        const std::int64_t mono = steady_ms();   // échéances
+        sweep(mono);
+        auto set_ttl = [&](Entry& e) {
+            e.expires_ms = ttl > 0 ? now + ttl : 0;
+            e.expires_at = ttl > 0 ? mono + ttl : 0;
+        };
 
         if (op == "put" || op == "merge") {
             json attrs = w.contains("attrs") ? w["attrs"] : json::object();
@@ -454,11 +525,13 @@ struct Environnement::Impl {
             if (op == "put") e.attrs = attrs;
             else             e.attrs.merge_patch(attrs);
             if (!e.attrs.is_object()) e.attrs = json::object();
+            if (op == "merge" && dump(e.attrs).size() > platform::EnvClient::MAX_WRITE)
+                return fail(err, "entry too large");
             e.type        = !type.empty() ? type : existed ? e.type : "object";
             e.author      = author;
             e.modified_ms = now;
-            if (has_ttl)          e.expires_ms = ttl > 0 ? now + ttl : 0;
-            else if (op == "put") e.expires_ms = 0;
+            if (has_ttl)          set_ttl(e);
+            else if (op == "put") e.expires_ms = e.expires_at = 0;
             e.version = ++version;
             entries[id] = e;
             emit_entry(existed ? "updated" : "created", e, author, before, e.attrs);
@@ -471,17 +544,18 @@ struct Environnement::Impl {
             json before = e.attrs;
             for (auto& k : w["keys"])
                 if (k.is_string()) e.attrs.erase(k.get<std::string>());
-            if (has_ttl) e.expires_ms = ttl > 0 ? now + ttl : 0;
+            if (has_ttl) set_ttl(e);
             e.author      = author;
             e.modified_ms = now;
             e.version     = ++version;
             emit_entry("updated", e, author, before, e.attrs);
         }
         else if (op == "delete") {
-            const bool if_author = w.value("if_author", false);
+            // if_author : seulement les entrées créées par l'envoyeur
+            // (created_by), pas celles qu'il a seulement modifiées.
             if (!id.empty()) {
                 auto it = entries.find(id);
-                if (it != entries.end() && (!if_author || it->second.author == author)) {
+                if (it != entries.end() && (!if_author || it->second.created_by == author)) {
                     Entry e = std::move(it->second);
                     entries.erase(it);
                     ++version;
@@ -491,7 +565,7 @@ struct Environnement::Impl {
                 if (author.empty()) return fail(err, "missing id");
                 const std::string t = type.empty() ? "agent" : type;
                 for (auto it = entries.begin(); it != entries.end();) {
-                    if (it->second.type == t && it->second.author == author) {
+                    if (it->second.type == t && it->second.created_by == author) {
                         Entry e = std::move(it->second);
                         it = entries.erase(it);
                         ++version;
@@ -589,7 +663,7 @@ struct Environnement::Impl {
         std::string arg = sp == std::string::npos ? "" : line.substr(sp + 1);
 
         std::lock_guard<std::mutex> lk(mtx);
-        sweep(wall_ms());
+        sweep(steady_ms());
         json r;
 
         if (cmd == "GET_AGENTS") {
@@ -602,13 +676,19 @@ struct Environnement::Impl {
                 r["snaps"].push_back({{"seq", seq}, {"timestamp", ts}});
         }
         else if (cmd == "GET") {
+            // Id en chaîne JSON ("...") : peut contenir un retour à la ligne.
+            if (!arg.empty() && arg.front() == '"') {
+                json q = json::parse(arg, nullptr, false);
+                if (q.is_string()) arg = q.get<std::string>();
+            }
             auto it = entries.find(arg);
             r["found"]   = it != entries.end();
             r["version"] = version;
             if (it != entries.end()) r["entry"] = it->second.to_json();
         }
         else if (cmd == "QUERY") {
-            json f = json::parse(arg.empty() ? "{}" : arg, nullptr, false);
+            json f = too_deep(arg.data(), arg.size(), MAX_DEPTH) ? json(nullptr)
+                   : json::parse(arg.empty() ? "{}" : arg, nullptr, false);
             if (f.is_discarded() || !f.is_object()) {
                 r["error"] = "bad filter";
             } else {
@@ -673,15 +753,16 @@ struct Environnement::Impl {
         }
         else if (cmd == "WRITE") {
             std::string err;
-            json w = json::parse(arg, nullptr, false);
             if (arg.size() > platform::EnvClient::MAX_WRITE) {
                 ++rejected;
                 err = "too large";
-            } else if (w.is_discarded()) {
+            } else if (too_deep(arg.data(), arg.size(), MAX_DEPTH)) {
                 ++rejected;
-                err = "bad json";
+                err = "too deep";
             } else {
-                apply(w, peer(w), err);
+                json w = json::parse(arg, nullptr, false);
+                if (w.is_discarded()) { ++rejected; err = "bad json"; }
+                else                  safe_apply(w, peer, err);
             }
             r["ok"]      = err.empty();
             r["version"] = version;
@@ -691,6 +772,19 @@ struct Environnement::Impl {
             r["error"] = "unknown command";
         }
         return dump(r);
+    }
+
+    // apply() sans exception : une écriture mal formée est refusée, jamais
+    // fatale pour l'environnement.
+    template <class Peer>
+    void safe_apply(const json& w, const Peer& peer, std::string& err)
+    {
+        try {
+            apply(w, peer(w), err);
+        } catch (const std::exception& ex) {
+            ++rejected;
+            err = std::string("bad write: ") + ex.what();
+        }
     }
 
     json peek_locked(int seq) const
@@ -749,15 +843,17 @@ struct Environnement::Impl {
             std::string err;
             {
                 std::lock_guard<std::mutex> lk(mtx);
+                const char* data = static_cast<char*>(zmq_msg_data(&msg));
                 if (n > platform::EnvClient::MAX_WRITE) {
                     ++rejected;
                     err = "too large";
+                } else if (too_deep(data, n, MAX_DEPTH)) {
+                    ++rejected;
+                    err = "too deep";
                 } else {
-                    json w = json::parse(static_cast<char*>(zmq_msg_data(&msg)),
-                                         static_cast<char*>(zmq_msg_data(&msg)) + n,
-                                         nullptr, false);
+                    json w = json::parse(data, data + n, nullptr, false);
                     if (w.is_discarded()) { ++rejected; err = "bad json"; }
-                    else apply(w, author_of_msg(msg, ipc, w), err);
+                    else safe_apply(w, [&](const json& x) { return author_of_msg(msg, ipc, x); }, err);
                 }
                 if (!err.empty()) log_rejected("écriture refusée : " + err);
             }
@@ -775,7 +871,7 @@ struct Environnement::Impl {
                 if (tcp_pull && (items[1].revents & ZMQ_POLLIN)) drain(tcp_pull, false);
             }
             std::lock_guard<std::mutex> lk(mtx);
-            sweep(wall_ms());
+            sweep(steady_ms());
         }
     }
 
@@ -799,11 +895,20 @@ struct Environnement::Impl {
                 }
                 conns.insert(cli);
             }
+            std::lock_guard<std::mutex> lk(conn_mtx);
+            // Threads finis : joints ici, sans attendre la fermeture.
+            for (auto it = workers.begin(); it != workers.end();) {
+                if (it->done->load()) { it->thr.join(); it = workers.erase(it); }
+                else ++it;
+            }
             try {
-                std::thread(&Impl::serve_client, this, cli, local).detach();
+                auto done = std::make_shared<std::atomic<bool>>(false);
+                workers.push_back(Worker{std::thread([this, cli, local, done] {
+                    serve_client(cli, local);
+                    done->store(true);
+                }), done});
             } catch (const std::system_error&) {
                 send_all(cli, "{\"error\":\"busy\"}\n");
-                std::lock_guard<std::mutex> lk(conn_mtx);
                 conns.erase(cli);
                 ::close(cli);
             }
@@ -837,18 +942,55 @@ struct Environnement::Impl {
             std::string claim = claim_of(w);
             return (claim.empty() ? "?" : claim) + "@" + ip;
         };
-        if (running && rd.next(line))
-            send_all(fd, command(line, peer) + "\n");
+        if (running && rd.next(line)) {
+            std::string reply;
+            try {
+                reply = command(line, peer);
+            } catch (const std::exception& ex) {
+                json r;
+                r["error"] = std::string("internal: ") + ex.what();
+                reply = dump(r);
+            }
+            send_all(fd, reply + "\n");
+        }
         std::lock_guard<std::mutex> lk(conn_mtx);
         conns.erase(fd);
         ::close(fd);
         conn_cv.notify_all();
     }
 
+    // Verrou exclusif (flock) sur <path>. Le fichier peut avoir été retiré
+    // et recréé entre open et flock : on vérifie qu'on tient bien celui du
+    // chemin.
+    bool take_lock(const std::string& path)
+    {
+        for (int i = 0; i < 5; ++i) {
+            int fd = ::open(path.c_str(), O_RDWR | O_CREAT | O_CLOEXEC, 0644);
+            if (fd < 0) return false;
+            if (::flock(fd, LOCK_EX | LOCK_NB) != 0) { ::close(fd); return false; }
+            struct stat a{}, b{};
+            if (::fstat(fd, &a) == 0 && ::stat(path.c_str(), &b) == 0
+                && a.st_ino == b.st_ino && a.st_dev == b.st_dev) {
+                lock_fd   = fd;
+                lock_path = path;
+                return true;
+            }
+            ::close(fd);
+        }
+        return false;
+    }
+
     bool open(const platform::EnvAddress& a)
     {
         addr      = a;
         unix_path = a.socketPath();
+        // Verrou de l'espace : deux environnements lancés au même moment
+        // ne peuvent pas tous deux le servir.
+        if (!take_lock(unix_path + ".lock")) {
+            std::cerr << "[Environnement] " << unix_path
+                      << " : un environnement sert déjà cet espace\n";
+            return false;
+        }
         if (unix_socket_live(unix_path)) {
             std::cerr << "[Environnement] " << unix_path
                       << " : un environnement sert déjà cet espace\n";
@@ -865,9 +1007,11 @@ struct Environnement::Impl {
         pull = ctx ? zmq_socket(ctx, ZMQ_PULL) : nullptr;
         pub  = ctx ? zmq_socket(ctx, ZMQ_PUB)  : nullptr;
         if (!pull || !pub) return false;
-        int rhwm = 10000, shwm = 100000, linger = 0;
+        int rhwm = 10000, shwm = 10000, linger = 0;
+        std::int64_t maxmsg = static_cast<std::int64_t>(platform::EnvClient::MAX_WRITE);
         zmq_setsockopt(pull, ZMQ_RCVHWM, &rhwm, sizeof(rhwm));
         zmq_setsockopt(pull, ZMQ_LINGER, &linger, sizeof(linger));
+        zmq_setsockopt(pull, ZMQ_MAXMSGSIZE, &maxmsg, sizeof(maxmsg));
         zmq_setsockopt(pub,  ZMQ_SNDHWM, &shwm, sizeof(shwm));
         zmq_setsockopt(pub,  ZMQ_LINGER, &linger, sizeof(linger));
         auto bind = [](void* s, const std::string& ep) {
@@ -884,6 +1028,7 @@ struct Environnement::Impl {
             if (!tcp_pull) return false;
             zmq_setsockopt(tcp_pull, ZMQ_RCVHWM, &rhwm, sizeof(rhwm));
             zmq_setsockopt(tcp_pull, ZMQ_LINGER, &linger, sizeof(linger));
+            zmq_setsockopt(tcp_pull, ZMQ_MAXMSGSIZE, &maxmsg, sizeof(maxmsg));
             if (!bind(tcp_pull, host + std::to_string(a.port))
                 || !bind(pub, host + std::to_string(a.port + 1)))
                 return false;
@@ -918,9 +1063,14 @@ struct Environnement::Impl {
         {
             std::unique_lock<std::mutex> lk(conn_mtx);
             for (int fd : conns) ::shutdown(fd, SHUT_RDWR);
-            conn_cv.wait_for(lk, std::chrono::seconds(READ_TIMEOUT_S + 1),
-                             [&] { return conns.empty(); });
         }
+        // Chaque lecteur a une échéance (READ_TIMEOUT_S) : la jointure est bornée.
+        std::list<Worker> ws;
+        {
+            std::lock_guard<std::mutex> lk(conn_mtx);
+            ws.swap(workers);
+        }
+        for (auto& w : ws) if (w.thr.joinable()) w.thr.join();
         if (unix_srv >= 0) {
             ::close(unix_srv);
             ::unlink(unix_path.c_str());
@@ -943,6 +1093,11 @@ struct Environnement::Impl {
             for (const std::string& ep : {addr.ipcWriteEndpoint(), addr.ipcEventEndpoint()})
                 ::unlink(ep.substr(6).c_str());   // après "ipc://"
             ipc_bound = false;
+        }
+        if (lock_fd >= 0) {
+            ::unlink(lock_path.c_str());   // retiré avant d'être relâché
+            ::close(lock_fd);
+            lock_fd = -1;
         }
     }
 };
@@ -1105,7 +1260,7 @@ void Environnement::make_agent()
     list_visual_agents.clear();
 
     std::lock_guard<std::mutex> lk(impl_->mtx);
-    impl_->sweep(wall_ms());
+    impl_->sweep(steady_ms());
     for (auto& [eid, e] : impl_->entries) {
         auto* v = new VisualAgent();
         v->id   = e.id;
