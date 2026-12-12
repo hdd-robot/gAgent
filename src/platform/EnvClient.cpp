@@ -23,6 +23,7 @@
 #include <iostream>
 #include <algorithm>
 #include <mutex>
+#include <thread>
 
 using json = nlohmann::json;
 
@@ -42,10 +43,12 @@ bool EnvAddress::validSpace(const std::string& s)
     return true;
 }
 
+// Espace local : n'hérite pas de GAGENT_ENV_HOST / GAGENT_ENV_PORT.
 EnvAddress EnvAddress::forSpace(const std::string& space)
 {
-    EnvAddress a = fromEnvironment();
+    EnvAddress a;
     a.space = space;
+    if (const char* b = std::getenv("GAGENT_ENV_BIND"); b && *b) a.bind = b;
     return a;
 }
 
@@ -184,6 +187,43 @@ int connect_reader(const EnvAddress& a)
     return fd;
 }
 
+// Une commande sur le socket de lecture, la réponse sans fin de ligne ("" :
+// échec).
+std::string raw_request(const EnvAddress& a, const std::string& cmd)
+{
+    int fd = connect_reader(a);
+    if (fd < 0) return "";
+
+    std::string msg = cmd + "\n";
+    std::size_t off = 0;
+    while (off < msg.size()) {
+        ssize_t n = ::send(fd, msg.data() + off, msg.size() - off, MSG_NOSIGNAL);
+        if (n <= 0) { ::close(fd); return ""; }
+        off += static_cast<std::size_t>(n);
+    }
+
+    std::string response;
+    char buf[8192];
+    while (true) {
+        ssize_t n = ::recv(fd, buf, sizeof(buf), 0);
+        if (n <= 0) break;
+        response.append(buf, static_cast<std::size_t>(n));
+        if (response.back() == '\n') break;
+    }
+    ::close(fd);
+
+    while (!response.empty() && (response.back() == '\n' || response.back() == '\r'))
+        response.pop_back();
+    return response;
+}
+
+// Texte JSON d'une valeur ; un texte UTF-8 invalide est remplacé (U+FFFD),
+// comme côté environnement, au lieu de faire échouer l'écriture.
+std::string dump(const json& j)
+{
+    return j.dump(-1, ' ', false, json::error_handler_t::replace);
+}
+
 std::int64_t now_ms()
 {
     return std::chrono::duration_cast<std::chrono::milliseconds>(
@@ -227,35 +267,13 @@ void EnvClient::flush()
 
 std::string EnvClient::request(const std::string& cmd)
 {
-    int fd = connect_reader(addr_);
-    if (fd < 0) return "";
-
-    std::string msg = cmd + "\n";
-    std::size_t off = 0;
-    while (off < msg.size()) {
-        ssize_t n = ::send(fd, msg.data() + off, msg.size() - off, MSG_NOSIGNAL);
-        if (n <= 0) { ::close(fd); return ""; }
-        off += static_cast<std::size_t>(n);
-    }
-
-    std::string response;
-    char buf[8192];
-    while (true) {
-        ssize_t n = ::recv(fd, buf, sizeof(buf), 0);
-        if (n <= 0) break;
-        response.append(buf, static_cast<std::size_t>(n));
-        if (response.back() == '\n') break;
-    }
-    ::close(fd);
-
-    while (!response.empty() && (response.back() == '\n' || response.back() == '\r'))
-        response.pop_back();
-    return response;
+    return raw_request(addr_, cmd);
 }
 
 std::string EnvClient::getAgents()                 { return request("GET_AGENTS"); }
 std::string EnvClient::getNsap()                   { return request("GET_NSAP"); }
-std::string EnvClient::get(const std::string& id)  { return request("GET " + id); }
+// Id en chaîne JSON : il peut contenir un retour à la ligne.
+std::string EnvClient::get(const std::string& id)  { return request("GET " + dump(json(id))); }
 std::string EnvClient::stats()                     { return request("STATS"); }
 std::string EnvClient::peekNsap(int seq)           { return request("PEEK_NSAP " + std::to_string(seq)); }
 std::string EnvClient::since(std::uint64_t v)      { return request("SINCE " + std::to_string(v)); }
@@ -266,7 +284,7 @@ std::string EnvClient::query(const std::string& filter_json)
     // Une seule ligne : le filtre est réécrit sans retour à la ligne.
     json f = json::parse(filter_json.empty() ? "{}" : filter_json, nullptr, false);
     if (f.is_discarded() || !f.is_object()) return "";
-    return request("QUERY " + f.dump());
+    return request("QUERY " + dump(f));
 }
 
 std::int64_t EnvClient::version()
@@ -304,13 +322,12 @@ bool EnvClient::send(const std::string& op, const std::string& id,
     if (!keys.empty()) w["keys"] = keys;
     if (op == "delete" && id.empty()) w["if_author"] = true;
 
-    std::string line;
-    try {
-        line = w.dump();
-    } catch (const json::exception&) {   // UTF-8 invalide
+    std::string line = dump(w);
+    if (line.size() > MAX_WRITE) {
+        Writer& wr = writer();
+        count_drop(wr, "écriture de plus de 64 Ko");
         return false;
     }
-    if (line.size() > MAX_WRITE) return false;
 
     if (o.sync) {
         json r = json::parse(request("WRITE " + line), nullptr, false);
@@ -332,7 +349,7 @@ static std::string map_to_json(const std::map<std::string, std::string>& attrs)
 {
     json a = json::object();
     for (auto& [k, v] : attrs) a[k] = v;
-    try { return a.dump(); } catch (const json::exception&) { return ""; }
+    return dump(a);
 }
 
 bool EnvClient::put(const std::string& id, const std::map<std::string, std::string>& attrs,
@@ -374,7 +391,7 @@ bool EnvClient::remove(const std::string& id, const Options& o)
 bool EnvClient::broadcast(const std::string& text, const Options& o)
 {
     std::string c;
-    try { c = json(text).dump(); } catch (const json::exception&) { return false; }
+    c = dump(json(text));
     return send("broadcast", "", "", {}, o, c);
 }
 
@@ -425,6 +442,28 @@ struct EnvSubscription::Impl {
     }
 
     // Toutes les entrées (filtrées) : un événement "reset".
+    // Version courante et époque de l'environnement (VERSION).
+    bool current(std::uint64_t& e, std::uint64_t& v)
+    {
+        json r = json::parse(raw_request(client.address(), "VERSION"), nullptr, false);
+        if (r.is_discarded() || !r.contains("version") || !r["version"].is_number_unsigned())
+            return false;
+        e = r.value("epoch", std::uint64_t{0});
+        v = r["version"].get<std::uint64_t>();
+        return true;
+    }
+
+    // Point de départ « maintenant » : rien de ce qui précède n'est livré.
+    bool start_now()
+    {
+        std::uint64_t e = 0, v = 0;
+        if (!current(e, v)) return false;
+        epoch = e;
+        last  = v;
+        known = true;
+        return true;
+    }
+
     void full_reset()
     {
         json r = json::parse(client.query("{}"), nullptr, false);
@@ -444,11 +483,14 @@ struct EnvSubscription::Impl {
     // Événements manqués depuis last (ou reset complet).
     void catch_up(bool count = true)
     {
+        // Point de départ encore inconnu (environnement absent ou occupé au
+        // début) : on part de maintenant, sans rejouer le journal.
+        if (!known) { start_now(); return; }
         if (count) resyncs++;
-        json r = json::parse(client.since(known ? last : 0), nullptr, false);
+        json r = json::parse(client.since(last), nullptr, false);
         if (r.is_discarded() || !r.contains("version")) return;
         std::uint64_t e = r.value("epoch", std::uint64_t{0});
-        if ((known && e != epoch) || r.value("reset", false)) {
+        if (e != epoch || r.value("reset", false)) {
             full_reset();
             return;
         }
@@ -470,7 +512,17 @@ struct EnvSubscription::Impl {
         if (ev.is_discarded()) return;
         std::uint64_t e = ev.value("epoch", std::uint64_t{0});
         std::uint64_t v = ev.value("version", std::uint64_t{0});
-        if (!known || e != epoch) { catch_up(); return; }
+        if (!known) {
+            // Départ encore inconnu : il est pris juste avant ce premier
+            // événement reçu (postérieur à l'abonnement), puis rattrapé.
+            if (!start_now()) return;
+            if (e == epoch && v > 0 && v - 1 < last) {
+                last = v - 1;
+                catch_up(false);
+            }
+            return;
+        }
+        if (e != epoch) { catch_up(); return; }
         if (v <= last) return;
         if (v != last + 1) { catch_up(); return; }
         if (ev.value("event", "") == "reset") { full_reset(); return; }
@@ -496,18 +548,22 @@ EnvSubscription::EnvSubscription(Filter f, EnvAddress addr, std::int64_t from_ve
     m.ctx = zmq_ctx_new();
     if (m.ctx) m.sub = zmq_socket(m.ctx, ZMQ_SUB);
     if (m.sub) {
-        int hwm = 100000, linger = 0;
+        int hwm = 10000, linger = 0;
         zmq_setsockopt(m.sub, ZMQ_RCVHWM, &hwm, sizeof(hwm));
         zmq_setsockopt(m.sub, ZMQ_LINGER, &linger, sizeof(linger));
         zmq_setsockopt(m.sub, ZMQ_SUBSCRIBE, "", 0);
         zmq_connect(m.sub, addr.eventEndpoint().c_str());
     }
-    // Point de départ : maintenant, ou la version demandée.
-    json r = json::parse(m.client.since(0), nullptr, false);
-    if (!r.is_discarded() && r.contains("version")) {
-        m.epoch = r.value("epoch", std::uint64_t{0});
+    // Point de départ : maintenant, ou la version demandée. VERSION est
+    // retenté quelques fois (environnement occupé) ; sinon, le départ est
+    // fixé plus tard, à la première réponse, sans rejouer le journal.
+    std::uint64_t e = 0, cur = 0;
+    bool ok = false;
+    for (int i = 0; i < 5 && !(ok = m.current(e, cur)); ++i)
+        std::this_thread::sleep_for(std::chrono::milliseconds(20 << i));
+    if (ok) {
+        m.epoch = e;
         m.known = true;
-        std::uint64_t cur = r["version"].get<std::uint64_t>();
         m.last  = from_version < 0 ? cur
                 : std::min<std::uint64_t>(static_cast<std::uint64_t>(from_version), cur);
         if (m.last < cur) m.catch_up(false);
@@ -525,28 +581,41 @@ std::string EnvSubscription::next(int timeout_ms)
 {
     Impl& m = *impl_;
     const std::int64_t deadline = now_ms() + (timeout_ms < 0 ? 0 : timeout_ms);
+    bool polled = false, more = false;   // more : un message vient d'être lu
     while (true) {
         if (!m.pending.empty()) {
             std::string ev = std::move(m.pending.front());
             m.pending.pop_front();
             return ev;
         }
-        std::int64_t left = deadline - now_ms();
-        if (left <= 0) return "";
         if (!m.sub) return "";
+        // Au moins un passage, même avec timeout_ms <= 0 (lecture sans attente).
+        std::int64_t left = std::max<std::int64_t>(deadline - now_ms(), 0);
+        if (polled && left == 0 && !more) return "";
+        polled = true;
+        more   = false;
 
         zmq_pollitem_t item{m.sub, 0, ZMQ_POLLIN, 0};
         int rc = zmq_poll(&item, 1, static_cast<long>(std::min<std::int64_t>(left, 1000)));
         if (rc > 0 && (item.revents & ZMQ_POLLIN)) {
             zmq_msg_t msg;
             zmq_msg_init(&msg);
-            if (zmq_msg_recv(&msg, m.sub, ZMQ_DONTWAIT) >= 0)
+            if (zmq_msg_recv(&msg, m.sub, ZMQ_DONTWAIT) >= 0) {
+                more = true;
                 m.handle(std::string(static_cast<char*>(zmq_msg_data(&msg)), zmq_msg_size(&msg)));
+            }
             zmq_msg_close(&msg);
         } else if (now_ms() - m.last_check >= 1000) {
             m.check();
         }
     }
+}
+
+void EnvSubscription::resync()
+{
+    impl_->pending.clear();
+    impl_->resyncs++;
+    impl_->full_reset();
 }
 
 std::uint64_t EnvSubscription::lastVersion() const { return impl_->last; }

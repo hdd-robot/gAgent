@@ -70,6 +70,7 @@ struct EnvAddress {
 
     /** GAGENT_INSTANCE, GAGENT_ENV_HOST, GAGENT_ENV_PORT, GAGENT_ENV_BIND. */
     static EnvAddress fromEnvironment();
+    /** Espace local <space> (sans GAGENT_ENV_HOST ni GAGENT_ENV_PORT). */
     static EnvAddress forSpace(const std::string& space);
 
     /** Lettres, chiffres, '_' et '-', 64 au plus ("" accepté). */
@@ -202,8 +203,17 @@ public:
     EnvSubscription(const EnvSubscription&) = delete;
     EnvSubscription& operator=(const EnvSubscription&) = delete;
 
-    /** Prochain événement (JSON), "" si aucun avant timeout_ms. */
+    /**
+     * Prochain événement (JSON), "" si aucun avant timeout_ms. Avec
+     * timeout_ms <= 0 : sans attendre, mais ce qui est déjà arrivé est lu.
+     */
     std::string next(int timeout_ms);
+
+    /**
+     * Abandonne les événements en attente et repart de l'état complet : le
+     * prochain next() rend un événement "reset" avec toutes les entrées.
+     */
+    void resync();
 
     /** Dernier numéro de version vu. */
     std::uint64_t lastVersion() const;
