@@ -55,7 +55,7 @@ int AMSClient::open_connection()
 
         struct sockaddr_un addr{};
         addr.sun_family = AF_UNIX;
-        std::strncpy(addr.sun_path, PlatformConfig::ams_socket_path(),
+        std::strncpy(addr.sun_path, PlatformConfig::ams_socket_path().c_str(),
                      sizeof(addr.sun_path) - 1);
 
         if (::connect(fd, reinterpret_cast<struct sockaddr*>(&addr),

@@ -42,13 +42,26 @@ default values:
    mon_address = "127.0.0.1";   # agentmonitor UDP
    mon_port    = "40013";
 
-The Unix socket paths can be overridden with environment variables:
+Several platforms on one machine
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+``GAGENT_INSTANCE`` separates two platforms (two experiments, a session
+and its tests) on one machine. The name is added to the Unix sockets, the
+configuration file, the agents' ACL queues and the environment:
 
 .. code-block:: bash
 
-   export GAGENT_AMS_SOCK=/run/gagent/ams.sock
-   export GAGENT_DF_SOCK=/run/gagent/df.sock
-   ./agentplatform
+   export GAGENT_INSTANCE=trial1
+   ./agentplatform      # /tmp/gagent_trial1_ams.sock, /tmp/gagent_trial1_df.sock,
+                        # /tmp/gagent_trial1.cfg
+   ./my_simulation      # queues ipc:///tmp/acl_trial1_<agent>,
+                        # environment /tmp/gagent_trial1_env.sock
+
+Agents, the environment and ``agentview`` started with the same value
+find each other; with another value, they do not see each other. Without
+the variable, the names stay the defaults (``/tmp/gagent_ams.sock``...).
+TCP ports (master/slave mode) are set with the ``agentplatform`` options.
+On shutdown (Ctrl+C, ``quit``), the platform removes its sockets.
 
 Interactive commands
 ~~~~~~~~~~~~~~~~~~~~
@@ -324,7 +337,7 @@ C++ integration
    std::string json_agents = env.getAgents();
    std::string json_nsap   = env.getNsap();
 
-The ``GAGENT_ENV_SOCK`` environment variable overrides the path.
+The path follows ``GAGENT_INSTANCE`` (``/tmp/gagent_<instance>_env.sock``).
 
 Web visualization
 ~~~~~~~~~~~~~~~~~

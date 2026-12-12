@@ -1,10 +1,42 @@
 #include <gagent/platform/PlatformConfig.hpp>
 
+#include <cstdlib>
 #include <fstream>
 #include <iostream>
 
 namespace gagent {
 namespace platform {
+
+std::string instance_name()
+{
+    const char* v = std::getenv("GAGENT_INSTANCE");
+    if (!v) return "";
+    std::string s(v);
+    if (s.size() > 64) s.resize(64);
+    for (char& c : s) {
+        bool ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+               || (c >= '0' && c <= '9') || c == '_' || c == '-';
+        if (!ok) c = '_';
+    }
+    return s;
+}
+
+std::string instance_path(const std::string& base)
+{
+    std::string inst = instance_name();
+    return inst.empty() ? "/tmp/gagent_" + base
+                        : "/tmp/gagent_" + inst + "_" + base;
+}
+
+std::string PlatformConfig::ams_socket_path() { return instance_path("ams.sock"); }
+std::string PlatformConfig::df_socket_path()  { return instance_path("df.sock");  }
+std::string PlatformConfig::env_socket_path() { return instance_path("env.sock"); }
+
+std::string PlatformConfig::config_path()
+{
+    std::string inst = instance_name();
+    return inst.empty() ? "/tmp/gagent.cfg" : "/tmp/gagent_" + inst + ".cfg";
+}
 
 PlatformConfig& PlatformConfig::instance()
 {
@@ -14,7 +46,7 @@ PlatformConfig& PlatformConfig::instance()
 
 PlatformConfig::PlatformConfig()
 {
-    load("/tmp/gagent.cfg");
+    load(config_path());
 }
 
 void PlatformConfig::load(const std::string& path)

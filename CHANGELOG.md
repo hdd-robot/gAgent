@@ -16,8 +16,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `RequestInitiator::prepareRequest(ACLMessage&)` : appelé juste avant
   l'envoi de la REQUEST, pour en compléter les champs (`:language`,
   `:encoding`...). Le conversation-id est gardé.
+- `GAGENT_INSTANCE` : plusieurs plateformes sur une machine. Le nom
+  s'ajoute aux sockets AMS, DF et environnement, au fichier de
+  configuration et aux files ACL des agents. Sans la variable, rien ne
+  change.
+
+### Modifié
+- `PlatformConfig::ams_socket_path()`, `df_socket_path()` et
+  `env_socket_path()` rendent un `std::string` (le chemin dépend de
+  `GAGENT_INSTANCE`).
 
 ### Corrigé
+- `agentplatform` retire ses sockets Unix à l'arrêt.
+- Documentation : les variables `GAGENT_AMS_SOCK`, `GAGENT_DF_SOCK` et
+  `GAGENT_ENV_SOCK`, jamais lues par le code, sont remplacées par
+  `GAGENT_INSTANCE`.
 - Édition de liens : `libzmq` est transmis par la cible exportée
   `gAgent::gagent` (lien `PUBLIC`, retrouvé par `gAgentConfig.cmake`).
   Un programme qui incluait `AclMQ.hpp` ou `Request.hpp` échouait avec

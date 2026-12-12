@@ -6,8 +6,8 @@
  *
  * Variables d'environnement :
  *   GAGENT_VIEW_PORT          surcharge le port HTTP
- *   GAGENT_ENV_SOCK           socket Environnement  (défaut /tmp/gagent_env.sock)
- *   GAGENT_AMS_SOCK           socket AMS            (défaut /tmp/gagent_ams.sock)
+ *   GAGENT_INSTANCE           instance de plateforme à afficher (sockets
+ *                             /tmp/gagent_<instance>_env.sock et _ams.sock)
  *
  * API :
  *   GET /           -> page HTML (visualisation SVG + JS)

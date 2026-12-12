@@ -67,14 +67,15 @@ static void write_config(const std::string& master_ip, int master_port,
                           const std::string& slave_ip,  int control_port,
                           int base_port)
 {
-    std::ofstream f("/tmp/gagent.cfg");
-    if (!f) { std::cerr << "[platform] impossible d'écrire /tmp/gagent.cfg\n"; return; }
+    const std::string cfg = gagent::platform::PlatformConfig::config_path();
+    std::ofstream f(cfg);
+    if (!f) { std::cerr << "[platform] impossible d'écrire " << cfg << "\n"; return; }
     if (!master_ip.empty()) f << "master_ip="    << master_ip    << "\n";
     f << "master_port=" << master_port << "\n";
     if (!slave_ip.empty())  f << "slave_ip="     << slave_ip     << "\n";
     f << "control_port=" << control_port << "\n";
     f << "base_port="    << base_port    << "\n";
-    std::cout << "[platform] configuration écrite dans /tmp/gagent.cfg\n";
+    std::cout << "[platform] configuration écrite dans " << cfg << "\n";
 }
 
 // -- Serveur de contrôle esclave -----------------------------------------------
@@ -346,8 +347,12 @@ int main(int argc, char* argv[])
             int         master_port = std::stoi(args.slaveAddr().substr(colon + 1));
             tcp_request(master_ip, master_port,
                         "DEREGISTER_SLAVE " + effective_slave_ip);
-            ::unlink("/tmp/gagent.cfg");
+            ::unlink(gagent::platform::PlatformConfig::config_path().c_str());
         }
+
+        // Sockets Unix de cette instance : rien ne doit rester après l'arrêt
+        ::unlink(gagent::platform::PlatformConfig::ams_socket_path().c_str());
+        ::unlink(gagent::platform::PlatformConfig::df_socket_path().c_str());
 
         std::cout << "[Platform] arrêt (signal " << sig << ")\n";
         _exit(0);

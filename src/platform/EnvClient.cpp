@@ -18,7 +18,7 @@ std::string EnvClient::request(const std::string& cmd)
 
     struct sockaddr_un addr{};
     addr.sun_family = AF_UNIX;
-    std::strncpy(addr.sun_path, env_socket_path(), sizeof(addr.sun_path) - 1);
+    std::strncpy(addr.sun_path, env_socket_path().c_str(), sizeof(addr.sun_path) - 1);
 
     if (::connect(fd, reinterpret_cast<struct sockaddr*>(&addr), sizeof(addr)) < 0) {
         ::close(fd);

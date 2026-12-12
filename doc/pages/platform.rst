@@ -42,14 +42,27 @@ valeurs par défaut :
    mon_address = "127.0.0.1";   # agentmonitor UDP
    mon_port    = "40013";
 
-Les chemins des sockets Unix sont surchargeables via variables
-d'environnement :
+Plusieurs plateformes sur une machine
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+``GAGENT_INSTANCE`` sépare deux plateformes (deux expériences, une session
+et ses tests) sur une même machine. Le nom s'ajoute aux sockets Unix, au
+fichier de configuration, aux files ACL des agents et à l'environnement :
 
 .. code-block:: bash
 
-   export GAGENT_AMS_SOCK=/run/gagent/ams.sock
-   export GAGENT_DF_SOCK=/run/gagent/df.sock
-   ./agentplatform
+   export GAGENT_INSTANCE=essai1
+   ./agentplatform      # /tmp/gagent_essai1_ams.sock, /tmp/gagent_essai1_df.sock,
+                        # /tmp/gagent_essai1.cfg
+   ./ma_simulation      # files ipc:///tmp/acl_essai1_<agent>,
+                        # environnement /tmp/gagent_essai1_env.sock
+
+Les agents, l'environnement et ``agentview`` lancés avec la même valeur
+se retrouvent ; avec une autre valeur, ils ne se voient pas. Sans la
+variable, les noms restent ceux par défaut (``/tmp/gagent_ams.sock``...).
+Les ports TCP (mode maître/esclave) se règlent par les options de
+``agentplatform``. À l'arrêt (Ctrl+C, ``quit``), la plateforme retire ses
+sockets.
 
 Commandes interactives
 ~~~~~~~~~~~~~~~~~~~~~~
@@ -325,7 +338,7 @@ Intégration C++
    std::string json_agents = env.getAgents();
    std::string json_nsap   = env.getNsap();
 
-Variable d'environnement ``GAGENT_ENV_SOCK`` pour surcharger le chemin.
+Le chemin suit ``GAGENT_INSTANCE`` (``/tmp/gagent_<instance>_env.sock``).
 
 Visualisation web
 ~~~~~~~~~~~~~~~~~

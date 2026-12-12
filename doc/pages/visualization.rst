@@ -34,10 +34,10 @@ Variables d'environnement
      - Rôle
    * - ``GAGENT_VIEW_PORT``
      - Port HTTP (défaut : ``8080``)
-   * - ``GAGENT_ENV_SOCK``
-     - Chemin du socket Environnement (défaut : ``/tmp/gagent_env.sock``)
-   * - ``GAGENT_AMS_SOCK``
-     - Chemin du socket AMS (défaut : ``/tmp/gagent_ams.sock``)
+   * - ``GAGENT_INSTANCE``
+     - Instance de plateforme à afficher (sockets
+       ``/tmp/gagent_<instance>_env.sock`` et ``_ams.sock`` ; sans la
+       variable : ``/tmp/gagent_env.sock`` et ``/tmp/gagent_ams.sock``)
 
 
 API HTTP
@@ -184,7 +184,7 @@ avant ``event_loop()``.
    }
 
 Le socket Environnement est créé à ``/tmp/gagent_env.sock`` par défaut
-(surchargeable via ``GAGENT_ENV_SOCK``).
+(``/tmp/gagent_<instance>_env.sock`` avec ``GAGENT_INSTANCE``).
 
 .. note::
 

@@ -4,6 +4,12 @@
  * Singleton qui lit /tmp/gagent.cfg (écrit par agentplatform).
  * En mode local (aucun fichier), se comporte comme avant.
  *
+ * Instances : GAGENT_INSTANCE=nom sépare deux plateformes sur une même
+ * machine. Le nom s'ajoute aux sockets (/tmp/gagent_<nom>_ams.sock, _df,
+ * _env), au fichier de configuration (/tmp/gagent_<nom>.cfg) et aux files
+ * ACL (ipc:///tmp/acl_<nom>_<agent>). Sans la variable : les noms par défaut.
+ * Lettres, chiffres, '_' et '-' (64 au plus) ; un autre caractère devient '_'.
+ *
  * Format du fichier de configuration (key=value) :
  *   master_ip=192.168.1.10
  *   master_port=40011
@@ -46,13 +52,14 @@ public:
     // true si cette machine fait partie d'un cluster (master ou slave)
     bool               isCluster()   const { return !slave_ip_.empty(); }
 
-    // Chemins des sockets Unix (inchangés, pour la compatibilité locale)
-    static const char* ams_socket_path() { return "/tmp/gagent_ams.sock"; }
-    static const char* df_socket_path()  { return "/tmp/gagent_df.sock";  }
-    static const char* env_socket_path() { return "/tmp/gagent_env.sock"; }
+    // Chemins des sockets Unix, selon GAGENT_INSTANCE
+    static std::string ams_socket_path();
+    static std::string df_socket_path();
+    static std::string env_socket_path();
+    static std::string config_path();
 
 private:
-    PlatformConfig();   // lit /tmp/gagent.cfg
+    PlatformConfig();   // lit config_path()
     void load(const std::string& path);
 
     std::string master_ip_;
@@ -63,10 +70,16 @@ private:
     int         socket_timeout_ = 5;    // secondes
 };
 
+/** Nom d'instance (GAGENT_INSTANCE), "" par défaut. */
+std::string instance_name();
+
+/** "/tmp/gagent_<base>" ou "/tmp/gagent_<instance>_<base>" ; base = "ams.sock"... */
+std::string instance_path(const std::string& base);
+
 // Fonctions libres pour la compatibilité avec l'ancien code
-inline const char* ams_socket_path() { return PlatformConfig::ams_socket_path(); }
-inline const char* df_socket_path()  { return PlatformConfig::df_socket_path();  }
-inline const char* env_socket_path() { return PlatformConfig::env_socket_path(); }
+inline std::string ams_socket_path() { return PlatformConfig::ams_socket_path(); }
+inline std::string df_socket_path()  { return PlatformConfig::df_socket_path();  }
+inline std::string env_socket_path() { return PlatformConfig::env_socket_path(); }
 
 } // namespace platform
 } // namespace gagent
