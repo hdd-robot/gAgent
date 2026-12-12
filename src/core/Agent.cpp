@@ -4,6 +4,7 @@
 #include <gagent/platform/AMSClient.hpp>
 #include <gagent/platform/PlatformConfig.hpp>
 #include <gagent/platform/DFClient.hpp>
+#include <gagent/platform/EnvClient.hpp>
 #include <gagent/utils/Logger.hpp>
 #include <gagent/utils/ErrorHandler.hpp>
 #include <gagent/messaging/AclMQ.hpp>
@@ -222,6 +223,9 @@ void Agent::_init(int dbg) {
 		// Mode local : la file du nom a-t-elle déjà un lecteur vivant ?
 		if (messaging::acl_endpoint_in_use(name))
 			refuse("file locale déjà lue");
+
+		// Auteur des écritures de ce processus dans l'environnement.
+		gagent::platform::EnvClient::setDefaultAuthor(name);
 
 		gagent::platform::AMSClient ams;
 		auto reg = ams.tryRegisterAgent(name, chldpid, get_msg_queue_name());
@@ -479,6 +483,7 @@ void Agent::migrateNow() {
 				gagent::platform::DFClient df;
 				df.deregisterAgent(name);
 				transport_->flush();
+				gagent::platform::EnvClient::flush();
 				_exit(0);
 			}
 }
@@ -501,6 +506,14 @@ void Agent::finalizeAndExit() {
 		ams.deregisterAgent(name);
 		gagent::platform::DFClient df;
 		df.deregisterAgent(name);
+
+		// Entrées d'agent publiées par attributUpdated() : retirées de
+		// l'environnement (seulement celles dont cet agent est encore l'auteur).
+		if (env_published_) {
+			gagent::platform::EnvClient::Options o;
+			o.type = "agent";
+			gagent::platform::EnvClient().remove("", o);
+		}
 	}
 
 	// Nettoie la queue de contrôle interne
@@ -513,6 +526,7 @@ void Agent::finalizeAndExit() {
 
 	// Livre les messages en attente (zmq_ctx_term) avant _exit.
 	if (transport_) transport_->flush();
+	gagent::platform::EnvClient::flush();
 	_exit(0);
 }
 std::string Agent::get_msg_queue_name() {
@@ -723,37 +737,20 @@ void Agent::signal_handler(const boost::system::error_code& error, int signal_nu
 }
 
 
+// Publie les attributs dans l'environnement : une entrée de type "agent",
+// remplacée en entier. Son id est la valeur de la clé id de l'environnement
+// (link_id), sinon le nom de l'agent ; l'auteur est l'agent (noté par
+// l'environnement). Envoi non bloquant : si l'environnement est absent ou
+// lent, l'écriture est comptée comme perdue (EnvClient::droppedWrites) et
+// l'agent continue.
 void Agent::attributUpdated() {
-	std::map<std::string,std::string>::iterator it;
-	it = this->attributs.begin();
-	std::string msg("");
-	while(it != this->attributs.end()){
-		msg += it->first + ":" + it->second + ";" ;
-		++it;
-	}
-
-	const std::string mq_name = "/envqueuemsg";
-	mqd_t mq;
-
-	std::vector<char> buffer(msg.begin(), msg.end());
-
-	const int taille = 1000;
-	const int max_msg = 5;
-	struct mq_attr attr;
-	attr.mq_flags   = 0;
-	attr.mq_maxmsg  = max_msg;
-	attr.mq_msgsize = taille;
-	attr.mq_curmsgs = 0;
-
-	mq = mq_open(mq_name.c_str(), O_WRONLY, 0666, &attr);
-	if (mq == (mqd_t)-1) {
-		perror("mq_open  send attributUpdated ");
-		std::cout << "Error create Message Queue " << std::endl;
-		return;
-	}
-
-	mq_send(mq, buffer.data(), msg.size(), 0);
-	mq_close(mq);
+	std::string me = agentId.getAgentName();
+	if (me.empty()) me = agentId.getAgentID();
+	gagent::platform::EnvClient::Options o;
+	o.type       = "agent";
+	o.default_id = me;
+	gagent::platform::EnvClient().put("", attributs, o);
+	env_published_ = true;
 }
 
 void Agent::addAttribut(std::string attr) {

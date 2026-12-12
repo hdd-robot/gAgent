@@ -1,20 +1,28 @@
 /*
- * Environnement.hpp
+ * Environnement.hpp - le tableau blanc partagé des agents
+ *
+ * Chaque entrée a un id, un type (agent, object ou un nom libre), un auteur
+ * (author : dernière écriture, created_by : création ; noté par
+ * l'environnement d'après l'agent qui écrit), des dates en millisecondes (created_ms, modified_ms,
+ * expires_ms), un numéro de version (compteur global, augmenté à chaque
+ * écriture) et des attributs JSON (attrs).
+ *
+ * L'environnement reçoit les écritures par ZeroMQ (PULL), sert les lectures
+ * sur un socket Unix (et TCP si demandé) et publie ses événements (PUB) :
+ * voir gagent/platform/EnvClient.hpp pour le protocole et les clients. Les
+ * entrées dont la durée de vie (ttl_ms) est échue sont effacées seules.
  */
 
 #ifndef GAGENT_ENVIRONNEMENT_HPP_
 #define GAGENT_ENVIRONNEMENT_HPP_
 
+#include <cstdint>
 #include <map>
+#include <memory>
 #include <string>
-#include <iterator>
-#include <iostream>
 #include <vector>
-#include <mutex>
-#include <atomic>
-#include <mqueue.h>
-#include <thread>
 #include <gagent/env/VisualAgent.hpp>
+#include <gagent/platform/EnvClient.hpp>
 
 namespace udp_client_server {
     class udp_client;
@@ -26,15 +34,48 @@ namespace gagent {
 
 class Environnement {
 public:
+    /** Taille par défaut du journal des événements (SINCE, JOURNAL). */
+    static constexpr std::size_t JOURNAL_SIZE = 10000;
+    /** Clients de lecture servis en même temps. */
+    static constexpr int MAX_READERS = 64;
+
     Environnement();
     virtual ~Environnement();
 
+    /**
+     * init_env(), link_attribut(), open(), event_loop(), close().
+     * Lancé dans son processus par AgentCore::initEnvironnementSystem().
+     */
     virtual void start() final;
+
+    /**
+     * Ouvre les voies d'écriture, de lecture et d'événements, et lance les
+     * threads (sans event_loop). Rend false si l'espace est déjà servi par
+     * un environnement vivant, ou si un socket ne peut pas être ouvert.
+     */
+    bool open();
+    bool open(const platform::EnvAddress& addr);
+    /** Arrête les threads et ferme les sockets. Idempotent. */
+    void close();
+    bool isOpen() const;
+
+    /** Numéro de version courant. */
+    std::uint64_t version() const;
+
+    /**
+     * Nombre d'événements gardés dans le journal (défaut JOURNAL_SIZE, ou
+     * la variable GAGENT_ENV_JOURNAL lue par open()). Exportés par la
+     * commande JOURNAL ; SINCE ne remonte pas plus loin.
+     */
+    void setJournalSize(std::size_t n);
+    std::size_t journalSize() const;
 
     virtual void clear_nsap() final;
     virtual int  push_nsap()  final;
     virtual int  pull_nsap()  final;
     virtual std::map<int, std::string>* get_nsaps() final;
+    /** Un instantané en JSON, sans le restaurer ni le retirer ; "" s'il n'existe pas. */
+    std::string peek_nsap(int seq);
 
     virtual void init_env()      {}
     virtual void link_attribut() {}
@@ -52,11 +93,8 @@ public:
     virtual void link_size_z(std::string v) final { size_z = v; }
     virtual void link_val(std::string v)    final { val    = v; }
 
+    /** Reconstruit list_visual_agents à partir des entrées. */
     virtual void make_agent()        final;
-    virtual void readDataFromQueueMsg();
-
-    // Démarre le serveur socket Unix (JSON) - à appeler dans un thread séparé
-    void serve(const std::string& socket_path);
 
     int sendMsgMonitor(std::string msg);
 
@@ -79,15 +117,11 @@ public:
     int map_width  = 600;
     int map_height = 300;
 
+    struct Impl;   // interne (Environnement.cpp)
+
 private:
-    std::map<std::string, std::map<std::string, std::string>> list_attr;
-    std::map<int, std::map<std::string, std::map<std::string, std::string>>> list_snaps;
-    std::map<int, std::string> nsap_index_;
-    int nsap_seq_ = 0;
-    std::mutex env_mutex_;
+    std::unique_ptr<Impl> impl_;
     udp_client_server::udp_client* udpMonitor = nullptr;
-    std::atomic<bool> mq_running_{true};
-    std::thread       mq_thread_;
 };
 
 } // namespace gagent

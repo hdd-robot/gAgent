@@ -49,6 +49,7 @@ set(SRCS
     time/Clock.cpp
     env/Environnement.cpp
     env/VisualAgent.cpp
+    env/EnvWatchBehaviour.cpp
     utils/ErrorHandler.cpp
     utils/udp_client_server.cpp
     platform/AMSClient.cpp

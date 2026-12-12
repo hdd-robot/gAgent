@@ -2,6 +2,7 @@ find_package(Boost COMPONENTS thread system filesystem REQUIRED)
 find_package(Threads REQUIRED)
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(ZMQ REQUIRED libzmq)
+find_package(nlohmann_json 3.2 REQUIRED)
 
 # -- Helpers communs -----------------------------------------------------------
 
@@ -51,6 +52,10 @@ add_gagent_test(test_executor          test_executor.cpp)
 # Serveur de migration, signaux, noms en double
 add_gagent_test(test_robustness        test_robustness.cpp)
 set_tests_properties(test_robustness PROPERTIES TIMEOUT 180)
+# Environnement : écritures, lectures, abonnements, instances
+add_gagent_test(test_environment       test_environment.cpp)
+target_link_libraries(test_environment nlohmann_json::nlohmann_json)
+set_tests_properties(test_environment PROPERTIES TIMEOUT 120)
 
 if(GAGENT_SANITIZE MATCHES "thread")
     # ThreadSanitizer ne prend pas en charge fork() depuis un processus déjà
@@ -74,7 +79,6 @@ add_test(NAME test_install_consumer
 set_tests_properties(test_install_consumer PROPERTIES TIMEOUT 300)
 
 # PythonBehaviour v2 : scripts factices dans tests/python/ (pas de vrai LLM)
-find_package(nlohmann_json 3.2 REQUIRED)
 add_gagent_test(test_python_behaviour  test_python_behaviour.cpp)
 target_compile_definitions(test_python_behaviour PRIVATE GAGENT_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
 target_link_libraries(test_python_behaviour nlohmann_json::nlohmann_json)

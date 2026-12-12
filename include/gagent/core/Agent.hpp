@@ -183,7 +183,9 @@ public:
 	void setAttribut(std::string, std::string);
 	std::string getAttribut(std::string);
 
-	void attributUpdated(); // todo a rendtre privé
+	// Publie les attributs dans l'environnement (non bloquant). Pour écrire
+	// d'autres entrées (objets, fusion, durée de vie) : platform::EnvClient.
+	void attributUpdated();
 
 private:
 
@@ -205,6 +207,7 @@ private:
 	std::atomic<bool> delete_requested_{false};
 	std::atomic<std::uint64_t> conversation_seq_{0};
 	bool in_process_ = false;   // processus d'agent (après fork)
+	bool env_published_ = false; // attributUpdated() appelé : entrée à retirer à la fin
 	MigrationTarget migration_target_;
 
 	std::map<std::string,std::string> attributs;

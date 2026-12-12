@@ -16,17 +16,68 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `RequestInitiator::prepareRequest(ACLMessage&)` : appelé juste avant
   l'envoi de la REQUEST, pour en compléter les champs (`:language`,
   `:encoding`...). Le conversation-id est gardé.
+- Environnement : des entrées génériques (`id`, `type`, `author`,
+  `created_by`, `created_ms`, `modified_ms`, `version`, `expires_ms`,
+  `attrs` en JSON). Le numéro de version est global : une écriture,
+  un numéro. Une entrée peut être un objet, pas seulement un agent.
+- Écritures `put`, `merge` (une valeur `null` retire la clé), `unset`,
+  `delete`, avec une durée de vie facultative (`ttl_ms`). L'environnement
+  efface lui-même les entrées échues.
+- Lectures `GET <id>`, `QUERY <filtre>` (type, préfixe d'id, clé = valeur),
+  `SINCE <n>` (tout ce qui a changé depuis la version n, effacements
+  compris), `VERSION`, `PEEK_NSAP <seq>` (un instantané sans le restaurer),
+  `STATS`, `WRITE <json>` (écriture avec accusé). `GET_AGENTS` exporte en
+  plus `type` et `attrs` (toutes les clés).
+- Événements : socket PUB de ZeroMQ (`created`, `updated` avec les clés
+  changées, `deleted`, `expired`, `reset`). `EnvSubscription` filtre par
+  type, préfixe d'id et clés, et rattrape seul ce qu'il a manqué.
+- `EnvClient` : écritures (`put`, `putJson`, `merge`, `mergeJson`, `unset`,
+  `remove`), lectures et compteur des écritures perdues.
+- Auteur noté par l'environnement : le nom de l'agent qui écrit, reconnu
+  par le pid de son processus (donné par le noyau), comme l'expéditeur
+  d'un message ACL. Chaque entrée garde l'auteur de sa création et de sa
+  dernière écriture ; chaque événement porte l'auteur de l'écriture.
+- `EnvWatchBehaviour` : behaviour qui dort jusqu'au prochain événement de
+  l'environnement (filtre par type, id, préfixe, clés) et le reçoit dans
+  la boucle de l'agent, avec les clés changées, leurs valeurs avant et
+  après, l'auteur et la version ; modes « une fois » et « toujours ».
+  Délai mesuré en local : environ 1 ms.
+- Canal de diffusion par espace (`EnvClient::broadcast`) : reçu par tous
+  les abonnés et `EnvWatchBehaviour`, sauf ceux qui s'en retirent.
+- Journal des événements exporté par la commande `JOURNAL [n]`, taille
+  réglable (`Environnement::setJournalSize`, `GAGENT_ENV_JOURNAL`).
+- Accès distant à l'environnement en TCP (`GAGENT_ENV_PORT`,
+  `GAGENT_ENV_HOST`, `GAGENT_ENV_BIND`).
 - `GAGENT_INSTANCE` : plusieurs plateformes sur une machine. Le nom
   s'ajoute aux sockets AMS, DF et environnement, au fichier de
   configuration et aux files ACL des agents. Sans la variable, rien ne
   change.
+- Test `test_environment` : chaque défaut et chaque ajout ci-dessus, avec
+  de vrais processus.
 
 ### Modifié
+- Les écritures dans l'environnement passent par ZeroMQ
+  (`ipc:///tmp/gagent_env.in`) au lieu de la file POSIX `/envqueuemsg`.
+  Le serveur de lecture sert toujours une commande par connexion.
+- Retirés : `Environnement::readDataFromQueueMsg()` et
+  `Environnement::serve()`, remplacés par `open()` et `close()` (appelés
+  par `start()`).
 - `PlatformConfig::ams_socket_path()`, `df_socket_path()` et
   `env_socket_path()` rendent un `std::string` (le chemin dépend de
   `GAGENT_INSTANCE`).
+- `Agent::attributUpdated()` publie une entrée de type `agent`, effacée à
+  l'arrêt de l'agent.
 
 ### Corrigé
+- Environnement : une écriture ne bloque plus l'agent quand la file est
+  pleine ou l'environnement absent (elle est perdue et comptée,
+  `EnvClient::droppedWrites`, un seul message d'erreur). Plus de limite de
+  1000 octets (64 Ko par écriture, refus dit au-delà). Plus de coupure
+  sur `;` ou `:` dans les valeurs. Toutes les clés sont exportées.
+  L'entrée d'un agent arrêté est effacée.
+- Environnement : le serveur de lecture sert un thread par client, avec un
+  délai de 5 s et une ligne bornée ; un client muet ne bloque plus
+  `agentview`. Un second environnement sur le même espace est refusé.
 - `agentplatform` retire ses sockets Unix à l'arrêt.
 - Documentation : les variables `GAGENT_AMS_SOCK`, `GAGENT_DF_SOCK` et
   `GAGENT_ENV_SOCK`, jamais lues par le code, sont remplacées par

@@ -1,161 +1,1073 @@
 /*
- * Environnement.cpp
+ * Environnement.cpp - le tableau blanc partagé des agents
+ *
+ * Voir Environnement.hpp (les entrées) et platform/EnvClient.hpp (le
+ * protocole). Trois sortes de threads :
+ *   - réception des écritures (PULL) et effacement des entrées échues ;
+ *   - acceptation des clients de lecture (socket Unix, et TCP si demandé) ;
+ *   - un thread par client de lecture, avec délai et ligne bornée.
+ * Toutes les données sont sous Impl::mtx ; le socket PUB n'est utilisé que
+ * sous ce verrou.
  */
 
 #include <algorithm>
 #include <gagent/env/Environnement.hpp>
 #include "../utils/udp_client_server.hpp"
-#include <sstream>
-#include <chrono>
-#include <ctime>
-#include <iomanip>
-#include <cerrno>
+
+#include <nlohmann/json.hpp>
+#include <zmq.h>
+
+#include <arpa/inet.h>
+#include <netinet/in.h>
+#include <poll.h>
 #include <sys/socket.h>
 #include <sys/un.h>
 #include <unistd.h>
-#include <cstring>
 
+#include <atomic>
+#include <cerrno>
+#include <chrono>
+#include <condition_variable>
+#include <cstring>
+#include <ctime>
+#include <deque>
+#include <fstream>
+#include <functional>
+#include <iomanip>
+#include <iostream>
+#include <mutex>
+#include <set>
+#include <sstream>
+#include <thread>
+
+using json = nlohmann::json;
 
 namespace gagent {
 
-static bool parseKeyValSeq(const std::string& input, std::map<std::string, std::string>& m)
+namespace {
+
+constexpr int READ_TIMEOUT_S = 5;
+constexpr std::size_t MAX_LINE = platform::EnvClient::MAX_WRITE + 64;
+
+std::int64_t wall_ms()
 {
-    m.clear();
-    std::istringstream ss(input);
-    std::string token;
-    while (std::getline(ss, token, ';')) {
-        auto sep = token.find(':');
-        if (sep == std::string::npos) continue;
-        m[token.substr(0, sep)] = token.substr(sep + 1);
-    }
-    return !m.empty();
+    return std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::system_clock::now().time_since_epoch()).count();
 }
 
-Environnement::Environnement()
+std::string current_timestamp()
+{
+    auto now = std::chrono::system_clock::now();
+    auto t   = std::chrono::system_clock::to_time_t(now);
+    auto ms  = std::chrono::duration_cast<std::chrono::milliseconds>(
+                   now.time_since_epoch()) % 1000;
+    std::tm tm{};
+    localtime_r(&t, &tm);
+    std::ostringstream ss;
+    ss << std::put_time(&tm, "%Y-%m-%dT%H:%M:%S")
+       << '.' << std::setfill('0') << std::setw(3) << ms.count();
+    return ss.str();
+}
+
+bool valid_type(const std::string& t)
+{
+    if (t.empty() || t.size() > 64) return false;
+    for (char c : t) {
+        bool ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+               || (c >= '0' && c <= '9') || c == '_' || c == '-' || c == '.';
+        if (!ok) return false;
+    }
+    return true;
+}
+
+std::string as_text(const json& v)
+{
+    return v.is_string() ? v.get<std::string>() : v.dump();
+}
+
+// Réponse sur une ligne ; un texte UTF-8 invalide est remplacé, pas rejeté.
+std::string dump(const json& j)
+{
+    return j.dump(-1, ' ', false, json::error_handler_t::replace);
+}
+
+bool send_all(int fd, const std::string& s)
+{
+    std::size_t off = 0;
+    while (off < s.size()) {
+        ssize_t n = ::send(fd, s.data() + off, s.size() - off, MSG_NOSIGNAL);
+        if (n < 0 && errno == EINTR) continue;
+        if (n <= 0) return false;
+        off += static_cast<std::size_t>(n);
+    }
+    return true;
+}
+
+// Lecture par lignes avec tampon ; échoue sur délai, fin ou ligne trop longue.
+struct LineReader {
+    int fd;
+    std::string buf;
+
+    bool next(std::string& line)
+    {
+        while (true) {
+            auto nl = buf.find('\n');
+            if (nl != std::string::npos) {
+                line.assign(buf, 0, nl);
+                buf.erase(0, nl + 1);
+                if (!line.empty() && line.back() == '\r') line.pop_back();
+                return true;
+            }
+            if (buf.size() > MAX_LINE) return false;
+            char tmp[8192];
+            ssize_t n = ::recv(fd, tmp, sizeof(tmp), 0);
+            if (n < 0 && errno == EINTR) continue;
+            if (n <= 0) return false;
+            buf.append(tmp, static_cast<std::size_t>(n));
+        }
+    }
+};
+
+bool unix_socket_live(const std::string& path)
+{
+    struct sockaddr_un addr{};
+    if (path.size() >= sizeof(addr.sun_path)) return false;
+    addr.sun_family = AF_UNIX;
+    std::memcpy(addr.sun_path, path.c_str(), path.size() + 1);
+    int fd = ::socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
+    if (fd < 0) return false;
+    bool live = ::connect(fd, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) == 0;
+    ::close(fd);
+    return live;
+}
+
+int listen_unix(const std::string& path)
+{
+    struct sockaddr_un addr{};
+    if (path.size() >= sizeof(addr.sun_path)) return -1;
+    addr.sun_family = AF_UNIX;
+    std::memcpy(addr.sun_path, path.c_str(), path.size() + 1);
+    ::unlink(path.c_str());
+    int fd = ::socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
+    if (fd < 0) return -1;
+    if (::bind(fd, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) < 0
+        || ::listen(fd, 32) < 0) {
+        ::close(fd);
+        return -1;
+    }
+    return fd;
+}
+
+int listen_tcp(const std::string& bind_addr, int port)
+{
+    int fd = ::socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0);
+    if (fd < 0) return -1;
+    int one = 1;
+    ::setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one));
+    struct sockaddr_in addr{};
+    addr.sin_family = AF_INET;
+    addr.sin_port   = htons(static_cast<uint16_t>(port));
+    if (::inet_pton(AF_INET, bind_addr.c_str(), &addr.sin_addr) != 1
+        || ::bind(fd, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) < 0
+        || ::listen(fd, 32) < 0) {
+        ::close(fd);
+        return -1;
+    }
+    return fd;
+}
+
+// Date de démarrage d'un processus (champ 22 de /proc/<pid>/stat) : avec le
+// pid, elle identifie un processus même si le pid est réutilisé. 0 : mort.
+unsigned long long proc_start(pid_t pid)
+{
+    std::ifstream f("/proc/" + std::to_string(pid) + "/stat");
+    std::string stat;
+    if (!f || !std::getline(f, stat)) return 0;
+    auto rp = stat.rfind(')');
+    if (rp == std::string::npos) return 0;
+    std::istringstream ss(stat.substr(rp + 2));
+    std::string field;
+    for (int i = 3; i <= 22 && ss >> field; ++i)
+        if (i == 22) return std::strtoull(field.c_str(), nullptr, 10);
+    return 0;
+}
+
+struct Entry {
+    std::string   id, type, author, created_by;
+    std::int64_t  created_ms = 0, modified_ms = 0, expires_ms = 0;
+    std::uint64_t version = 0;
+    json          attrs = json::object();
+
+    json to_json() const
+    {
+        json j;
+        j["id"]          = id;
+        j["type"]        = type;
+        j["author"]      = author;
+        j["created_by"]  = created_by;
+        j["created_ms"]  = created_ms;
+        j["modified_ms"] = modified_ms;
+        j["version"]     = version;
+        if (expires_ms) j["expires_ms"] = expires_ms;
+        j["attrs"]       = attrs;
+        return j;
+    }
+};
+
+struct Snap {
+    std::uint64_t version = 0;
+    std::int64_t  time_ms = 0;
+    std::map<std::string, Entry> entries;
+};
+
+// Clés dont la valeur diffère entre deux objets JSON.
+json changed_keys(const json& a, const json& b)
+{
+    json out = json::array();
+    for (auto it = a.begin(); it != a.end(); ++it) {
+        auto jt = b.find(it.key());
+        if (jt == b.end() || *jt != it.value()) out.push_back(it.key());
+    }
+    for (auto it = b.begin(); it != b.end(); ++it)
+        if (!a.contains(it.key())) out.push_back(it.key());
+    return out;
+}
+
+} // namespace
+
+// -- État et serveurs ----------------------------------------------------------
+
+struct Environnement::Impl {
+    Environnement* owner;
+
+    mutable std::mutex mtx;
+    std::map<std::string, Entry> entries;
+    std::uint64_t version = 0;
+    std::uint64_t floor   = 0;     // SINCE n répond pour n >= floor
+    std::uint64_t epoch   = 0;
+    std::deque<json> journal;
+    std::size_t journal_max = JOURNAL_SIZE;
+    std::map<int, Snap> snaps;
+    std::map<int, std::string> nsap_index;
+    int nsap_seq = 0;
+    std::uint64_t applied = 0, rejected = 0;
+    int errors_shown = 0;
+
+    // Auteurs : processus -> nom de son agent (et l'inverse).
+    struct Binding { std::string name; unsigned long long start; };
+    std::map<pid_t, Binding> by_pid;
+    std::map<std::string, pid_t> by_name;
+
+    platform::EnvAddress addr;
+    void* ctx  = nullptr;
+    void* pull = nullptr;       // ipc : l'envoyeur est connu par son pid
+    void* tcp_pull = nullptr;   // tcp : seulement par son adresse
+    void* pub  = nullptr;
+    int unix_srv = -1, tcp_srv = -1;
+    std::string unix_path;
+    bool ipc_bound = false;
+    std::atomic<bool> running{false};
+    std::thread intake_thr, unix_thr, tcp_thr;
+
+    std::mutex conn_mtx;
+    std::condition_variable conn_cv;
+    std::set<int> conns;
+
+    explicit Impl(Environnement* o) : owner(o) {}
+
+    // -- Sous mtx ------------------------------------------------------------
+
+    void emit(json ev, bool keep = true)
+    {
+        ev["epoch"]   = epoch;
+        ev["version"] = version;
+        ev["time_ms"] = wall_ms();
+        if (keep) {
+            journal.push_back(ev);
+            while (journal.size() > journal_max) {
+                floor = journal.front()["version"].get<std::uint64_t>();
+                journal.pop_front();
+            }
+        }
+        if (pub) {
+            std::string s = dump(ev);
+            zmq_send(pub, s.data(), s.size(), ZMQ_DONTWAIT);
+        }
+    }
+
+    // Événement d'une entrée : author est celui qui a causé le changement
+    // ("env" pour une expiration). old et new : valeurs des clés changées
+    // avant et après (une clé absente d'un côté n'y figure pas).
+    void emit_entry(const char* kind, const Entry& e, const std::string& author,
+                    const json& before, const json& after)
+    {
+        json changed = changed_keys(before, after);
+        json old_v = json::object(), new_v = json::object();
+        for (auto& k : changed) {
+            const std::string key = k.get<std::string>();
+            if (before.contains(key)) old_v[key] = before[key];
+            if (after.contains(key))  new_v[key] = after[key];
+        }
+        json ev;
+        ev["event"]   = kind;
+        ev["id"]      = e.id;
+        ev["type"]    = e.type;
+        ev["author"]  = author;
+        ev["changed"] = std::move(changed);
+        ev["old"]     = std::move(old_v);
+        ev["new"]     = std::move(new_v);
+        ev["entry"]   = e.to_json();
+        emit(std::move(ev));
+    }
+
+    void sweep(std::int64_t now)
+    {
+        for (auto it = entries.begin(); it != entries.end();) {
+            if (it->second.expires_ms && it->second.expires_ms <= now) {
+                Entry e = std::move(it->second);
+                it = entries.erase(it);
+                ++version;
+                emit_entry("expired", e, "env", e.attrs, json::object());
+            } else {
+                ++it;
+            }
+        }
+    }
+
+    // Nom de l'auteur d'une écriture venue du processus <pid>. Le nom
+    // proposé (claim, le nom de l'agent du processus) n'est retenu qu'à la
+    // première écriture de ce processus, et seulement si aucun autre
+    // processus vivant ne le porte. Ensuite, le processus garde ce nom
+    // quoi qu'il propose. Sans nom retenu : "pid:<pid>".
+    std::string resolve_author(pid_t pid, const std::string& claim)
+    {
+        const unsigned long long st = proc_start(pid);
+        auto it = by_pid.find(pid);
+        if (it != by_pid.end()) {
+            // st == 0 : le processus s'est terminé depuis l'envoi (sa dernière
+            // écriture, souvent l'effacement de son entrée) : c'est bien lui.
+            if (st == 0 || it->second.start == st) return it->second.name;
+            by_name.erase(it->second.name);     // pid réutilisé par un autre processus
+            by_pid.erase(it);
+        }
+        if (!claim.empty()) {
+            auto n = by_name.find(claim);
+            bool free = n == by_name.end();
+            if (!free) {
+                pid_t q = n->second;
+                auto b  = by_pid.find(q);
+                bool alive = b != by_pid.end() && b->second.start != 0
+                          && proc_start(q) == b->second.start;
+                if (!alive) {
+                    if (b != by_pid.end()) by_pid.erase(b);
+                    by_name.erase(n);
+                    free = true;
+                }
+            }
+            if (free) {
+                by_pid[pid]    = Binding{claim, st};
+                by_name[claim] = pid;
+                return claim;
+            }
+            log_rejected("nom " + claim + " déjà porté par le processus "
+                         + std::to_string(by_name[claim]) + " : écriture du processus "
+                         + std::to_string(pid) + " notée pid:" + std::to_string(pid));
+        }
+        return "pid:" + std::to_string(pid);
+    }
+
+    static std::string claim_of(const json& w)
+    {
+        auto it = w.find("author");
+        return it != w.end() && it->is_string() ? it->get<std::string>() : "";
+    }
+
+    void set_journal_size(std::size_t n)
+    {
+        journal_max = n;
+        while (journal.size() > journal_max) {
+            floor = journal.front()["version"].get<std::uint64_t>();
+            journal.pop_front();
+        }
+    }
+
+    bool fail(std::string& err, const std::string& why)
+    {
+        err = why;
+        ++rejected;
+        return false;
+    }
+
+    // author : le nom noté par l'environnement pour l'envoyeur (voir
+    // resolve_author), jamais le champ "author" de l'écriture.
+    bool apply(const json& w, const std::string& author, std::string& err)
+    {
+        if (!w.is_object()) return fail(err, "not an object");
+        auto str = [&](const char* k, std::string& out) {
+            auto it = w.find(k);
+            if (it == w.end()) return true;
+            if (!it->is_string()) return false;
+            out = it->get<std::string>();
+            return true;
+        };
+        std::string op, id, type, default_id;
+        if (!str("op", op) || !str("id", id) || !str("type", type)
+            || !str("default_id", default_id))
+            return fail(err, "bad field");
+        if (!type.empty() && !valid_type(type)) return fail(err, "bad type");
+        if (id.size() > 1024) return fail(err, "id too long");
+
+        bool has_ttl = w.contains("ttl_ms");
+        std::int64_t ttl = 0;
+        if (has_ttl) {
+            if (!w["ttl_ms"].is_number_integer() || w["ttl_ms"].get<std::int64_t>() < 0)
+                return fail(err, "bad ttl_ms");
+            ttl = w["ttl_ms"].get<std::int64_t>();
+        }
+
+        const std::int64_t now = wall_ms();
+        sweep(now);
+
+        if (op == "put" || op == "merge") {
+            json attrs = w.contains("attrs") ? w["attrs"] : json::object();
+            if (!attrs.is_object()) return fail(err, "attrs not an object");
+            if (id.empty()) {
+                if (op != "put") return fail(err, "missing id");
+                auto k = attrs.find(owner->id);
+                if (k != attrs.end() && k->is_string() && !k->get<std::string>().empty())
+                    id = k->get<std::string>();
+                else if (!default_id.empty())
+                    id = default_id;
+                else
+                    id = author;
+                if (id.empty()) return fail(err, "missing id");
+            }
+            auto it = entries.find(id);
+            bool existed = it != entries.end();
+            Entry e = existed ? it->second : Entry{};
+            json before = e.attrs;
+            if (!existed) {
+                e.id         = id;
+                e.created_ms = now;
+                e.created_by = author;
+            }
+            if (op == "put") e.attrs = attrs;
+            else             e.attrs.merge_patch(attrs);
+            if (!e.attrs.is_object()) e.attrs = json::object();
+            e.type        = !type.empty() ? type : existed ? e.type : "object";
+            e.author      = author;
+            e.modified_ms = now;
+            if (has_ttl)          e.expires_ms = ttl > 0 ? now + ttl : 0;
+            else if (op == "put") e.expires_ms = 0;
+            e.version = ++version;
+            entries[id] = e;
+            emit_entry(existed ? "updated" : "created", e, author, before, e.attrs);
+        }
+        else if (op == "unset") {
+            auto it = entries.find(id);
+            if (it == entries.end()) return fail(err, "unknown id");
+            if (!w.contains("keys") || !w["keys"].is_array()) return fail(err, "missing keys");
+            Entry& e = it->second;
+            json before = e.attrs;
+            for (auto& k : w["keys"])
+                if (k.is_string()) e.attrs.erase(k.get<std::string>());
+            if (has_ttl) e.expires_ms = ttl > 0 ? now + ttl : 0;
+            e.author      = author;
+            e.modified_ms = now;
+            e.version     = ++version;
+            emit_entry("updated", e, author, before, e.attrs);
+        }
+        else if (op == "delete") {
+            const bool if_author = w.value("if_author", false);
+            if (!id.empty()) {
+                auto it = entries.find(id);
+                if (it != entries.end() && (!if_author || it->second.author == author)) {
+                    Entry e = std::move(it->second);
+                    entries.erase(it);
+                    ++version;
+                    emit_entry("deleted", e, author, e.attrs, json::object());
+                }
+            } else {
+                if (author.empty()) return fail(err, "missing id");
+                const std::string t = type.empty() ? "agent" : type;
+                for (auto it = entries.begin(); it != entries.end();) {
+                    if (it->second.type == t && it->second.author == author) {
+                        Entry e = std::move(it->second);
+                        it = entries.erase(it);
+                        ++version;
+                        emit_entry("deleted", e, author, e.attrs, json::object());
+                    } else {
+                        ++it;
+                    }
+                }
+            }
+        }
+        else if (op == "broadcast") {
+            if (!w.contains("content")) return fail(err, "missing content");
+            ++version;
+            json ev;
+            ev["event"]   = "broadcast";
+            ev["author"]  = author;
+            ev["content"] = w["content"];
+            emit(std::move(ev));
+        }
+        else {
+            return fail(err, "unknown op");
+        }
+        ++applied;
+        return true;
+    }
+
+    json entries_json(const std::map<std::string, Entry>& m) const
+    {
+        json a = json::array();
+        for (auto& [k, e] : m) a.push_back(e.to_json());
+        return a;
+    }
+
+    json agents_json() const
+    {
+        const Environnement& o = *owner;
+        json agents = json::array();
+        for (auto& [eid, e] : entries) {
+            auto get = [&](const std::string& key) -> std::string {
+                auto it = e.attrs.find(key);
+                return it != e.attrs.end() ? as_text(*it) : "";
+            };
+            auto getf = [&](const std::string& key, float def) -> float {
+                auto it = e.attrs.find(key);
+                if (it == e.attrs.end()) return def;
+                if (it->is_number()) return it->get<float>();
+                try { return std::stof(as_text(*it)); } catch (...) { return def; }
+            };
+            json a;
+            a["id"]      = e.id;
+            a["name"]    = get(o.name);
+            a["shape"]   = get(o.shape);
+            a["color"]   = get(o.color);
+            a["pattern"] = get(o.pattern);
+            a["x"]       = getf(o.pos_x,  0.0f);
+            a["y"]       = getf(o.pos_y,  0.0f);
+            a["size_x"]  = getf(o.size_x, 1.0f);
+            a["size_y"]  = getf(o.size_y, 1.0f);
+            a["size_z"]  = getf(o.size_z, 1.0f);
+            a["size"]    = getf(o.size,   1.0f);
+            a["val"]     = get(o.val);
+            a["type"]    = e.type;
+            a["attrs"]   = e.attrs;
+            agents.push_back(std::move(a));
+        }
+        json r;
+        r["width"]  = o.map_width;
+        r["height"] = o.map_height;
+        r["agents"] = std::move(agents);
+        return r;
+    }
+
+    bool match(const Entry& e, const json& f) const
+    {
+        if (f.contains("type") && f["type"].is_string()
+            && e.type != f["type"].get<std::string>()) return false;
+        if (f.contains("id_prefix") && f["id_prefix"].is_string()
+            && e.id.rfind(f["id_prefix"].get<std::string>(), 0) != 0) return false;
+        if (f.contains("where") && f["where"].is_object()) {
+            for (auto it = f["where"].begin(); it != f["where"].end(); ++it) {
+                auto jt = e.attrs.find(it.key());
+                if (jt == e.attrs.end() || *jt != it.value()) return false;
+            }
+        }
+        return true;
+    }
+
+    // peer : l'auteur des écritures (WRITE) faites sur cette connexion,
+    // calculé d'après le pid ou l'adresse de l'envoyeur.
+    std::string command(const std::string& line,
+                        const std::function<std::string(const json&)>& peer)
+    {
+        auto sp = line.find(' ');
+        std::string cmd = line.substr(0, sp);
+        std::string arg = sp == std::string::npos ? "" : line.substr(sp + 1);
+
+        std::lock_guard<std::mutex> lk(mtx);
+        sweep(wall_ms());
+        json r;
+
+        if (cmd == "GET_AGENTS") {
+            r = agents_json();
+        }
+        else if (cmd == "GET_NSAP") {
+            r["count"] = nsap_index.size();
+            r["snaps"] = json::array();
+            for (auto& [seq, ts] : nsap_index)
+                r["snaps"].push_back({{"seq", seq}, {"timestamp", ts}});
+        }
+        else if (cmd == "GET") {
+            auto it = entries.find(arg);
+            r["found"]   = it != entries.end();
+            r["version"] = version;
+            if (it != entries.end()) r["entry"] = it->second.to_json();
+        }
+        else if (cmd == "QUERY") {
+            json f = json::parse(arg.empty() ? "{}" : arg, nullptr, false);
+            if (f.is_discarded() || !f.is_object()) {
+                r["error"] = "bad filter";
+            } else {
+                r["epoch"]   = epoch;
+                r["version"] = version;
+                r["entries"] = json::array();
+                for (auto& [k, e] : entries)
+                    if (match(e, f)) r["entries"].push_back(e.to_json());
+            }
+        }
+        else if (cmd == "SINCE") {
+            std::uint64_t n = 0;
+            try { n = std::stoull(arg); } catch (...) { n = 0; }
+            r["epoch"]   = epoch;
+            r["version"] = version;
+            if (n < floor || n > version) {
+                r["reset"]   = true;
+                r["entries"] = entries_json(entries);
+            } else {
+                r["reset"]  = false;
+                r["events"] = json::array();
+                auto it = journal.end();
+                while (it != journal.begin()
+                       && (it - 1)->at("version").get<std::uint64_t>() > n) --it;
+                for (; it != journal.end(); ++it) r["events"].push_back(*it);
+            }
+        }
+        else if (cmd == "JOURNAL") {
+            std::size_t n = journal.size();
+            if (!arg.empty()) {
+                try { n = std::min<std::size_t>(std::stoull(arg), journal.size()); }
+                catch (...) {}
+            }
+            r["epoch"]   = epoch;
+            r["version"] = version;
+            r["size"]    = journal_max;
+            r["events"]  = json::array();
+            for (auto it = journal.end() - static_cast<std::ptrdiff_t>(n); it != journal.end(); ++it)
+                r["events"].push_back(*it);
+        }
+        else if (cmd == "VERSION") {
+            r["epoch"]   = epoch;
+            r["version"] = version;
+        }
+        else if (cmd == "PEEK_NSAP") {
+            int seq = -1;
+            try { seq = std::stoi(arg); } catch (...) {}
+            r = peek_locked(seq);
+            if (r.is_null()) r = {{"error", "unknown snapshot"}};
+        }
+        else if (cmd == "STATS") {
+            r["epoch"]    = epoch;
+            r["version"]  = version;
+            r["entries"]  = entries.size();
+            r["journal"]  = journal.size();
+            r["floor"]    = floor;
+            r["applied"]  = applied;
+            r["rejected"] = rejected;
+            r["space"]    = addr.space;
+            r["journal_size"] = journal_max;
+            r["snaps"]    = snaps.size();
+        }
+        else if (cmd == "WRITE") {
+            std::string err;
+            json w = json::parse(arg, nullptr, false);
+            if (arg.size() > platform::EnvClient::MAX_WRITE) {
+                ++rejected;
+                err = "too large";
+            } else if (w.is_discarded()) {
+                ++rejected;
+                err = "bad json";
+            } else {
+                apply(w, peer(w), err);
+            }
+            r["ok"]      = err.empty();
+            r["version"] = version;
+            if (!err.empty()) r["error"] = err;
+        }
+        else {
+            r["error"] = "unknown command";
+        }
+        return dump(r);
+    }
+
+    json peek_locked(int seq) const
+    {
+        auto it = snaps.find(seq);
+        if (it == snaps.end()) return json();
+        json r;
+        r["seq"]       = seq;
+        r["timestamp"] = nsap_index.at(seq);
+        r["time_ms"]   = it->second.time_ms;
+        r["version"]   = it->second.version;
+        r["entries"]   = entries_json(it->second.entries);
+        return r;
+    }
+
+    // -- Threads ---------------------------------------------------------------
+
+    void log_rejected(const std::string& why)
+    {
+        if (errors_shown < 10) {
+            ++errors_shown;
+            std::cerr << "[Environnement] " << why
+                      << (errors_shown == 10 ? " (suite sans message)" : "")
+                      << "\n";
+        }
+    }
+
+    // Auteur d'un message reçu par ZeroMQ. En ipc, ZeroMQ donne le pid de
+    // l'envoyeur (Peer-Address "localhost:uid:gid:pid", lu par le noyau) ;
+    // en tcp, seulement son adresse.
+    std::string author_of_msg(zmq_msg_t& msg, bool ipc, const json& w)
+    {
+        const char* pa = zmq_msg_gets(&msg, "Peer-Address");
+        std::string peer = pa ? pa : "";
+        std::string claim = claim_of(w);
+        if (ipc) {
+            auto colon = peer.rfind(':');
+            pid_t pid = colon == std::string::npos ? 0
+                      : static_cast<pid_t>(std::atoi(peer.c_str() + colon + 1));
+            if (pid > 0) return resolve_author(pid, claim);
+            return "unknown";
+        }
+        return (claim.empty() ? "?" : claim) + "@" + (peer.empty() ? "tcp" : peer);
+    }
+
+    void drain(void* sock, bool ipc)
+    {
+        for (int i = 0; i < 1000; ++i) {
+            zmq_msg_t msg;
+            zmq_msg_init(&msg);
+            if (zmq_msg_recv(&msg, sock, ZMQ_DONTWAIT) < 0) {
+                zmq_msg_close(&msg);
+                break;
+            }
+            std::size_t n = zmq_msg_size(&msg);
+            std::string err;
+            {
+                std::lock_guard<std::mutex> lk(mtx);
+                if (n > platform::EnvClient::MAX_WRITE) {
+                    ++rejected;
+                    err = "too large";
+                } else {
+                    json w = json::parse(static_cast<char*>(zmq_msg_data(&msg)),
+                                         static_cast<char*>(zmq_msg_data(&msg)) + n,
+                                         nullptr, false);
+                    if (w.is_discarded()) { ++rejected; err = "bad json"; }
+                    else apply(w, author_of_msg(msg, ipc, w), err);
+                }
+                if (!err.empty()) log_rejected("écriture refusée : " + err);
+            }
+            zmq_msg_close(&msg);
+        }
+    }
+
+    void intake_loop()
+    {
+        while (running) {
+            zmq_pollitem_t items[2] = {{pull, 0, ZMQ_POLLIN, 0}, {tcp_pull, 0, ZMQ_POLLIN, 0}};
+            int rc = zmq_poll(items, tcp_pull ? 2 : 1, 50);
+            if (rc > 0) {
+                if (items[0].revents & ZMQ_POLLIN) drain(pull, true);
+                if (tcp_pull && (items[1].revents & ZMQ_POLLIN)) drain(tcp_pull, false);
+            }
+            std::lock_guard<std::mutex> lk(mtx);
+            sweep(wall_ms());
+        }
+    }
+
+    void accept_loop(int srv, bool local)
+    {
+        while (running) {
+            struct pollfd p{srv, POLLIN, 0};
+            if (::poll(&p, 1, 200) <= 0) continue;
+            int cli = ::accept4(srv, nullptr, nullptr, SOCK_CLOEXEC);
+            if (cli < 0) {
+                if (errno == EMFILE || errno == ENFILE)
+                    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+                continue;
+            }
+            {
+                std::lock_guard<std::mutex> lk(conn_mtx);
+                if (static_cast<int>(conns.size()) >= MAX_READERS) {
+                    send_all(cli, "{\"error\":\"busy\"}\n");
+                    ::close(cli);
+                    continue;
+                }
+                conns.insert(cli);
+            }
+            try {
+                std::thread(&Impl::serve_client, this, cli, local).detach();
+            } catch (const std::system_error&) {
+                send_all(cli, "{\"error\":\"busy\"}\n");
+                std::lock_guard<std::mutex> lk(conn_mtx);
+                conns.erase(cli);
+                ::close(cli);
+            }
+        }
+    }
+
+    void serve_client(int fd, bool local)
+    {
+        struct timeval tv{READ_TIMEOUT_S, 0};
+        ::setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+        ::setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
+        // Une commande par connexion, puis fermeture : les clients qui lisent
+        // jusqu'à la fin de la connexion (comme avant) restent valables.
+        LineReader rd{fd, {}};
+        std::string line;
+        // Auteur des écritures de cette connexion : le pid de l'envoyeur
+        // (socket Unix, donné par le noyau), sinon son adresse.
+        auto peer = [&](const json& w) -> std::string {
+            if (local) {
+                struct ucred cr{};
+                socklen_t len = sizeof(cr);
+                if (::getsockopt(fd, SOL_SOCKET, SO_PEERCRED, &cr, &len) == 0 && cr.pid > 0)
+                    return resolve_author(cr.pid, claim_of(w));
+                return "unknown";
+            }
+            struct sockaddr_in sa{};
+            socklen_t len = sizeof(sa);
+            char ip[INET_ADDRSTRLEN] = "tcp";
+            if (::getpeername(fd, reinterpret_cast<sockaddr*>(&sa), &len) == 0)
+                ::inet_ntop(AF_INET, &sa.sin_addr, ip, sizeof(ip));
+            std::string claim = claim_of(w);
+            return (claim.empty() ? "?" : claim) + "@" + ip;
+        };
+        if (running && rd.next(line))
+            send_all(fd, command(line, peer) + "\n");
+        std::lock_guard<std::mutex> lk(conn_mtx);
+        conns.erase(fd);
+        ::close(fd);
+        conn_cv.notify_all();
+    }
+
+    bool open(const platform::EnvAddress& a)
+    {
+        addr      = a;
+        unix_path = a.socketPath();
+        if (unix_socket_live(unix_path)) {
+            std::cerr << "[Environnement] " << unix_path
+                      << " : un environnement sert déjà cet espace\n";
+            return false;
+        }
+        unix_srv = listen_unix(unix_path);
+        if (unix_srv < 0) {
+            std::cerr << "[Environnement] socket " << unix_path << " : "
+                      << std::strerror(errno) << "\n";
+            return false;
+        }
+
+        ctx  = zmq_ctx_new();
+        pull = ctx ? zmq_socket(ctx, ZMQ_PULL) : nullptr;
+        pub  = ctx ? zmq_socket(ctx, ZMQ_PUB)  : nullptr;
+        if (!pull || !pub) return false;
+        int rhwm = 10000, shwm = 100000, linger = 0;
+        zmq_setsockopt(pull, ZMQ_RCVHWM, &rhwm, sizeof(rhwm));
+        zmq_setsockopt(pull, ZMQ_LINGER, &linger, sizeof(linger));
+        zmq_setsockopt(pub,  ZMQ_SNDHWM, &shwm, sizeof(shwm));
+        zmq_setsockopt(pub,  ZMQ_LINGER, &linger, sizeof(linger));
+        auto bind = [](void* s, const std::string& ep) {
+            if (zmq_bind(s, ep.c_str()) == 0) return true;
+            std::cerr << "[Environnement] " << ep << " : " << zmq_strerror(zmq_errno()) << "\n";
+            return false;
+        };
+        if (!bind(pull, a.ipcWriteEndpoint()) || !bind(pub, a.ipcEventEndpoint()))
+            return false;
+        ipc_bound = true;
+        if (a.port > 0) {
+            std::string host = "tcp://" + a.bind + ":";
+            tcp_pull = zmq_socket(ctx, ZMQ_PULL);
+            if (!tcp_pull) return false;
+            zmq_setsockopt(tcp_pull, ZMQ_RCVHWM, &rhwm, sizeof(rhwm));
+            zmq_setsockopt(tcp_pull, ZMQ_LINGER, &linger, sizeof(linger));
+            if (!bind(tcp_pull, host + std::to_string(a.port))
+                || !bind(pub, host + std::to_string(a.port + 1)))
+                return false;
+            tcp_srv = listen_tcp(a.bind, a.port + 2);
+            if (tcp_srv < 0) {
+                std::cerr << "[Environnement] tcp " << a.bind << ":" << a.port + 2
+                          << " : " << std::strerror(errno) << "\n";
+                return false;
+            }
+        }
+
+        {
+            std::lock_guard<std::mutex> lk(mtx);
+            epoch = static_cast<std::uint64_t>(wall_ms());
+            if (const char* j = std::getenv("GAGENT_ENV_JOURNAL")) {
+                long long n = std::atoll(j);
+                if (n > 0) set_journal_size(static_cast<std::size_t>(n));
+            }
+        }
+        running    = true;
+        intake_thr = std::thread(&Impl::intake_loop, this);
+        unix_thr   = std::thread(&Impl::accept_loop, this, unix_srv, true);
+        if (tcp_srv >= 0) tcp_thr = std::thread(&Impl::accept_loop, this, tcp_srv, false);
+        return true;
+    }
+
+    void close()
+    {
+        running = false;
+        for (auto* t : {&intake_thr, &unix_thr, &tcp_thr})
+            if (t->joinable()) t->join();
+        {
+            std::unique_lock<std::mutex> lk(conn_mtx);
+            for (int fd : conns) ::shutdown(fd, SHUT_RDWR);
+            conn_cv.wait_for(lk, std::chrono::seconds(READ_TIMEOUT_S + 1),
+                             [&] { return conns.empty(); });
+        }
+        if (unix_srv >= 0) {
+            ::close(unix_srv);
+            ::unlink(unix_path.c_str());
+            unix_srv = -1;
+        }
+        if (tcp_srv >= 0) { ::close(tcp_srv); tcp_srv = -1; }
+        {
+            std::lock_guard<std::mutex> lk(mtx);
+            if (pull)     zmq_close(pull);
+            if (tcp_pull) zmq_close(tcp_pull);
+            if (pub)      zmq_close(pub);
+            pull = tcp_pull = pub = nullptr;
+        }
+        if (ctx) {
+            while (zmq_ctx_term(ctx) != 0 && zmq_errno() == EINTR) {}
+            ctx = nullptr;
+        }
+        // ZeroMQ laisse les fichiers ipc : on les retire.
+        if (ipc_bound) {
+            for (const std::string& ep : {addr.ipcWriteEndpoint(), addr.ipcEventEndpoint()})
+                ::unlink(ep.substr(6).c_str());   // après "ipc://"
+            ipc_bound = false;
+        }
+    }
+};
+
+// -- Environnement ---------------------------------------------------------------
+
+Environnement::Environnement() : impl_(new Impl(this))
 {
     udpMonitor = new udp_client_server::udp_client("127.0.0.1", 40013);
 }
 
 Environnement::~Environnement()
 {
-    // Arrêt propre du thread MQ avant destruction
-    mq_running_ = false;
-    if (mq_thread_.joinable()) mq_thread_.join();
+    close();
     delete udpMonitor;
 }
 
-void Environnement::readDataFromQueueMsg()
+bool Environnement::open()
 {
-    const std::string mq_name = "/envqueuemsg";
-    const int taille  = 1000;
-    const int max_msg = 10;  // défaut système Linux (msg_max)
+    return open(platform::EnvAddress::fromEnvironment());
+}
 
-    struct mq_attr attr;
-    attr.mq_flags   = 0;
-    attr.mq_maxmsg  = max_msg;
-    attr.mq_msgsize = taille;
-    attr.mq_curmsgs = 0;
-
-    mqd_t mq = mq_open(mq_name.c_str(), O_RDONLY | O_CREAT, 0666, &attr);
-    if (mq == (mqd_t)-1) {
-        std::cerr << "[Environnement] mq_open échoué : " << strerror(errno) << "\n";
-        return;
+bool Environnement::open(const platform::EnvAddress& addr)
+{
+    if (isOpen()) return true;
+    if (!impl_->open(addr)) {
+        impl_->close();
+        return false;
     }
+    return true;
+}
 
-    std::vector<char> buffer(taille);
-    std::map<std::string, std::string> m;
+void Environnement::close()
+{
+    impl_->close();
+}
 
-    while (mq_running_) {
-        // Timeout 1s pour pouvoir vérifier mq_running_ régulièrement
-        struct timespec ts;
-        clock_gettime(CLOCK_REALTIME, &ts);
-        ts.tv_sec += 1;
+bool Environnement::isOpen() const
+{
+    return impl_->running;
+}
 
-        int ret = mq_timedreceive(mq, buffer.data(), taille, nullptr, &ts);
-        if (ret < 0) {
-            if (errno == ETIMEDOUT || errno == EINTR) continue;
-            std::cerr << "[Environnement] mq_receive : " << strerror(errno) << "\n";
-            continue;
-        }
+void Environnement::setJournalSize(std::size_t n)
+{
+    std::lock_guard<std::mutex> lk(impl_->mtx);
+    impl_->set_journal_size(n);
+}
 
-        std::string sbuffer(buffer.data(), ret);
-        if (parseKeyValSeq(sbuffer, m)) {
-            auto it_attr = m.find(this->id);
-            if (it_attr != m.end()) {
-                const std::string& agent_id = it_attr->second;
-                std::lock_guard<std::mutex> lk(env_mutex_);
-                list_attr[agent_id] = m;
-            }
-        }
-    }
+std::size_t Environnement::journalSize() const
+{
+    std::lock_guard<std::mutex> lk(impl_->mtx);
+    return impl_->journal_max;
+}
 
-    mq_close(mq);
-    mq_unlink(mq_name.c_str());  // nettoyage à l'arrêt
+std::uint64_t Environnement::version() const
+{
+    std::lock_guard<std::mutex> lk(impl_->mtx);
+    return impl_->version;
 }
 
 void Environnement::start()
 {
     init_env();
     link_attribut();
-    mq_thread_ = std::thread(&Environnement::readDataFromQueueMsg, this);
-    event_loop();   // bloquant - garde le processus enfant en vie
-    mq_running_ = false;
-    if (mq_thread_.joinable()) mq_thread_.join();
+    if (!open()) {
+        std::cerr << "[Environnement] non démarré\n";
+        return;
+    }
+    event_loop();   // bloquant - garde le processus de l'environnement en vie
+    close();
 }
 
-// -- Helpers internes ----------------------------------------------------------
-
-static std::string current_timestamp()
-{
-    auto now = std::chrono::system_clock::now();
-    auto t   = std::chrono::system_clock::to_time_t(now);
-    auto ms  = std::chrono::duration_cast<std::chrono::milliseconds>(
-                   now.time_since_epoch()) % 1000;
-    std::ostringstream ss;
-    ss << std::put_time(std::localtime(&t), "%Y-%m-%dT%H:%M:%S")
-       << '.' << std::setfill('0') << std::setw(3) << ms.count();
-    return ss.str();
-}
-
-// -- NSAP - pile de snapshots --------------------------------------------------
+// -- NSAP - pile d'instantanés -------------------------------------------------
 
 /**
- * Empile l'état courant de tous les agents.
- * @return numéro de séquence du snapshot créé (taille de la pile)
+ * Empile l'état courant de toutes les entrées.
+ * @return numéro de séquence du snapshot créé + 1
  */
 int Environnement::push_nsap()
 {
-    std::lock_guard<std::mutex> lk(env_mutex_);
-    int seq = nsap_seq_++;
-    list_snaps[seq]   = list_attr;
-    nsap_index_[seq]  = current_timestamp();
+    std::lock_guard<std::mutex> lk(impl_->mtx);
+    Impl& m = *impl_;
+    int seq = m.nsap_seq++;
+    m.snaps[seq] = Snap{m.version, wall_ms(), m.entries};
+    m.nsap_index[seq] = current_timestamp();
     std::cout << "[nsap] push #" << seq
-              << " (" << list_attr.size() << " agents) @ "
-              << nsap_index_[seq] << "\n";
-    return seq + 1;   // taille de la pile
+              << " (" << m.entries.size() << " entrées) @ "
+              << m.nsap_index[seq] << "\n";
+    return seq + 1;
 }
 
 /**
- * Restaure le snapshot le plus récent (LIFO) et le retire de la pile.
+ * Restaure le snapshot le plus récent (LIFO) et le retire de la pile. Les
+ * abonnés reçoivent un événement "reset".
  * @return taille restante de la pile, -1 si la pile était vide
  */
 int Environnement::pull_nsap()
 {
-    std::lock_guard<std::mutex> lk(env_mutex_);
-    if (list_snaps.empty()) {
+    std::lock_guard<std::mutex> lk(impl_->mtx);
+    Impl& m = *impl_;
+    if (m.snaps.empty()) {
         std::cerr << "[nsap] pull : pile vide\n";
         return -1;
     }
-    // Le plus récent = clé maximale (séquence la plus élevée)
-    auto it = std::prev(list_snaps.end());
+    auto it  = std::prev(m.snaps.end());
     int  seq = it->first;
-    list_attr = it->second;
-    list_snaps.erase(it);
-    nsap_index_.erase(seq);
+    m.entries = it->second.entries;
+    m.snaps.erase(it);
+    m.nsap_index.erase(seq);
+
+    // L'état saute : le journal ne permet plus de rattraper.
+    ++m.version;
+    m.journal.clear();
+    m.floor = m.version;
+    json ev;
+    ev["event"]  = "reset";
+    ev["author"] = "env";
+    ev["reason"] = "nsap_pull";
+    ev["seq"]    = seq;
+    m.emit(std::move(ev), false);
+
     std::cout << "[nsap] pull #" << seq
-              << " restauré (" << list_attr.size() << " agents)"
-              << ", reste " << list_snaps.size() << " snap(s)\n";
-    return static_cast<int>(list_snaps.size());
+              << " restauré (" << m.entries.size() << " entrées)"
+              << ", reste " << m.snaps.size() << " snap(s)\n";
+    return static_cast<int>(m.snaps.size());
 }
 
 /**
@@ -163,10 +1075,10 @@ int Environnement::pull_nsap()
  */
 void Environnement::clear_nsap()
 {
-    std::lock_guard<std::mutex> lk(env_mutex_);
-    list_snaps.clear();
-    nsap_index_.clear();
-    nsap_seq_ = 0;
+    std::lock_guard<std::mutex> lk(impl_->mtx);
+    impl_->snaps.clear();
+    impl_->nsap_index.clear();
+    impl_->nsap_seq = 0;
     std::cout << "[nsap] pile vidée\n";
 }
 
@@ -176,7 +1088,14 @@ void Environnement::clear_nsap()
  */
 std::map<int, std::string>* Environnement::get_nsaps()
 {
-    return &nsap_index_;
+    return &impl_->nsap_index;
+}
+
+std::string Environnement::peek_nsap(int seq)
+{
+    std::lock_guard<std::mutex> lk(impl_->mtx);
+    json r = impl_->peek_locked(seq);
+    return r.is_null() ? "" : dump(r);
 }
 
 void Environnement::make_agent()
@@ -185,11 +1104,15 @@ void Environnement::make_agent()
         delete list_visual_agents[i];
     list_visual_agents.clear();
 
-    std::lock_guard<std::mutex> lk(env_mutex_);
-    for (auto& [agent_id, attrs] : list_attr) {
+    std::lock_guard<std::mutex> lk(impl_->mtx);
+    impl_->sweep(wall_ms());
+    for (auto& [eid, e] : impl_->entries) {
         auto* v = new VisualAgent();
-        for (auto& [k, val_str] : attrs) {
-            if      (k == id)     { v->id      = val_str; }
+        v->id   = e.id;
+        for (auto it = e.attrs.begin(); it != e.attrs.end(); ++it) {
+            const std::string& k = it.key();
+            std::string val_str  = as_text(it.value());
+            if      (k == id)     { /* l'id de l'entrée fait foi */ }
             else if (k == name)   { v->name    = val_str; }
             else if (k == pos_x)  { try { v->pos_x  = std::stof(val_str); } catch (...) {} }
             else if (k == pos_y)  { try { v->pos_y  = std::stof(val_str); } catch (...) {} }
@@ -203,7 +1126,6 @@ void Environnement::make_agent()
             else if (k == size_z) { try { v->size_z = std::stof(val_str); } catch (...) {} }
             else                  { v->vals.push_back(val_str); }
         }
-        if (v->id.empty()) { delete v; continue; }
         if (v->shape.empty()) v->shape = "circle";
         if (v->size  == 0)    v->size  = 5.0f;
         list_visual_agents.push_back(v);
@@ -216,128 +1138,6 @@ int Environnement::sendMsgMonitor(std::string msg)
     // Le texte et son zéro final, sans lire au-delà de la chaîne.
     udpMonitor->send(msg.c_str(), std::min<std::size_t>(msg.size() + 1, BUFLEN));
     return 0;
-}
-
-// -- Env socket server ---------------------------------------------------------
-
-static std::string env_readline_fd(int fd)
-{
-    std::string line;
-    char buf[4096];
-    while (true) {
-        ssize_t n = ::recv(fd, buf, sizeof(buf), MSG_PEEK);
-        if (n <= 0) break;
-        char* nl = static_cast<char*>(memchr(buf, '\n', static_cast<size_t>(n)));
-        size_t to_read = nl ? static_cast<size_t>(nl - buf + 1)
-                            : static_cast<size_t>(n);
-        ssize_t r = ::read(fd, buf, to_read);
-        if (r <= 0) break;
-        if (nl) { line.append(buf, static_cast<size_t>(r) - 1); break; }
-        line.append(buf, static_cast<size_t>(r));
-    }
-    return line;
-}
-
-static std::string env_json_escape(const std::string& s)
-{
-    std::string out;
-    for (char c : s) {
-        if      (c == '"')  out += "\\\"";
-        else if (c == '\\') out += "\\\\";
-        else if (c == '\n') out += "\\n";
-        else if (c == '\r') out += "\\r";
-        else if (c == '\t') out += "\\t";
-        else                out += c;
-    }
-    return out;
-}
-
-void Environnement::serve(const std::string& socket_path)
-{
-    ::unlink(socket_path.c_str());
-
-    int srv = ::socket(AF_UNIX, SOCK_STREAM, 0);
-    if (srv < 0) { perror("env serve socket"); return; }
-
-    struct sockaddr_un addr{};
-    addr.sun_family = AF_UNIX;
-    std::strncpy(addr.sun_path, socket_path.c_str(), sizeof(addr.sun_path) - 1);
-
-    if (::bind(srv, reinterpret_cast<struct sockaddr*>(&addr), sizeof(addr)) < 0) {
-        perror("env serve bind"); ::close(srv); return;
-    }
-    ::listen(srv, 8);
-
-    while (true) {
-        int cli = ::accept(srv, nullptr, nullptr);
-        if (cli < 0) continue;
-
-        std::string cmd = env_readline_fd(cli);
-        if (!cmd.empty() && cmd.back() == '\r') cmd.pop_back();
-
-        std::string response;
-
-        if (cmd == "GET_AGENTS") {
-            std::ostringstream js;
-            js << "{\"width\":" << map_width
-               << ",\"height\":" << map_height
-               << ",\"agents\":[";
-
-            std::lock_guard<std::mutex> lk(env_mutex_);
-            bool first = true;
-            for (auto& [agent_id, attrs] : list_attr) {
-                auto get = [&](const std::string& key) -> std::string {
-                    auto it = attrs.find(key);
-                    return it != attrs.end() ? it->second : "";
-                };
-                auto getf = [&](const std::string& key, float def) -> float {
-                    auto it = attrs.find(key);
-                    if (it == attrs.end()) return def;
-                    try { return std::stof(it->second); } catch (...) { return def; }
-                };
-
-                if (!first) js << ",";
-                first = false;
-                js << "{"
-                   << "\"id\":\""      << env_json_escape(get(id))      << "\","
-                   << "\"name\":\""    << env_json_escape(get(name))    << "\","
-                   << "\"shape\":\""   << env_json_escape(get(shape))   << "\","
-                   << "\"color\":\""   << env_json_escape(get(color))   << "\","
-                   << "\"pattern\":\"" << env_json_escape(get(pattern)) << "\","
-                   << "\"x\":"         << getf(pos_x,  0.0f)            << ","
-                   << "\"y\":"         << getf(pos_y,  0.0f)            << ","
-                   << "\"size_x\":"    << getf(size_x, 1.0f)            << ","
-                   << "\"size_y\":"    << getf(size_y, 1.0f)            << ","
-                   << "\"size_z\":"    << getf(size_z, 1.0f)            << ","
-                   << "\"size\":"      << getf(size,   1.0f)            << ","
-                   << "\"val\":\""     << env_json_escape(get(val))     << "\""
-                   << "}";
-            }
-            js << "]}";
-            response = js.str();
-        }
-        else if (cmd == "GET_NSAP") {
-            std::lock_guard<std::mutex> lk(env_mutex_);
-            std::ostringstream js;
-            js << "{\"count\":" << nsap_index_.size() << ",\"snaps\":[";
-            bool first = true;
-            for (auto& [seq, ts] : nsap_index_) {
-                if (!first) js << ",";
-                first = false;
-                js << "{\"seq\":" << seq
-                   << ",\"timestamp\":\"" << env_json_escape(ts) << "\"}";
-            }
-            js << "]}";
-            response = js.str();
-        }
-        else {
-            response = "{\"error\":\"unknown command\"}";
-        }
-
-        response += "\n";
-        ::write(cli, response.c_str(), response.size());
-        ::close(cli);
-    }
 }
 
 } // namespace gagent

@@ -18,28 +18,32 @@
 #include <cassert>
 #include <thread>
 #include <chrono>
+#include <map>
 #include <string>
-#include <mqueue.h>
+#include <unistd.h>
 
 #include <gagent/env/Environnement.hpp>
+#include <gagent/platform/EnvClient.hpp>
 
 using namespace gagent;
+using gagent::platform::EnvAddress;
+using gagent::platform::EnvClient;
 
-// Envoie un état d'agent dans la queue /envqueuemsg (simule attributUpdated())
-static void mq_inject(const std::string& attrs_str)
+// Espace propre au test : ne touche pas l'environnement d'une autre session.
+static EnvAddress test_addr()
 {
-    const std::string mq_name = "/envqueuemsg";
-    const int taille  = 1000;
-    const int max_msg = 10;
+    return EnvAddress::forSpace("test_nsap_" + std::to_string(::getpid()));
+}
 
-    struct mq_attr attr{};
-    attr.mq_maxmsg  = max_msg;
-    attr.mq_msgsize = taille;
-
-    mqd_t mq = mq_open(mq_name.c_str(), O_WRONLY | O_CREAT, 0666, &attr);
-    if (mq == (mqd_t)-1) { perror("mq_inject"); return; }
-    mq_send(mq, attrs_str.c_str(), attrs_str.size(), 0);
-    mq_close(mq);
+// Écrit l'état d'un agent, comme Agent::attributUpdated(), avec accusé.
+static void inject(const std::map<std::string, std::string>& attrs)
+{
+    EnvClient::Options o;
+    o.type = "agent";
+    o.sync = true;
+    bool ok = EnvClient(test_addr()).put("", attrs, o);
+    assert(ok);
+    (void)ok;
 }
 
 static void wait() { std::this_thread::sleep_for(std::chrono::milliseconds(200)); }
@@ -55,22 +59,20 @@ int main()
 {
     std::cout << "=== Test NSAP (pile de snapshots) ===\n\n";
 
-    mq_unlink("/envqueuemsg");
-
     Environnement env;
     env.link_id   ("id");
     env.link_pos_x("x");
     env.link_pos_y("y");
     env.link_name ("name");
 
-    // Lance la lecture MQ en arrière-plan (comme start() sans GUI)
-    std::thread reader(&Environnement::readDataFromQueueMsg, &env);
-    reader.detach();
-    wait();
+    // Ouvre l'environnement sans event_loop (comme start() sans GUI)
+    bool opened = env.open(test_addr());
+    assert(opened);
+    (void)opened;
 
     // -- t0 : agent1 à (10, 20) -------------------------------------------
     std::cout << "-- t0 : agent1 à (10, 20)\n";
-    mq_inject("id:agent1;name:agent1;x:10;y:20;");
+    inject({{"id", "agent1"}, {"name", "agent1"}, {"x", "10"}, {"y", "20"}});
     wait();
 
     env.make_agent();
@@ -86,8 +88,8 @@ int main()
 
     // -- t1 : agent1 > (50, 80), agent2 apparaît -------------------------
     std::cout << "-- t1 : agent1>(50,80), agent2 apparaît\n";
-    mq_inject("id:agent1;name:agent1;x:50;y:80;");
-    mq_inject("id:agent2;name:agent2;x:100;y:100;");
+    inject({{"id", "agent1"}, {"name", "agent1"}, {"x", "50"}, {"y", "80"}});
+    inject({{"id", "agent2"}, {"name", "agent2"}, {"x", "100"}, {"y", "100"}});
     wait();
 
     env.make_agent();
@@ -139,6 +141,6 @@ int main()
 
     std::cout << "=== Tous les tests NSAP passent OK ===\n";
 
-    mq_unlink("/envqueuemsg");
+    env.close();
     return 0;
 }
