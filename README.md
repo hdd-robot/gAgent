@@ -30,6 +30,8 @@ The detailed documentation and tutorials are available in English (`doc/en/`) an
 - **Web visualization** - `agentview` HTTP+SVG, no external dependency
 - **CLI** - `agentmanager` to list, suspend, kill agents and search services
 - **Unit tests** - `MockTransport` to test protocols without fork or ZMQ
+- **Shared environment** - entries read, written and watched by agents, author noted by the platform, `EnvWatchBehaviour`, broadcast channel
+- **Several platforms per machine** - `GAGENT_INSTANCE`
 
 ---
 
@@ -69,6 +71,14 @@ communication uses **ZeroMQ PUSH/PULL** (local IPC or TCP across a cluster).
 
 ```bash
 sudo apt install build-essential cmake pkg-config flex bison libboost-all-dev libconfig++-dev libzmq3-dev nlohmann-json3-dev python3 python3-venv
+```
+
+Or, with GNU Guix, from the repository (build, tests and installation):
+
+```bash
+guix build -f guix.scm             # build and run the tests
+guix shell -D -f guix.scm          # development environment
+guix package -f guix.scm           # install into your profile
 ```
 
 Python side of LLM agents (optional):
@@ -282,6 +292,52 @@ whatever transport is injected. The agent's mailbox is then the only caller
 of `receive()`, from a thread of its own; a transport can also push incoming
 messages itself by implementing `bindPush(name, deliver)` (as `ZmqTransport`
 and `MockTransport` do).
+
+## Shared environment
+
+The environment is a shared space of **entries** that agents (and any
+other program) read, write and watch. An entry is an agent, an object or
+anything else: `{id, type, author, created_by, created_ms, modified_ms,
+version, expires_ms, attrs}`, with `attrs` a JSON object.
+
+- **Writes never block** the agent (ZeroMQ): `put`, `merge`, `unset`,
+  `remove`, with an optional lifetime (`ttl_ms`).
+- **The author is noted by the environment**, like the sender of an ACL
+  message: the name of the agent whose process writes. The camera agent
+  writing `cube-1` gives `author = camera`, `id = cube-1`.
+- **A global version number**: every agent sees the changes in the same
+  order; `GET`, `QUERY`, `SINCE <n>` and `JOURNAL` read the state and the
+  history.
+- **`EnvWatchBehaviour`** sleeps until a change passes its filter (type,
+  id, keys) and receives it in the agent's loop, with the old and new
+  values and the author; locally about one millisecond after the write.
+- **A broadcast channel** per space (`EnvClient::broadcast`).
+
+```cpp
+#include <gagent/env/EnvWatchBehaviour.hpp>
+
+gagent::platform::EnvClient env;
+env.put("cube-1", {{"color", "red"}}, {/*type*/ "object"});
+
+class Lookout : public gagent::EnvWatchBehaviour {
+public:
+    explicit Lookout(gagent::Agent* ag) : EnvWatchBehaviour(ag, filter()) {}
+    static gagent::platform::EnvFilter filter() {
+        gagent::platform::EnvFilter f;
+        f.type = "object";
+        return f;
+    }
+    void onEvent(const gagent::EnvEvent& ev) override {
+        std::cout << ev.kind << " " << ev.id << " by " << ev.author << "\n";
+    }
+};
+```
+
+Details: `doc/en/api/env.rst`.
+
+**Several platforms on one machine.** `GAGENT_INSTANCE=name` gives a
+platform, its agents and its environment their own sockets and queues
+(`/tmp/gagent_<name>_*`), so that two sessions or two test runs never mix.
 
 ---
 
@@ -514,11 +570,14 @@ cd build && ctest --output-on-failure
 | `two_agents_acl` | ZMQ integration | ~0.1s |
 | `test_nsap` | AMS integration | ~0.6s |
 | `test_acl` | ACL parser unit test | ~0.01s |
-| `test_platform` | Platform integration | ~0.01s |
+| `test_platform` | AMS + DF on a private platform, agent liveness | ~0.2s |
 | `test_contract_net` | ZMQ integration | ~0.5s |
 | `test_request` | ZMQ integration | ~3.4s |
 | `test_subscribe_notify` | ZMQ integration | ~14s |
 | `test_concurrent_send` | ZMQ integration | ~0.1s |
+| `test_robustness` | Stop, names and queues with real processes | ~6s |
+| `test_environment` | Shared environment: entries, author, events, watchers, journal, latency | ~17s |
+| `test_install_consumer` | External project using the installed library | ~6s |
 | `test_mock_transport` | **MockTransport unit test** | **~0.01s** |
 | `test_behaviours` | Behaviour life cycle | ~0.02s |
 | `test_clock_random` | Clocks, generator, laws, JSON trace | ~0.3s |

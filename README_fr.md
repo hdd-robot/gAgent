@@ -28,6 +28,8 @@ conçue pour la **planification neuro-symbolique** : combiner des agents symboli
 - **Visualisation web** - `agentview` HTTP+SVG, zéro dépendance externe
 - **CLI** - `agentmanager` pour lister, suspendre, tuer, chercher des services
 - **Tests unitaires** - `MockTransport` pour tester les protocoles sans fork ni ZMQ
+- **Environnement partagé** - entrées lues, écrites et surveillées par les agents, auteur noté par la plateforme, `EnvWatchBehaviour`, canal de diffusion
+- **Plusieurs plateformes par machine** - `GAGENT_INSTANCE`
 
 ---
 
@@ -68,6 +70,14 @@ cluster).
 
 ```bash
 sudo apt install build-essential cmake pkg-config flex bison libboost-all-dev libconfig++-dev libzmq3-dev nlohmann-json3-dev python3 python3-venv
+```
+
+Ou, avec GNU Guix, depuis le dépôt (construction, tests et installation) :
+
+```bash
+guix build -f guix.scm             # construire et lancer les tests
+guix shell -D -f guix.scm          # environnement de développement
+guix package -f guix.scm           # installer dans son profil
 ```
 
 Côté Python des agents LLM (facultatif) :
@@ -283,6 +293,55 @@ est alors le seul appelant de `receive()`, depuis un thread qui lui est propre ;
 un transport peut aussi pousser lui-même les messages entrants en
 implémentant `bindPush(name, deliver)` (c'est ce que font `ZmqTransport` et
 `MockTransport`).
+
+## Environnement partagé
+
+L'environnement est un espace partagé d'**entrées** que les agents (et
+tout autre programme) lisent, écrivent et surveillent. Une entrée est un
+agent, un objet ou autre chose : `{id, type, author, created_by,
+created_ms, modified_ms, version, expires_ms, attrs}`, où `attrs` est un
+objet JSON.
+
+- **Les écritures ne bloquent jamais** l'agent (ZeroMQ) : `put`, `merge`,
+  `unset`, `remove`, avec une durée de vie facultative (`ttl_ms`).
+- **L'auteur est noté par l'environnement**, comme l'expéditeur d'un
+  message ACL : le nom de l'agent dont le processus écrit. L'agent camera
+  qui écrit `cube-1` donne `author = camera`, `id = cube-1`.
+- **Un numéro de version global** : tous les agents voient les changements
+  dans le même ordre ; `GET`, `QUERY`, `SINCE <n>` et `JOURNAL` lisent
+  l'état et l'historique.
+- **`EnvWatchBehaviour`** dort jusqu'à ce qu'un changement passe son
+  filtre (type, id, clés) et le reçoit dans la boucle de l'agent, avec les
+  valeurs avant et après et l'auteur ; en local, environ une milliseconde
+  après l'écriture.
+- **Un canal de diffusion** par espace (`EnvClient::broadcast`).
+
+```cpp
+#include <gagent/env/EnvWatchBehaviour.hpp>
+
+gagent::platform::EnvClient env;
+env.put("cube-1", {{"color", "rouge"}}, {/*type*/ "object"});
+
+class Vigie : public gagent::EnvWatchBehaviour {
+public:
+    explicit Vigie(gagent::Agent* ag) : EnvWatchBehaviour(ag, filtre()) {}
+    static gagent::platform::EnvFilter filtre() {
+        gagent::platform::EnvFilter f;
+        f.type = "object";
+        return f;
+    }
+    void onEvent(const gagent::EnvEvent& ev) override {
+        std::cout << ev.kind << " " << ev.id << " par " << ev.author << "\n";
+    }
+};
+```
+
+Détails : `doc/api/env.rst`.
+
+**Plusieurs plateformes sur une machine.** `GAGENT_INSTANCE=nom` donne à
+une plateforme, à ses agents et à son environnement leurs propres sockets
+et files (`/tmp/gagent_<nom>_*`) : deux sessions ou deux séries de tests ne
+se mélangent jamais.
 
 ---
 
@@ -516,11 +575,14 @@ cd build && ctest --output-on-failure
 | `two_agents_acl` | Intégration ZMQ | ~0.1s |
 | `test_nsap` | Intégration AMS | ~0.6s |
 | `test_acl` | Unitaire ACL parser | ~0.01s |
-| `test_platform` | Intégration plateforme | ~0.01s |
+| `test_platform` | AMS + DF sur une plateforme privée, vivacité des agents | ~0.2s |
 | `test_contract_net` | Intégration ZMQ | ~0.5s |
 | `test_request` | Intégration ZMQ | ~3.4s |
 | `test_subscribe_notify` | Intégration ZMQ | ~14s |
 | `test_concurrent_send` | Intégration ZMQ | ~0.1s |
+| `test_robustness` | Arrêt, noms et files avec de vrais processus | ~6s |
+| `test_environment` | Environnement partagé : entrées, auteur, événements, watchers, journal, latence | ~17s |
+| `test_install_consumer` | Projet extérieur qui utilise la bibliothèque installée | ~6s |
 | `test_mock_transport` | **Unitaire MockTransport** | **~0.01s** |
 | `test_behaviours` | Cycle de vie des behaviours | ~0.02s |
 | `test_clock_random` | Horloges, générateur, lois, trace JSON | ~0.3s |
