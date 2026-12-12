@@ -8,6 +8,9 @@
  *   3. Timeout      : client -> REQUEST -> (pas de serveur)        -> timeout
  *   4. Failure      : client -> REQUEST -> server4 -> FAILURE       -> client
  *   5. AGREE+INFORM : client -> REQUEST -> server5 -> AGREE -> INFORM -> client
+ *   6. prepareRequest : le client fixe :language (et tente de changer le
+ *                      conversation-id) ; server6 reçoit le langage, la
+ *                      réponse revient quand même au client
  */
 
 #include <gagent/core/Agent.hpp>
@@ -36,6 +39,8 @@ struct Shared {
     int  failure_received;
     int  agree_received;
     char result[64];
+    char language6[32];
+    int  inform6_received;
 };
 
 static Shared* g_shared = nullptr;
@@ -250,6 +255,49 @@ public:
     void takeDown() override { acl_unlink("server5"); }
 };
 
+// -- Scénario 6 : prepareRequest -------------------------------------------------
+
+class LangRequester : public RequestInitiator {
+public:
+    LangRequester(Agent* ag)
+        : RequestInitiator(ag, "client6", "server6", "(+ 1 2)") {}
+
+    void prepareRequest(ACLMessage& req) override {
+        req.setLanguage("scheme");
+        req.setConversationId("ignored");   // remis par RequestInitiator
+    }
+    void handleInform(const ACLMessage&) override { g_shared->inform6_received++; }
+};
+
+class LangServer : public RequestParticipant {
+    int count_ = 0;
+public:
+    LangServer(Agent* ag) : RequestParticipant(ag, "server6", 300) {}
+
+    ACLMessage handleRequest(const ACLMessage& req) override {
+        count_++;
+        strncpy(g_shared->language6, req.getLanguage().c_str(),
+                sizeof(g_shared->language6) - 1);
+        auto reply = req.createReply(ACLMessage::Performative::INFORM);
+        reply.setSender(AgentIdentifier{"server6"});
+        reply.setContent("3");
+        return reply;
+    }
+    bool done() override { return count_ >= 1; }
+};
+
+class Client6Agent : public Agent {
+public:
+    void setup()    override { addBehaviour(new LangRequester(this)); }
+    void takeDown() override { acl_unlink("client6"); }
+};
+
+class Server6Agent : public Agent {
+public:
+    void setup()    override { addBehaviour(new LangServer(this)); }
+    void takeDown() override { acl_unlink("server6"); }
+};
+
 // -- Helpers -------------------------------------------------------------------
 
 static void run_check(bool cond, const std::string& label, int& ok, int& fail)
@@ -263,13 +311,13 @@ static void run_check(bool cond, const std::string& label, int& ok, int& fail)
 int main()
 {
     std::cout << "======================================================\n"
-              << " FIPA Request - cinq scénarios\n"
+              << " FIPA Request - six scénarios\n"
               << "======================================================\n\n";
 
     init_shared();
 
     for (auto n : {"client","server","client2","server2","client3","ghost",
-                   "client4","server4","client5","server5"})
+                   "client4","server4","client5","server5","client6","server6"})
         acl_unlink(n);
 
     AgentCore::initAgentSystem();
@@ -345,6 +393,20 @@ int main()
     run_check(g_shared->agree_received  == 1,          "client5 a reçu AGREE",               ok, fail);
     run_check(g_shared->inform_received == 2,          "client5 a reçu INFORM (après AGREE)",ok, fail);
     run_check(g_shared->timeout_received == 1,         "aucun timeout supplémentaire",       ok, fail);
+
+    // -- Scénario 6 : prepareRequest --------------------------------------------
+    std::cout << "\n--- Scénario 6 : prepareRequest (champ :language) ---\n";
+    {
+        Server6Agent server6; Client6Agent client6;
+        server6.init();
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        client6.init();
+        AgentCore::syncAgentSystem();
+        AgentCore::syncAgentSystem();
+    }
+    run_check(std::string(g_shared->language6) == "scheme", "server6 a reçu :language scheme", ok, fail);
+    run_check(g_shared->inform6_received == 1,  "client6 a reçu INFORM (conversation-id gardé)", ok, fail);
+    run_check(g_shared->timeout_received == 1,  "aucun timeout supplémentaire",                  ok, fail);
 
     // -- Bilan -----------------------------------------------------------------
     std::cout << "\n-----------------------------\n";

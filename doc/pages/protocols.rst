@@ -360,6 +360,9 @@ RequestInitiator
      - Requête non comprise.
    * - ``handleTimeout()``
      - Pas de réponse dans le délai imparti.
+   * - ``prepareRequest(req)``
+     - Juste avant l'envoi : compléter la REQUEST (par exemple
+       ``req.setLanguage("scheme")``). Le conversation-id est gardé.
 
 ``done()`` retourne ``true`` dès réception d'une réponse ou timeout.
 

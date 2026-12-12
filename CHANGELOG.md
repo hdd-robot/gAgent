@@ -13,6 +13,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   plans ; programme (cible `llm_guard_experiment`, avec
   `-DGAGENT_WITH_SPLANNER=ON`), problèmes, scripts de lancement et de bilan,
   et journaux bruts des 75 essais du 2 décembre 2026.
+- `RequestInitiator::prepareRequest(ACLMessage&)` : appelé juste avant
+  l'envoi de la REQUEST, pour en compléter les champs (`:language`,
+  `:encoding`...). Le conversation-id est gardé.
 
 ### Corrigé
 - Édition de liens : `libzmq` est transmis par la cible exportée

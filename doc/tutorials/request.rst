@@ -81,6 +81,10 @@ que les méthodes correspondant aux réponses qui vous intéressent.
    * - ``handleTimeout()``
      - Non
      - Aucune réponse dans le délai imparti
+   * - ``prepareRequest(req)``
+     - Non
+     - Juste avant l'envoi : pour compléter la demande, par exemple
+       ``req.setLanguage("scheme")`` (le conversation-id ne change pas)
 
 **Exemple - demander un calcul :**
 

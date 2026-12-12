@@ -80,6 +80,10 @@ implement the methods for the answers you care about.
    * - ``handleTimeout()``
      - No
      - No answer within the allowed time
+   * - ``prepareRequest(req)``
+     - No
+     - Just before sending: to complete the request, for example
+       ``req.setLanguage("scheme")`` (the conversation-id does not change)
 
 **Example - asking for a computation:**
 

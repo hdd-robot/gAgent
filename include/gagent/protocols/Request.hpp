@@ -35,6 +35,10 @@
  *      void handleRefuse(const ACLMessage& msg) override {
  *          std::cout << "Refusé : " << msg.getContent() << "\n";
  *      }
+ *      // Facultatif : compléter la REQUEST avant l'envoi
+ *      void prepareRequest(ACLMessage& req) override {
+ *          req.setLanguage("scheme");
+ *      }
  *  };
  *
  *  // Participant
@@ -129,6 +133,11 @@ public:
             if (!ontology_.empty()) req.setOntology(ontology_);
             req.setProtocol("fipa-request");
 
+            prepareRequest(req);
+            // La réponse est aiguillée vers ce behaviour par son
+            // conversation-id : il ne peut pas être changé.
+            req.setConversationId(conv_id_);
+
             this_agent->transport().send(target_, req);
             deadline_ = now() + std::chrono::milliseconds(timeout_ms_);
             state_ = WAIT_RESPONSE;
@@ -168,6 +177,15 @@ public:
     bool done() override { return done_; }
 
     // -- Callbacks à surcharger ----------------------------------------------
+
+    /**
+     * Appelé juste avant l'envoi de la REQUEST, déjà remplie (expéditeur,
+     * destinataire, contenu, ontologie, protocole) : pour compléter ou
+     * changer un champ, par exemple req.setLanguage("scheme"). Le
+     * conversation-id est remis après l'appel : la réponse doit revenir à
+     * ce behaviour.
+     */
+    virtual void prepareRequest(ACLMessage& /*req*/) {}
 
     /** Appelé quand la requête est acceptée (traitement en cours). */
     virtual void handleAgree(const ACLMessage&) {}

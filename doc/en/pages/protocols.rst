@@ -362,6 +362,9 @@ RequestInitiator
      - Request not understood.
    * - ``handleTimeout()``
      - No answer within the allowed time.
+   * - ``prepareRequest(req)``
+     - Just before sending: complete the REQUEST (for example
+       ``req.setLanguage("scheme")``). The conversation-id is kept.
 
 ``done()`` returns ``true`` as soon as an answer is received or on
 timeout.
