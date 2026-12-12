@@ -54,6 +54,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   change.
 - Test `test_environment` : chaque défaut et chaque ajout ci-dessus, avec
   de vrais processus.
+- `guix.scm` : paquet Guix construit depuis le dépôt (`guix build -f
+  guix.scm`, `guix shell -D -f guix.scm`), tests compris ; Boost,
+  libconfig, nlohmann-json et ZeroMQ propagés (en-têtes publics).
 - `EnvSubscription::resync()` : repartir de l'état complet (un `reset`).
 - `Agent::addStopHook()` (fonctions appelées à l'arrêt de l'agent, par
   exemple pour arrêter le thread d'un behaviour) et
