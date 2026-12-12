@@ -15,6 +15,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   et journaux bruts des 75 essais du 2 décembre 2026.
 
 ### Corrigé
+- Édition de liens : `libzmq` est transmis par la cible exportée
+  `gAgent::gagent` (lien `PUBLIC`, retrouvé par `gAgentConfig.cmake`).
+  Un programme qui incluait `AclMQ.hpp` ou `Request.hpp` échouait avec
+  « DSO missing from command line ». Test `test_install_consumer` :
+  gAgent installé, projet extérieur construit avec `find_package` seul.
 - Serveur de migration (`AgentFactory::startMigrationServer`) : un thread
   par connexion, ligne `ARRIVE` lue en 5 s au plus et limitée à 4 Ko ; un
   client muet ou une ligne sans fin ne bloque plus les migrations et

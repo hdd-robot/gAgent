@@ -2,6 +2,12 @@ find_package(Boost COMPONENTS thread system filesystem REQUIRED)
 find_package(Threads REQUIRED)
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(ZMQ REQUIRED libzmq)
+# Cible importée de libzmq, liée en PUBLIC : AclMQ.hpp (en-tête public)
+# appelle ZeroMQ dans des fonctions inline, donc tout programme qui l'inclut
+# doit être lié à libzmq. gAgentConfig.cmake recrée cette cible chez
+# l'utilisateur. Préfixe propre à gAgent : pas de conflit avec un
+# PkgConfig::ZMQ du projet appelant.
+pkg_check_modules(gAgent_ZMQ REQUIRED IMPORTED_TARGET libzmq)
 find_package(FLEX REQUIRED)
 find_package(BISON REQUIRED)
 # JSON du protocole PythonBehaviour (paquet nlohmann-json3-dev ; en-têtes seuls,
@@ -77,11 +83,9 @@ target_include_directories(gagent
 )
 
 target_link_libraries(gagent
-    PUBLIC  Boost::system Boost::thread
-    PRIVATE Threads::Threads config++ rt ${ZMQ_LIBRARIES} nlohmann_json::nlohmann_json
+    PUBLIC  Boost::system Boost::thread PkgConfig::gAgent_ZMQ
+    PRIVATE Threads::Threads config++ rt nlohmann_json::nlohmann_json
 )
-
-target_include_directories(gagent PRIVATE ${ZMQ_INCLUDE_DIRS})
 
 # -- Installation ------------------------------------------------------------
 include(CMakePackageConfigHelpers)

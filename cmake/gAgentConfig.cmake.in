@@ -11,5 +11,11 @@ endif()
 include(CMakeFindDependencyMacro)
 find_dependency(Boost COMPONENTS system thread)
 
+# libzmq : les en-têtes publics de messagerie (AclMQ.hpp) l'appellent.
+find_dependency(PkgConfig)
+if(NOT TARGET PkgConfig::gAgent_ZMQ)
+    pkg_check_modules(gAgent_ZMQ REQUIRED IMPORTED_TARGET libzmq)
+endif()
+
 include("${CMAKE_CURRENT_LIST_DIR}/gAgentTargets.cmake")
 check_required_components(gAgent)

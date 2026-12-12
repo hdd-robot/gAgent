@@ -63,6 +63,16 @@ add_gagent_test(test_propose           test_propose.cpp)
 add_gagent_test(test_sim_determinism   test_sim_determinism.cpp)
 add_gagent_test(test_sim_protocols     test_sim_protocols.cpp)
 
+# Projet extérieur : gAgent installé, find_package(gAgent) et gAgent::gagent
+# seuls suffisent (libzmq transmis par la cible exportée).
+add_test(NAME test_install_consumer
+         COMMAND ${CMAKE_COMMAND}
+                 -DBUILD_DIR=${CMAKE_BINARY_DIR}
+                 -DSRC=${CMAKE_CURRENT_SOURCE_DIR}/consumer
+                 -DWORK=${CMAKE_CURRENT_BINARY_DIR}/install_consumer
+                 -P ${CMAKE_CURRENT_SOURCE_DIR}/install_consumer.cmake)
+set_tests_properties(test_install_consumer PROPERTIES TIMEOUT 300)
+
 # PythonBehaviour v2 : scripts factices dans tests/python/ (pas de vrai LLM)
 find_package(nlohmann_json 3.2 REQUIRED)
 add_gagent_test(test_python_behaviour  test_python_behaviour.cpp)
