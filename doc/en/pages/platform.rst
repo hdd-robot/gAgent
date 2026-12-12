@@ -109,6 +109,11 @@ Protocol (Unix socket ``/tmp/gagent_ams.sock``)
    <- <name> <pid> <mq_address> <state>
    <- ...
 
+A dead local agent (its process no longer exists, or its pid was taken by
+another process) is removed by ``LOOKUP`` and ``LIST``, and its name can be
+taken again by ``REGISTER``: an agent killed and restarted under the same
+name is accepted. An unknown pid (``-1``) is never declared dead.
+
 Valid states: ``active`` | ``suspended`` | ``waiting`` | ``deleted``
 
 Python example (test/script)

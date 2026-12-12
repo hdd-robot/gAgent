@@ -38,6 +38,13 @@ add_gagent_test(two_agents_acl     two_agents_acl.cpp)
 add_gagent_test(test_nsap          test_nsap.cpp)
 add_gagent_test(test_acl           test_acl.cpp)
 add_gagent_test(test_platform      test_platform.cpp)
+# Le test lance sa propre plateforme (instance privée) quand elle est construite.
+if(BUILD_PLATFORM)
+    target_compile_definitions(test_platform PRIVATE
+        GAGENT_PLATFORM_BIN="$<TARGET_FILE:gAgentPlatform>")
+    add_dependencies(test_platform gAgentPlatform)
+    set_tests_properties(test_platform PROPERTIES TIMEOUT 60)
+endif()
 add_gagent_test(test_contract_net      test_contract_net.cpp)
 add_gagent_test(test_subscribe_notify  test_subscribe_notify.cpp)
 add_gagent_test(test_request           test_request.cpp)

@@ -1,17 +1,29 @@
 /*
  * test_platform.cpp - Tests d'intégration AMS + DF
  *
- * Requiert agentplatform en cours d'exécution.
- * Si la plateforme est absente, les tests sont ignorés (skip).
+ * Lance sa propre plateforme (GAGENT_PLATFORM_BIN, fixé par CMake) sous une
+ * instance privée (GAGENT_INSTANCE=tp<pid>), puis l'arrête. Sans
+ * GAGENT_PLATFORM_BIN : utilise une plateforme déjà lancée, ou ignore les
+ * tests (skip) si elle est absente.
  *
  * Vérifie :
  *   AMS : register, double-register, lookup, setstate, deregister, list
  *   DF  : register service, search par type, search par type+ontologie,
  *         deregister, joker *
+ *   AMS, vivacité : agent mort retiré, nom d'un agent mort repris, pid
+ *         inconnu (-1) jamais déclaré mort
  */
 
 #include <iostream>
 #include <cassert>
+#include <csignal>
+#include <cstdlib>
+#include <string>
+#include <thread>
+#include <chrono>
+
+#include <sys/wait.h>
+#include <unistd.h>
 
 #include <gagent/platform/AMSClient.hpp>
 #include <gagent/platform/DFClient.hpp>
@@ -61,21 +73,24 @@ static void test_ams()
     AMSClient ams;
 
     // register
-    bool r1 = ams.registerAgent("test-alice", 1001, "/acl_test_alice");
+    // Le pid doit être celui d'un processus vivant (l'AMS retire les agents
+    // locaux morts) : celui du test.
+    const int me = static_cast<int>(::getpid());
+    bool r1 = ams.registerAgent("test-alice", me, "/acl_test_alice");
     CHECK(r1, "registerAgent alice -> OK");
 
     // double register -> doit échouer
-    bool r2 = ams.registerAgent("test-alice", 1001, "/acl_test_alice");
+    bool r2 = ams.registerAgent("test-alice", me, "/acl_test_alice");
     CHECK(!r2, "double register -> ERROR");
 
     // register bob
-    ams.registerAgent("test-bob", 1002, "/acl_test_bob");
+    ams.registerAgent("test-bob", me, "/acl_test_bob");
 
     // lookup existant
     auto info = ams.lookup("test-alice");
     CHECK(info.has_value(),              "lookup alice -> trouvé");
     CHECK(info->name    == "test-alice", "lookup alice -> nom correct");
-    CHECK(info->pid     == 1001,         "lookup alice -> pid correct");
+    CHECK(info->pid     == me,           "lookup alice -> pid correct");
     CHECK(info->address == "/acl_test_alice", "lookup alice -> adresse correcte");
     CHECK(info->state   == "active",     "lookup alice -> état active");
 
@@ -112,6 +127,85 @@ static void test_ams()
 
     // nettoyage
     ams.deregisterAgent("test-bob");
+}
+
+// -- Vivacité des agents locaux ------------------------------------------------
+
+// pid d'un processus qui vient de se terminer (et dont le pid est libre).
+static int dead_pid()
+{
+    pid_t p = ::fork();
+    if (p == 0) _exit(0);
+    ::waitpid(p, nullptr, 0);
+    return static_cast<int>(p);
+}
+
+static void test_ams_liveness()
+{
+    std::cout << "\n-- AMS : vivacité\n";
+    AMSClient ams;
+
+    // Agent mort : retiré par LOOKUP.
+    ams.registerAgent("test-mort", dead_pid(), "/acl_test_mort");
+    CHECK(!ams.lookup("test-mort").has_value(), "lookup d'un agent mort -> retiré");
+
+    // Agent tué puis relancé sous le même nom : le nom est repris.
+    bool first  = ams.registerAgent("test-relance", dead_pid(), "/acl_test_relance");
+    bool second = ams.registerAgent("test-relance", static_cast<int>(::getpid()),
+                                    "/acl_test_relance");
+    CHECK(first && second, "nom d'un agent mort repris par un agent vivant");
+    auto r = ams.lookup("test-relance");
+    CHECK(r && r->pid == static_cast<int>(::getpid()), "... avec le pid du nouvel agent");
+    ams.deregisterAgent("test-relance");
+
+    // Pid inconnu (-1) : jamais déclaré mort (kill(-1, 0) n'a pas de sens).
+    ams.registerAgent("test-sans-pid", -1, "/acl_test_sans_pid");
+    CHECK(ams.lookup("test-sans-pid").has_value(), "pid -1 : gardé");
+    CHECK(!ams.registerAgent("test-sans-pid", static_cast<int>(::getpid()), "/x"),
+          "pid -1 : nom non repris");
+    ams.deregisterAgent("test-sans-pid");
+}
+
+// -- Plateforme privée ----------------------------------------------------------
+
+static pid_t g_platform = -1;
+
+// Lance agentplatform sous une instance privée ; vrai s'il répond.
+static bool start_platform(const char* bin)
+{
+    std::string inst = "tp" + std::to_string(::getpid());
+    ::setenv("GAGENT_INSTANCE", inst.c_str(), 1);
+    std::cout.flush();   // sinon le fils réécrit le tampon hérité
+    g_platform = ::fork();
+    if (g_platform == 0) {
+        ::setpgid(0, 0);
+        if (!std::freopen("/dev/null", "r", stdin)) _exit(126);
+        if (!std::freopen("/dev/null", "w", stdout)) _exit(126);
+        ::execl(bin, "agentplatform", static_cast<char*>(nullptr));
+        _exit(127);
+    }
+    for (int i = 0; i < 50; ++i) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        if (AMSClient().registerAgent("__probe__", -1, "/p")) {
+            AMSClient().deregisterAgent("__probe__");
+            return true;
+        }
+    }
+    return false;
+}
+
+static void stop_platform()
+{
+    if (g_platform <= 0) return;
+    ::kill(g_platform, SIGTERM);
+    int st = 0;
+    for (int i = 0; i < 30 && ::waitpid(g_platform, &st, WNOHANG) == 0; ++i)
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    if (::waitpid(g_platform, &st, WNOHANG) == 0) {
+        ::kill(g_platform, SIGKILL);
+        ::waitpid(g_platform, &st, 0);
+    }
+    g_platform = -1;
 }
 
 // -- Tests DF -----------------------------------------------------------------
@@ -173,7 +267,13 @@ static void test_df()
 int main()
 {
     std::cout << "=== Tests plateforme AMS + DF ===\n";
-    std::cout << "(agentplatform doit être lancé)\n";
+#ifdef GAGENT_PLATFORM_BIN
+    if (!start_platform(GAGENT_PLATFORM_BIN)) {
+        std::cerr << "[FAIL] " GAGENT_PLATFORM_BIN " ne répond pas\n";
+        stop_platform();
+        return 1;
+    }
+#endif
 
     if (!platform_available()) {
         std::cout << "\n[SKIP] agentplatform non disponible - tests ignorés\n";
@@ -183,7 +283,9 @@ int main()
     }
 
     test_ams();
+    test_ams_liveness();
     test_df();
+    stop_platform();
 
     std::cout << "\n-----------------------------\n";
     std::cout << "Résultat : " << passed << " OK, "

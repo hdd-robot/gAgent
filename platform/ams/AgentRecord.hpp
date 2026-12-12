@@ -19,6 +19,10 @@ struct AgentRecord {
     int         pid = -1;   // PID du processus child
     std::string state;      // active | suspended | waiting | deleted
     std::string slave_ip;   // IP de la plateforme esclave (vide = local)
+    // Date de démarrage du processus local (champ 22 de /proc/<pid>/stat),
+    // notée à l'enregistrement : avec le pid, elle reconnaît un processus
+    // même si son pid est réutilisé. 0 : inconnue.
+    unsigned long long start = 0;
 };
 
 } // namespace platform

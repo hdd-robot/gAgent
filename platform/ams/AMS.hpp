@@ -28,7 +28,8 @@ class SlaveRegistry;
 
 class AMS {
 public:
-    // Enregistre un agent - retourne false si le nom est déjà pris
+    // Enregistre un agent - retourne false si le nom est déjà pris par un
+    // agent vivant (le nom d'un agent local mort est repris)
     bool registerAgent(const AgentRecord& rec);
 
     // Enregistre ou met à jour l'endpoint de routage d'un agent
@@ -43,6 +44,17 @@ public:
 
     // Cherche un agent par nom
     std::optional<AgentRecord> lookup(const std::string& name) const;
+
+    // Comme lookup(), mais un agent local mort est retiré (et absent).
+    std::optional<AgentRecord> lookupAlive(const std::string& name);
+
+    // Retire les agents locaux morts ; rend leur nombre.
+    std::size_t purgeDead();
+
+    // Vrai si <rec> est un agent local dont le processus n'existe plus
+    // (ou dont le pid a été repris par un autre processus). Un agent
+    // distant ou de pid inconnu (<= 0) n'est jamais déclaré mort.
+    static bool isDead(const AgentRecord& rec);
 
     // Met à jour l'état d'un agent
     bool setState(const std::string& name, const std::string& state);

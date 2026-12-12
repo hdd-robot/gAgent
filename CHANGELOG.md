@@ -165,6 +165,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Un agent migré retire son entrée de l'environnement de départ.
 - `agentplatform` ignore SIGPIPE : un client parti avant la réponse de
   l'AMS ou du DF arrêtait toute la plateforme.
+- AMS : le nom d'un agent local mort (crash, `kill -9`) est repris par
+  `REGISTER` ; un agent relancé sous le même nom était refusé (et s'arrêtait
+  avant `setup()`). Un pid repris par un autre processus est reconnu (date
+  de démarrage du processus), un pid inconnu (`-1`) n'est jamais déclaré
+  mort, et `LOOKUP` vérifie et retire sous le même verrou.
+- `test_platform` lance sa propre plateforme (instance privée) au lieu
+  d'être ignoré sans plateforme ; il inscrivait un faux pid, retiré par
+  l'AMS comme agent mort.
 
 ## [2.0.1] - 2026-11-28
 

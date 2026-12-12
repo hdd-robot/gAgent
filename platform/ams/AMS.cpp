@@ -10,12 +10,53 @@
 #include <signal.h>
 #include <cerrno>
 
-#include <sstream>
+#include <cstdlib>
 #include <cstring>
+#include <fstream>
+#include <sstream>
 #include <thread>
 
 namespace gagent {
 namespace platform {
+
+namespace {
+
+// Date de démarrage d'un processus (champ 22 de /proc/<pid>/stat) ; 0 si
+// le processus n'existe pas ou si /proc est illisible.
+unsigned long long proc_start(int pid)
+{
+    std::ifstream f("/proc/" + std::to_string(pid) + "/stat");
+    std::string stat;
+    if (!f || !std::getline(f, stat)) return 0;
+    auto rp = stat.rfind(')');
+    if (rp == std::string::npos || rp + 2 > stat.size()) return 0;
+    std::istringstream ss(stat.substr(rp + 2));
+    std::string field;
+    for (int i = 3; i <= 22 && ss >> field; ++i)
+        if (i == 22) return std::strtoull(field.c_str(), nullptr, 10);
+    return 0;
+}
+
+// Complète un enregistrement local avec la date de démarrage du processus.
+AgentRecord with_start(AgentRecord rec)
+{
+    if (rec.slave_ip.empty() && rec.pid > 0) rec.start = proc_start(rec.pid);
+    return rec;
+}
+
+} // namespace
+
+bool AMS::isDead(const AgentRecord& rec)
+{
+    if (!rec.slave_ip.empty() || rec.pid <= 0) return false;
+    if (::kill(rec.pid, 0) < 0 && errno == ESRCH) return true;
+    // pid repris par un autre processus depuis l'enregistrement
+    if (rec.start != 0) {
+        unsigned long long now = proc_start(rec.pid);
+        if (now != 0 && now != rec.start) return true;
+    }
+    return false;
+}
 
 /* ------------------------------------------------------------------ */
 /* Gestionnaire de connexion (partagé Unix + TCP)                      */
@@ -47,13 +88,8 @@ void AMS::handle_client(int fd, const std::string& peer_ip)
     } else if (cmd == "LOOKUP") {
         std::string name;
         ss >> name;
-        auto rec = lookup(name);
-        // Pour les agents locaux, vérifier la vivacité via kill()
-        if (rec && rec->slave_ip.empty()
-                && ::kill(rec->pid, 0) < 0 && errno == ESRCH) {
-            deregisterAgent(name);
-            rec = std::nullopt;
-        }
+        // Un agent local mort est retiré au passage.
+        auto rec = lookupAlive(name);
         if (rec) {
             std::string slave = rec->slave_ip.empty() ? "-" : rec->slave_ip;
             write_str(fd, "OK " + rec->name + " "
@@ -71,20 +107,7 @@ void AMS::handle_client(int fd, const std::string& peer_ip)
 
     } else if (cmd == "LIST") {
         // Purge les agents locaux morts
-        {
-            std::lock_guard<std::mutex> lk(mutex_);
-            for (auto it = registry_.begin(); it != registry_.end(); ) {
-                auto& r = it->second;
-                if (r.slave_ip.empty()
-                        && ::kill(r.pid, 0) < 0 && errno == ESRCH) {
-                    std::cout << "[AMS] purge (mort) : " << r.name
-                              << " (pid=" << r.pid << ")\n";
-                    it = registry_.erase(it);
-                } else {
-                    ++it;
-                }
-            }
-        }
+        purgeDead();
         std::lock_guard<std::mutex> lk(mutex_);
         std::string resp = "OK " + std::to_string(registry_.size()) + "\n";
         for (auto& [n, r] : registry_) {
@@ -243,12 +266,20 @@ void AMS::serve_tcp(int port)
 
 /* ------------------------------------------------------------------ */
 
-bool AMS::registerAgent(const AgentRecord& rec)
+bool AMS::registerAgent(const AgentRecord& rec_in)
 {
+    AgentRecord rec = with_start(rec_in);
     std::lock_guard<std::mutex> lk(mutex_);
-    if (registry_.count(rec.name)) {
-        std::cerr << "[AMS] nom déjà enregistré : " << rec.name << "\n";
-        return false;
+    auto it = registry_.find(rec.name);
+    if (it != registry_.end()) {
+        // Nom tenu par un agent mort (crash, kill -9) : repris, sinon
+        // l'agent relancé sous ce nom serait refusé.
+        if (!isDead(it->second)) {
+            std::cerr << "[AMS] nom déjà enregistré : " << rec.name << "\n";
+            return false;
+        }
+        std::cout << "[AMS] nom repris (ancien agent mort, pid="
+                  << it->second.pid << ") : " << rec.name << "\n";
     }
     registry_[rec.name] = rec;
     std::cout << "[AMS] enregistré : " << rec.name
@@ -259,8 +290,9 @@ bool AMS::registerAgent(const AgentRecord& rec)
     return true;
 }
 
-void AMS::registerEndpoint(const AgentRecord& rec)
+void AMS::registerEndpoint(const AgentRecord& rec_in)
 {
+    AgentRecord rec = with_start(rec_in);
     std::lock_guard<std::mutex> lk(mutex_);
     registry_[rec.name] = rec;   // crée ou écrase l'entrée
     std::cout << "[AMS] endpoint enregistré : " << rec.name
@@ -289,6 +321,37 @@ void AMS::deregisterSlave(const std::string& slave_ip)
             ++it;
         }
     }
+}
+
+std::optional<AgentRecord> AMS::lookupAlive(const std::string& name)
+{
+    std::lock_guard<std::mutex> lk(mutex_);
+    auto it = registry_.find(name);
+    if (it == registry_.end()) return std::nullopt;
+    if (isDead(it->second)) {
+        std::cout << "[AMS] purge (mort) : " << name
+                  << " (pid=" << it->second.pid << ")\n";
+        registry_.erase(it);
+        return std::nullopt;
+    }
+    return it->second;
+}
+
+std::size_t AMS::purgeDead()
+{
+    std::lock_guard<std::mutex> lk(mutex_);
+    std::size_t n = 0;
+    for (auto it = registry_.begin(); it != registry_.end(); ) {
+        if (isDead(it->second)) {
+            std::cout << "[AMS] purge (mort) : " << it->second.name
+                      << " (pid=" << it->second.pid << ")\n";
+            it = registry_.erase(it);
+            ++n;
+        } else {
+            ++it;
+        }
+    }
+    return n;
 }
 
 std::optional<AgentRecord> AMS::lookup(const std::string& name) const
