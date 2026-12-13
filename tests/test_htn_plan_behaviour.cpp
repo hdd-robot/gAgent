@@ -16,14 +16,17 @@
  *    7. annulation pendant le calcul : Cancelled à l'instant de cancel()
  *    8. tâches déjà faites : plan vide, succès sans action
  *    9. but impossible (box1 a disparu) : échec "unsolvable"
- *   10. robot ramené dans le hall une fois, la méthode m-deliver déjà
- *       commencée : avec restartIfStuck, replanification des tâches de
- *       départ, succès
- *   11. perturbation à chaque pas : échec après max_replans
+ *   10. robot ramené dans le hall juste après être entré dans la cuisine :
+ *       réparation hiérarchique (le reste garde (goto kitchen), H-Planner
+ *       1.0.1), succès
+ *   11. box1 reposée dans la cuisine juste après son chargement : le reste
+ *       de m-deliver n'a plus de plan ; avec restartIfStuck, replanification
+ *       des tâches de départ, succès ; sans, échec
+ *   12. perturbation à chaque pas : échec après max_replans
  *  Temps réel (RealExecutor) : calcul sur un worker, fin des actions et
  *  annulation depuis d'autres threads
- *   12. actions terminées par un thread (stepFinished), succès
- *   13. cancel() depuis un autre thread pendant une action : Cancelled
+ *   13. actions terminées par un thread (stepFinished), succès
+ *   14. cancel() depuis un autre thread pendant une action : Cancelled
  */
 
 #include <gagent/core/Agent.hpp>
@@ -296,7 +299,7 @@ int main()
               "échec : " + r->reason);
     }
 
-    std::cout << "\n--- 10. Robot ramené dans le hall une fois (restartIfStuck) ---\n";
+    std::cout << "\n--- 10. Robot ramené dans le hall : réparation hiérarchique ---\n";
     {
         World w = World::start();
         Robot* r = nullptr;
@@ -309,12 +312,38 @@ int main()
             }
             return s;
         };
-        run(r, [&](Agent* a) { return new Robot(a, htn, w, opts(), exec, true); });
+        run(r, [&](Agent* a) { return new Robot(a, htn, w, opts(), exec); });
         check(r->end == PlanOutcome::Succeeded && w.delivered() && r->replans() == 1,
-              "réparation impossible (m-deliver commencée), tâches de départ replanifiées : succès");
+              "une replanification de ce qui reste, succès");
+        check(r->done_actions.size() == 12 && r->done_actions[1] == "(move hall kitchen)",
+              "le reste ramène le robot dans la cuisine : (move hall kitchen) refait, 12 actions");
     }
 
-    std::cout << "\n--- 11. Perturbation à chaque pas ---\n";
+    std::cout << "\n--- 11. box1 reposée après son chargement (restartIfStuck) ---\n";
+    {
+        for (bool restart : {true, false}) {
+            World w = World::start();
+            Robot* r = nullptr;
+            bool put_back = false;
+            auto exec = [&put_back](Robot& self, const HtnPlan::Action& a) {
+                StepStatus s = self.perform(a);
+                if (a.text() == "(load box1 kitchen)" && !put_back) {
+                    put_back = true;
+                    self.world.move("(carrying box1)", "(parcel-at box1 kitchen)");
+                }
+                return s;
+            };
+            run(r, [&](Agent* a) { return new Robot(a, htn, w, opts(), exec, restart); });
+            if (restart)
+                check(r->end == PlanOutcome::Succeeded && w.delivered() && r->replans() == 1,
+                      "avec restartIfStuck : tâches de départ replanifiées, succès");
+            else
+                check(r->end == PlanOutcome::Failed && contains(r->reason, "unsolvable"),
+                      "sans : le reste de m-deliver ((unload box1 office) sans colis) n'a pas de plan");
+        }
+    }
+
+    std::cout << "\n--- 12. Perturbation à chaque pas ---\n";
     {
         World w = World::start();
         Robot* r = nullptr;
@@ -326,12 +355,12 @@ int main()
             if (a.text() == "(move hall kitchen)") self.world.move("(robot-at kitchen)", "(robot-at hall)");
             return s;
         };
-        run(r, [&](Agent* a) { return new Robot(a, htn, w, o, exec, true); });
+        run(r, [&](Agent* a) { return new Robot(a, htn, w, o, exec); });
         check(r->end == PlanOutcome::Failed && r->replans() == 3 && contains(r->reason, "replanifications"),
               "échec après 3 replanifications (" + r->reason + ")");
     }
 
-    std::cout << "\n--- 12. Temps réel : actions terminées par un thread ---\n";
+    std::cout << "\n--- 13. Temps réel : actions terminées par un thread ---\n";
     {
         World w = World::start();
         std::vector<std::thread> workers;
@@ -357,7 +386,7 @@ int main()
               "succès en temps réel (" + std::to_string(r->done_actions.size()) + " actions par des threads)");
     }
 
-    std::cout << "\n--- 13. Temps réel : cancel() depuis un autre thread ---\n";
+    std::cout << "\n--- 14. Temps réel : cancel() depuis un autre thread ---\n";
     {
         World w = World::start();
         Robot* r = nullptr;

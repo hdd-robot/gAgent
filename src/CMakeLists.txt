@@ -156,7 +156,7 @@ endif()
 # en C++20 (exigence transmise par hplanner::hplanner), l'en-tête public
 # HtnPlanner.hpp reste en C++17 et n'expose aucun type de H-Planner.
 if(GAGENT_WITH_HPLANNER)
-    find_package(H-Planner 1 REQUIRED)
+    find_package(H-Planner 1.0.1 REQUIRED)
     add_library(gagent_hplanner SHARED planning/HtnPlanner.cpp planning/HtnPlanBehaviour.cpp)
     target_link_libraries(gagent_hplanner
         PUBLIC  gagent

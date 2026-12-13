@@ -64,7 +64,7 @@ links.  It provides the @command{s-planner} command and a C++ library.")
 (define h-planner
   (package
     (name "h-planner")
-    (version "1.0.0")
+    (version "1.0.1")
     (source (origin
               (method git-fetch)
               (uri (git-reference
@@ -73,7 +73,7 @@ links.  It provides the @command{s-planner} command and a C++ library.")
               (file-name (git-file-name name version))
               (sha256
                (base32
-                "1kjjc5wv3cf1dvhwxlfacsfqqizf7m4gl258pjxbv5ikqhfvxqza"))))
+                "0xznbpmh4c5pjcyjl1zw9j5w0g4v7c209j5ij84f8wln8bhi7yby"))))
     (build-system cmake-build-system)
     (arguments
      (list
