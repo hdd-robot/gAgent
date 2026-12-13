@@ -28,6 +28,7 @@ symboliques (HTN/PDDL) et d'agents neuraux (LLM).
    pages/python_agent
    pages/planning
    pages/htn
+   pages/epistemic
    pages/behaviours
    pages/messaging
    pages/logging

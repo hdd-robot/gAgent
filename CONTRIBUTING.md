@@ -66,7 +66,9 @@ Le module optionnel `gagent_splanner` (validation de plans PDDL) demande
 en plus S-Planner installé, et l'option `-DGAGENT_WITH_SPLANNER=ON`. Le
 module optionnel `gagent_hplanner` (planification hiérarchique HTN) demande
 H-Planner installé, un compilateur C++20 pour ce seul module, et l'option
-`-DGAGENT_WITH_HPLANNER=ON`.
+`-DGAGENT_WITH_HPLANNER=ON`. Le module optionnel `gagent_eplanner`
+(planification épistémique) demande E-Planner installé, et l'option
+`-DGAGENT_WITH_EPLANNER=ON`.
 
 ### Compiler et tester
 

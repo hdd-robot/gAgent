@@ -1,0 +1,36 @@
+; Réunion : un agent qui sait dans quelle salle a lieu la réunion peut le
+; dire à un autre agent en privé (tell), ou l'annoncer à tous (announce).
+; (room-a) : la réunion a lieu en salle A (sinon, en salle B).
+(define (domain meeting)
+    (:requirements
+        :equality :lists :list-comprehensions :partial-observability
+        :general-preconditions :knowing-whether
+    )
+
+    (:action-type-libraries messages)
+
+    (:predicates (room-a))
+
+    ; L'événement vide : ce que croient voir les agents qui ne remarquent rien.
+    (:event nil)
+
+    ; Dire en privé : l'émetteur sait que la réunion est en salle A.
+    (:event e-tell
+        :parameters (?i - agent)
+        :precondition (and (room-a) ([?i] (room-a)))
+    )
+
+    (:action tell
+        :parameters (?i ?j - agent | (/= ?i ?j))
+        :action-type (private-announcement (e-tell ?i) (nil))
+        :observability-conditions
+            (:and (?i Fully) (?j Fully) (default Oblivious))
+    )
+
+    ; Annoncer à tous.
+    (:action announce
+        :parameters (?i - agent)
+        :action-type (public-announcement (e-tell ?i))
+        :observability-conditions (default Fully)
+    )
+)

@@ -38,6 +38,7 @@ dist/
 |   +-- libgagent.so        < bibliothèque à lier dans vos projets
 |   +-- libgagent_splanner.so < validateur de plans PDDL (gAgent::gagent_splanner)
 |   +-- libgagent_hplanner.so < planification hiérarchique HTN (gAgent::gagent_hplanner)
+|   +-- libgagent_eplanner.so < planification épistémique (gAgent::gagent_eplanner)
 |   +-- cmake/gAgent/       < fichiers CMake pour find_package(gAgent)
 |
 +-- bin/

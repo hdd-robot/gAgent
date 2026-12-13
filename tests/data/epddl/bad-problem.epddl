@@ -1,0 +1,7 @@
+; Erreur de syntaxe : parenthèse fermante en trop dans l'état initial.
+(define (problem bad) (:domain meeting)
+    (:requirements :finitary-S5-theories :modal-goals)
+    (:agents alice bob)
+    (:init (room-a)))
+    (:goal ([bob] (room-a)))
+)

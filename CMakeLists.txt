@@ -32,6 +32,9 @@ option(GAGENT_WITH_SPLANNER "Build gagent_splanner (PDDL plan validator, needs S
 # Planification hiérarchique HTN (bibliothèque gagent_hplanner), avec le
 # planificateur H-Planner installé (find_package(H-Planner)).
 option(GAGENT_WITH_HPLANNER "Build gagent_hplanner (HTN planning, needs H-Planner)" OFF)
+# Planification épistémique (bibliothèque gagent_eplanner), avec le
+# planificateur E-Planner installé (find_package(E-Planner)).
+option(GAGENT_WITH_EPLANNER "Build gagent_eplanner (epistemic planning, needs E-Planner)" OFF)
 
 # Sanitizers : -DGAGENT_SANITIZE=thread | address | undefined | address,undefined
 set(GAGENT_SANITIZE "" CACHE STRING "Sanitizers à activer (thread, address, undefined)")

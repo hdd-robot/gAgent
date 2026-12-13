@@ -1,0 +1,17 @@
+; alice sait que la réunion a lieu en salle A ; bob, carol et dave ne le
+; savent pas, et tous savent qu'alice le sait. But : bob et carol savent
+; que c'est en salle A, et dave ne sait toujours pas si c'est en salle A.
+(define (problem meeting-room) (:domain meeting)
+    (:requirements :finitary-S5-theories :modal-goals :negative-goals :knowing-whether)
+    (:agents alice bob carol dave)
+    (:init
+        (:and
+            (room-a)
+            ([C. All] ([Kw. alice] (room-a))) )
+    )
+    (:goal
+        (and ([bob] (room-a))
+             ([carol] (room-a))
+             (not ([Kw. dave] (room-a))) )
+    )
+)

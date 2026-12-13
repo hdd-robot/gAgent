@@ -53,6 +53,13 @@ if(GAGENT_WITH_HPLANNER)
     target_compile_definitions(htn_check PRIVATE GAGENT_EXAMPLES_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
 endif()
 
+# Planification épistémique (gagent_eplanner) : avec -DGAGENT_WITH_EPLANNER=ON
+if(GAGENT_WITH_EPLANNER)
+    add_gagent_example(epistemic_check epistemic_check.cpp)
+    target_link_libraries(epistemic_check gagent_eplanner)
+    target_compile_definitions(epistemic_check PRIVATE GAGENT_EXAMPLES_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
+endif()
+
 # Les exemples de planification sont aussi des tests (sans clé, sans réseau).
 if(GAGENT_WITH_SPLANNER AND BUILD_TESTS)
     add_test(NAME example_pddl_check COMMAND pddl_check)
@@ -68,4 +75,9 @@ if(GAGENT_WITH_HPLANNER AND BUILD_TESTS)
     add_test(NAME example_htn_check COMMAND htn_check)
     set_tests_properties(example_htn_check PROPERTIES
         PASS_REGULAR_EXPRESSION "refusé \\(unknown-action\\).*Nouveau plan \\(solved\\) : \\(load box2 lab\\) \\(move lab hall\\)")
+endif()
+if(GAGENT_WITH_EPLANNER AND BUILD_TESTS)
+    add_test(NAME example_epistemic_check COMMAND epistemic_check)
+    set_tests_properties(example_epistemic_check PROPERTIES
+        PASS_REGULAR_EXPRESSION "Plan calculé \\(solved\\) : tell_alice_bob tell_alice_carol.*Subgoals still false: \\(not \\(\\[Kw\\. dave\\] \\(room-a\\)\\)\\).*But atteint : oui")
 endif()

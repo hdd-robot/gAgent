@@ -112,6 +112,11 @@ if(GAGENT_WITH_HPLANNER)
         DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/gagent/planning
     )
 endif()
+if(GAGENT_WITH_EPLANNER)
+    install(FILES ${CMAKE_SOURCE_DIR}/include/gagent/planning/EpistemicPlanner.hpp
+        DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/gagent/planning
+    )
+endif()
 
 # -- gagent_splanner (optionnel) ---------------------------------------------
 # Validateur de plans PDDL et outil de planification, sur S-Planner. S-Planner
@@ -164,6 +169,30 @@ if(GAGENT_WITH_HPLANNER)
         LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
     )
     message(STATUS "gagent_hplanner : activé (H-Planner ${H-Planner_VERSION})")
+endif()
+
+# -- gagent_eplanner (optionnel) ---------------------------------------------
+# Planification épistémique, sur E-Planner. Même montage que gagent_splanner :
+# E-Planner (bibliothèque statique) est copié dans libgagent_eplanner.so et
+# n'est nécessaire qu'à la compilation ; seule l'API de gAgent est exportée.
+if(GAGENT_WITH_EPLANNER)
+    find_package(E-Planner 0.9 REQUIRED)
+    add_library(gagent_eplanner SHARED planning/EpistemicPlanner.cpp)
+    target_link_libraries(gagent_eplanner
+        PUBLIC  gagent
+        PRIVATE eplanner::eplanner
+    )
+    set(_gagent_eplanner_map ${CMAKE_CURRENT_SOURCE_DIR}/planning/gagent_eplanner.map)
+    target_link_options(gagent_eplanner PRIVATE
+        "LINKER:--exclude-libs,ALL"
+        "LINKER:--version-script=${_gagent_eplanner_map}"
+    )
+    set_target_properties(gagent_eplanner PROPERTIES LINK_DEPENDS ${_gagent_eplanner_map})
+    install(TARGETS gagent_eplanner
+        EXPORT  gAgentTargets
+        LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
+    )
+    message(STATUS "gagent_eplanner : activé (E-Planner ${E-Planner_VERSION})")
 endif()
 
 install(EXPORT gAgentTargets

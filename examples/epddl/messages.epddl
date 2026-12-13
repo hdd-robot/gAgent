@@ -1,0 +1,28 @@
+; Types d'actions de communication, en logique épistémique dynamique :
+; un message privé (seuls l'émetteur et le destinataire le voient passer,
+; les autres agents ne remarquent rien) et une annonce publique (tous les
+; agents la voient).
+(define (action-type-library messages)
+    (:requirements
+        :lists :list-comprehensions
+        :partial-observability :multi-pointed-models :events-conditions
+    )
+
+    (:action-type private-announcement
+        :events     (?pos ?nil)
+        :observability-types (Fully Oblivious)
+        :relations  (Fully     (:forall (?e - event) (?e ?e))
+                     Oblivious (:forall (?e - event) (?e ?nil)) )
+        :designated (?pos)
+        :conditions (?pos (:trivial-postconditions)
+                     ?nil (:trivial-event) )
+    )
+
+    (:action-type public-announcement
+        :events     (?pos)
+        :observability-types (Fully)
+        :relations  (Fully (?pos ?pos))
+        :designated (?pos)
+        :conditions (?pos (:trivial-postconditions) )
+    )
+)

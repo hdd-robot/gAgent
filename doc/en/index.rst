@@ -33,6 +33,7 @@ translation where it helps.
    pages/python_agent
    pages/planning
    pages/htn
+   pages/epistemic
    pages/behaviours
    pages/messaging
    pages/logging
