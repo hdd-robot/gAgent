@@ -6,6 +6,8 @@
 ;;;   guix package -f guix.scm          installer dans son profil
 ;;;
 ;;; Seuls les fichiers suivis par git sont pris (build/ et dist/ exclus).
+;;; S-Planner (planificateur PDDL du module gagent_splanner) est pris sur
+;;; Codeberg à un commit fixé ; il n'est nécessaire qu'à la compilation.
 
 (use-modules (guix packages)
              (guix gexp)
@@ -14,6 +16,7 @@
              ((guix licenses) #:prefix license:)
              (gnu packages bison)
              (gnu packages boost)
+             (gnu packages check)
              (gnu packages cpp)
              (gnu packages flex)
              (gnu packages networking)
@@ -22,6 +25,37 @@
              (gnu packages textutils))
 
 (define %source-dir (dirname (current-filename)))
+
+(define s-planner
+  (let ((commit "215468649e78d908249f2bb8bc1ebf0c311c47d4")
+        (revision "0"))
+    (package
+      (name "s-planner")
+      (version (git-version "0.1.0" revision commit))
+      (source (origin
+                (method git-fetch)
+                (uri (git-reference
+                      (url "https://codeberg.org/hdd-robot/S-Planner")
+                      (commit commit)))
+                (file-name (git-file-name name version))
+                (sha256
+                 (base32
+                  "151anx6j5i6r5x001vwpfwhmsyzacgxi30n1wyqfdx5wps47cypl"))))
+      (build-system cmake-build-system)
+      (native-inputs
+       (list bison catch2-3 flex python))
+      ;; Bibliothèque statique : nlohmann/json ne sert qu'à la compiler.
+      (inputs
+       (list nlohmann-json))
+      (home-page "https://codeberg.org/hdd-robot/S-Planner")
+      (synopsis "Symbolic PDDL planner with explained plan validation")
+      (description
+       "S-Planner is a C++17 symbolic planner for PDDL domains, designed for
+embodied agents.  It searches plans with A*, greedy best-first or
+breadth-first search and the h_add, h_max and h_FF heuristics, validates
+plans with an explanation of the failing step, and analyses their causal
+links.  It provides the @command{s-planner} command and a C++ library.")
+      (license license:gpl3+))))
 
 (package
   (name "gagent")
@@ -33,7 +67,7 @@
   (arguments
    (list
     #:configure-flags
-    #~(list "-DBUILD_EXAMPLES=OFF")
+    #~(list "-DBUILD_EXAMPLES=OFF" "-DGAGENT_WITH_SPLANNER=ON")
     #:imported-modules `(,@%cmake-build-system-modules
                          (guix build python-build-system))
     #:modules '((guix build cmake-build-system)
@@ -73,8 +107,9 @@
                         '("LICENSE" "README.md"))))))))
   (native-inputs
    (list bison flex pkg-config))
+  ;; S-Planner est copié dans libgagent_splanner.so : rien à propager.
   (inputs
-   (list python))
+   (list python s-planner))
   ;; Dépendances publiques : gAgentConfig.cmake cherche Boost, AgentCore.hpp
   ;; inclut libconfig.h++ et AclMQ.hpp zmq.h (libzmq lié en PUBLIC).
   (propagated-inputs
