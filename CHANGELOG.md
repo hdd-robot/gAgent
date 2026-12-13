@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.2.0] - 2026-12-13
+
 ### Ajouté
 - `PlannerBehaviour` (coeur de gAgent, sans planificateur) : behaviour
   générique qui suit un plan. Il observe le monde, calcule le plan hors du
