@@ -34,6 +34,7 @@ translation where it helps.
    pages/planning
    pages/htn
    pages/epistemic
+   pages/plan_behaviours
    pages/behaviours
    pages/messaging
    pages/logging

@@ -29,6 +29,7 @@ symboliques (HTN/PDDL) et d'agents neuraux (LLM).
    pages/planning
    pages/htn
    pages/epistemic
+   pages/plan_behaviours
    pages/behaviours
    pages/messaging
    pages/logging

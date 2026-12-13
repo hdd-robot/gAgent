@@ -105,7 +105,7 @@ Installation pas à pas et exemples : `doc/pages/planning.rst` ; tutoriel :
 Option `-DGAGENT_WITH_HPLANNER=ON` : construit aussi `gagent_hplanner`, la
 planification hiérarchique (HTN) des agents : calculer, vérifier, exécuter
 et replanifier en gardant la hiérarchie, avec le planificateur H-Planner
-installé au préalable (`cmake --install` dans H-Planner, puis
+installé au préalable (1.0.1 ou plus ; `cmake --install` dans H-Planner, puis
 `find_package(H-Planner)`). Installation et exemple : `doc/pages/htn.rst`.
 
 Option `-DGAGENT_WITH_EPLANNER=ON` : construit aussi `gagent_eplanner`, la
@@ -113,6 +113,13 @@ planification épistémique : planifier qui informer, de quoi et dans quel
 ordre, et suivre ce que sait chaque agent, avec le planificateur E-Planner
 installé au préalable (`cmake --install` dans E-Planner, puis
 `find_package(E-Planner)`). Installation et exemple : `doc/pages/epistemic.rst`.
+
+Avec l'une de ces options, un agent peut aussi **suivre un plan** :
+`PlannerBehaviour` (coeur de gAgent) observe, planifie hors du thread de
+l'agent, exécute, et replanifie après une surprise ou un échec, en mode
+Offline ou Online ; `ClassicalPlanBehaviour`, `HtnPlanBehaviour` et
+`EpistemicPlanBehaviour` l'adaptent à chaque planificateur. Voir
+`doc/pages/plan_behaviours.rst`.
 
 Lancer la plateforme (AMS + DF, optionnels en mode local) :
 
@@ -614,12 +621,17 @@ cd build && ctest --output-on-failure
 | `test_pddl_planner` | Validateur de plans PDDL (avec `-DGAGENT_WITH_SPLANNER=ON`) | ~0.1s |
 | `test_htn_planner` | Planification HTN : calcul, vérification, replanification, threads (avec `-DGAGENT_WITH_HPLANNER=ON`) | ~0.1s |
 | `test_epistemic_planner` | Planification épistémique : calcul, vérification, suivi des connaissances, threads (avec `-DGAGENT_WITH_EPLANNER=ON`) | ~0.1s |
+| `test_classical_plan_behaviour` | PlannerBehaviour PDDL : écart, replanification, Online, annulation (avec `-DGAGENT_WITH_SPLANNER=ON`) | ~0.01s |
+| `test_htn_plan_behaviour` | PlannerBehaviour HTN : réparation hiérarchique, actions longues, temps réel (avec `-DGAGENT_WITH_HPLANNER=ON`) | ~0.05s |
+| `test_epistemic_plan_behaviour` | PlannerBehaviour épistémique : croyance, observation, information hors plan (avec `-DGAGENT_WITH_EPLANNER=ON`) | ~0.01s |
 | `test_python_llm` | Fournisseurs LLM de `gagent_py` (Anthropic, OpenAI, Ollama, echo) avec de faux clients | ~0.1s |
 | `example_sim_delegation` | Exemple de délégation de tâches simulée : trace comparée à la référence | ~0.01s |
 | `example_pddl_check` | Exemple : calculer et vérifier des plans PDDL (avec `-DGAGENT_WITH_SPLANNER=ON`) | ~0.01s |
 | `example_llm_planner` | Exemple : agent LLM (de démonstration) qui planifie sous le contrôle de S-Planner | ~0.4s |
 | `example_htn_check` | Exemple : plan hiérarchique, vérification, replanification après une surprise (avec `-DGAGENT_WITH_HPLANNER=ON`) | ~0.01s |
 | `example_epistemic_check` | Exemple : qui informer en privé pour que bob et carol sachent et pas dave (avec `-DGAGENT_WITH_EPLANNER=ON`) | ~0.01s |
+| `example_htn_robot` | Exemple : un robot suit un plan HTN et replanifie quand un collègue livre à sa place (avec `-DGAGENT_WITH_HPLANNER=ON`) | ~0.01s |
+| `example_epistemic_meeting` | Exemple : un plan épistémique exécuté par messages ACL entre quatre agents (avec `-DGAGENT_WITH_EPLANNER=ON`) | ~0.01s |
 
 ---
 

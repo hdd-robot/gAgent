@@ -90,9 +90,9 @@ Scenario: a planner agent tries two strategies from the same state.
 
 .. code-block:: cpp
 
-   class PlannerBehaviour : public Behaviour {
+   class BacktrackBehaviour : public Behaviour {
    public:
-       PlannerBehaviour(Agent* ag, Environnement* env)
+       BacktrackBehaviour(Agent* ag, Environnement* env)
            : Behaviour(ag), env_(env) {}
 
        void action() override

@@ -73,7 +73,7 @@ projet`_.
 Construire gAgent avec H-Planner
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-**1. Installer H-Planner.** Il demande un compilateur C++20 (GCC 11 ou
+**1. Installer H-Planner** (1.0.1 ou plus). Il demande un compilateur C++20 (GCC 11 ou
 Clang 14), CMake 3.22, Flex et Bison ; ses tests (Catch2 v3) ne sont pas
 nécessaires :
 
@@ -106,7 +106,7 @@ Vérifier l'installation :
 
 .. code-block:: text
 
-   -- gagent_hplanner : activé (H-Planner 1.0.0)
+   -- gagent_hplanner : activé (H-Planner 1.0.1)
 
 H-Planner installé ailleurs que dans ``/usr/local`` : l'indiquer à CMake
 avec ``-DCMAKE_PREFIX_PATH=<préfixe>``. Les deux modules de planification

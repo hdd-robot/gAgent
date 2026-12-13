@@ -71,7 +71,7 @@ to use it. Go directly to `Using it in a project`_.
 Building gAgent with H-Planner
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-**1. Install H-Planner.** It needs a C++20 compiler (GCC 11 or Clang 14),
+**1. Install H-Planner** (1.0.1 or later). It needs a C++20 compiler (GCC 11 or Clang 14),
 CMake 3.22, Flex and Bison; its tests (Catch2 v3) are not needed:
 
 .. code-block:: bash
@@ -103,7 +103,7 @@ At configuration time, CMake prints:
 
 .. code-block:: text
 
-   -- gagent_hplanner : activé (H-Planner 1.0.0)
+   -- gagent_hplanner : activé (H-Planner 1.0.1)
 
 H-Planner installed somewhere other than ``/usr/local``: tell CMake with
 ``-DCMAKE_PREFIX_PATH=<prefix>``. Both planning modules can be built

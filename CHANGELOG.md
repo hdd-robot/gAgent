@@ -7,6 +7,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Ajouté
+- `PlannerBehaviour` (coeur de gAgent, sans planificateur) : behaviour
+  générique qui suit un plan. Il observe le monde, calcule le plan hors du
+  thread de l'agent (`runAsync`, durée simulée en temps virtuel), exécute
+  les actions une à une (une action peut durer : `Pending`, puis
+  `stepFinished()` depuis n'importe quel thread), compare le monde observé à
+  l'état attendu et replanifie après un écart ou un échec. Modes `Offline`
+  (plan complet d'avance) et `Online` (nouveau plan avant chaque action),
+  politiques `Never`, `OnFailure`, `OnDeviation`, limite `max_replans`,
+  annulation (`cancel()`), `exitValue()` pour les `FSMBehaviour`, traces
+  `plan_*` et `step_*`. Page `doc/pages/plan_behaviours.rst`.
+- `ClassicalPlanBehaviour` (`gagent_splanner`) : le même sur S-Planner,
+  vers un but PDDL. Test `test_classical_plan_behaviour`.
+- `HtnPlanBehaviour` (`gagent_hplanner`) : le même sur H-Planner ; après un
+  écart, il replanifie ce qui reste en gardant la hiérarchie, et
+  `restartIfStuck(true)` replanifie les tâches de départ si ce reste n'a pas
+  de plan. Exemple `htn_robot`, test `test_htn_plan_behaviour`.
+- `EpistemicPlanBehaviour` (`gagent_eplanner`) : le même sur E-Planner ;
+  l'état est la croyance de l'agent, mise à jour d'après ce qu'il observe
+  (`progress`) ou ce qu'il apprend hors du plan (`believe()`). Exemple
+  `epistemic_meeting` (plan exécuté par messages ACL entre quatre agents),
+  test `test_epistemic_plan_behaviour`.
+
+### Modifié
+- `gagent_hplanner` demande H-Planner 1.0.1 ou plus, et le paquet Guix
+  construit H-Planner 1.0.1 : ce qui reste d'un plan garde les sous-tâches
+  sans action qu'aucune action exécutée ne suit, ce qui rend juste la
+  réparation hiérarchique après une surprise.
+- Documentation : l'exemple de retour arrière de `nsap.rst` nomme sa classe
+  `BacktrackBehaviour`, pour ne pas la confondre avec `PlannerBehaviour`.
+
 ## [3.1.0] - 2026-12-13
 
 ### Ajouté

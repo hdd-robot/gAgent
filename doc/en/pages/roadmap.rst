@@ -38,7 +38,9 @@ Phase 3 - Neuro-symbolic
   ``gagent_hplanner`` module (computing, checking, replanning that keeps the hierarchy)
 - [x] **Epistemic planning**: external planner (E-Planner, separate repository),
   ``gagent_eplanner`` module (whom to inform, of what; following what each agent knows)
-- [ ] **PlannerBehaviour**: generic behaviour that observes, plans, executes and replans
+- [x] **PlannerBehaviour**: generic behaviour that observes, plans, executes and replans
+  (Offline and Online modes), derived for S-Planner, H-Planner and E-Planner
+  (``ClassicalPlanBehaviour``, ``HtnPlanBehaviour``, ``EpistemicPlanBehaviour``)
 - [ ] **PDDL bridge**: interface to fast-downward or an external solver
 - [x] **PythonAgent**: ``PythonBehaviour`` - C++ <-> Python bridge with history,
   configuration from C++ (system_prompt, model, max_tokens), crash detection
