@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Ajouté
+- Module optionnel `gagent_hplanner` (`-DGAGENT_WITH_HPLANNER=ON`) :
+  planification hiérarchique (HTN) sur H-Planner 1.0. `HtnPlanner` lit un
+  domaine et un problème HDDL, calcule un plan et sa hiérarchie, vérifie un
+  plan (avec ou sans ses méthodes), donne l'état attendu après k actions,
+  ce qui reste à faire, et replanifie depuis un état observé en gardant la
+  hiérarchie. Même montage que `gagent_splanner` : H-Planner (statique, en
+  C++20) est copié dans `libgagent_hplanner.so`, dont l'en-tête public reste
+  en C++17 et qui n'exporte que l'API de gAgent. Exemple `htn_check`, test
+  `test_htn_planner`, page `doc/pages/htn.rst`.
+- Paquet Guix : S-Planner et H-Planner construits depuis Codeberg, modules
+  `gagent_splanner` et `gagent_hplanner` activés.
+
 ## [3.0.0] - 2026-12-12
 
 ### Ruptures (migration depuis 2.0.1, détaillée dans `doc/pages/migration_3.rst`)

@@ -102,6 +102,12 @@ installed first (`cmake --install` in S-Planner, then
 `find_package(S-Planner)`). Step-by-step installation and examples:
 `doc/en/pages/planning.rst`; tutorial: `doc/en/tutorials/llm_planification.rst`.
 
+Option `-DGAGENT_WITH_HPLANNER=ON` also builds `gagent_hplanner`,
+hierarchical (HTN) planning for agents: compute, check, execute and replan
+while keeping the hierarchy, using the H-Planner planner, which must be
+installed first (`cmake --install` in H-Planner, then
+`find_package(H-Planner)`). Installation and example: `doc/en/pages/htn.rst`.
+
 Start the platform (AMS + DF, optional in local mode):
 
 ```bash
@@ -595,10 +601,12 @@ cd build && ctest --output-on-failure
 | `test_validators` | Guard: refusal with its reason, nothing executed, ACL messages | ~0.3s |
 | `test_llm_agent` | LlmAgent: tools, guard and C++ behaviour, real then replayed; full chain with `gagent_py.llm` | ~0.5s |
 | `test_pddl_planner` | PDDL plan validator (with `-DGAGENT_WITH_SPLANNER=ON`) | ~0.1s |
+| `test_htn_planner` | HTN planning: computing, checking, replanning, threads (with `-DGAGENT_WITH_HPLANNER=ON`) | ~0.1s |
 | `test_python_llm` | `gagent_py` LLM providers (Anthropic, OpenAI, Ollama, echo) with fake clients | ~0.1s |
 | `example_sim_delegation` | Simulated task delegation example: trace compared with the reference | ~0.01s |
 | `example_pddl_check` | Example: compute and check PDDL plans (with `-DGAGENT_WITH_SPLANNER=ON`) | ~0.01s |
 | `example_llm_planner` | Example: (demo) LLM agent that plans under the control of S-Planner | ~0.4s |
+| `example_htn_check` | Example: hierarchical plan, checking, replanning after a surprise (with `-DGAGENT_WITH_HPLANNER=ON`) | ~0.01s |
 
 ---
 

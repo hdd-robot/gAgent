@@ -31,7 +31,9 @@ Phase 3 - Neuro-symbolique ------------------------------
 - [ ] **Plusieurs agents par processus** (option E2) : agents légers sans ``fork`` en mode réel
 - [ ] **Supervision** (E6) : relance par l'AMS d'un agent mort, temps d'indisponibilité mesuré
 - [ ] **Couche ontologie** : définitions formelles liées aux champs ACL
-- [ ] **HTN-Planner** : planificateur hiérarchique externe (dépôt séparé) + ``PlannerBehaviour`` générique
+- [x] **HTN-Planner** : planificateur hiérarchique externe (H-Planner, dépôt séparé),
+  module ``gagent_hplanner`` (calcul, vérification, replanification qui garde la hiérarchie)
+- [ ] **PlannerBehaviour** : behaviour générique observer, planifier, exécuter, replanifier
 - [ ] **Bridge PDDL** : interface vers fast-downward ou un solver externe
 - [x] **PythonAgent** : ``PythonBehaviour`` - bridge C++ <-> Python avec historique,
   config depuis C++ (system_prompt, model, max_tokens), détection crash
