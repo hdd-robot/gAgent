@@ -105,6 +105,7 @@ install(DIRECTORY ${CMAKE_SOURCE_DIR}/include/gagent
 )
 if(GAGENT_WITH_SPLANNER)
     install(FILES ${CMAKE_SOURCE_DIR}/include/gagent/planning/PddlPlanner.hpp
+                  ${CMAKE_SOURCE_DIR}/include/gagent/planning/ClassicalPlanBehaviour.hpp
         DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/gagent/planning
     )
 endif()
@@ -128,7 +129,7 @@ endif()
 # pour ne gêner aucun autre code du programme.
 if(GAGENT_WITH_SPLANNER)
     find_package(S-Planner 0.1 REQUIRED)
-    add_library(gagent_splanner SHARED planning/PddlPlanner.cpp)
+    add_library(gagent_splanner SHARED planning/PddlPlanner.cpp planning/ClassicalPlanBehaviour.cpp)
     target_link_libraries(gagent_splanner
         PUBLIC  gagent
         PRIVATE splanner::splanner nlohmann_json::nlohmann_json

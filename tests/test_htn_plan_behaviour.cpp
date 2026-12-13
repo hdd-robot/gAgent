@@ -32,6 +32,8 @@
 #include <gagent/messaging/MockTransport.hpp>
 #include <gagent/planning/HtnPlanBehaviour.hpp>
 
+#include "plan_behaviour_harness.hpp"
+
 #include <atomic>
 #include <chrono>
 #include <functional>
@@ -46,14 +48,7 @@ using namespace gagent;
 using namespace gagent::messaging;
 using namespace gagent::planning;
 using namespace std::chrono_literals;
-
-static int g_ok = 0, g_fail = 0;
-static void check(bool cond, const std::string& label)
-{
-    std::cout << "  [" << (cond ? "OK  " : "FAIL") << "] " << label << "\n";
-    cond ? g_ok++ : g_fail++;
-}
-static std::int64_t ms(time::TimePoint t) { return time::toMicros(t) / 1000; }
+using namespace harness;
 
 static std::string data(const std::string& f) { return std::string(GAGENT_TEST_DATA) + "/hddl/" + f; }
 
@@ -130,56 +125,12 @@ private:
     Exec exec_;
 };
 
-class FnAgent : public Agent {
-public:
-    using Factory = std::function<Behaviour*(Agent*)>;
-    FnAgent(std::string name, std::vector<Factory> f) : factories_(std::move(f)) {
-        setAgentName(name);
-        setTransport(std::make_shared<MockTransport>(std::make_shared<MockBus>()));
-    }
-    void setup() override { for (auto& f : factories_) addBehaviour(f(this)); }
-private:
-    std::vector<Factory> factories_;
-};
-
-/** Behaviour écrit par une lambda (actionneur, perturbateur). */
-class Lambda : public Behaviour {
-public:
-    using Fn = std::function<void(Lambda&)>;
-    Lambda(Agent* a, Fn fn) : Behaviour(a), fn_(std::move(fn)) {}
-    void action() override { fn_(*this); }
-    bool done() override { return done_; }
-    void finish() { done_ = true; }
-    using Behaviour::block;
-private:
-    Fn fn_;
-    bool done_ = false;
-};
-
-static PlannerOptions opts(PlanningMode mode = PlanningMode::Offline,
-                           ReplanPolicy replan = ReplanPolicy::OnDeviation)
-{
-    PlannerOptions o;
-    o.mode = mode;
-    o.replan = replan;
-    o.sim_plan_duration = laws::constant(100ms);
-    o.label = "delivery";
-    return o;
-}
-
 /** Lance le robot (et d'éventuels behaviours de plus) en simulation. */
 static void run(Robot*& robot, std::function<Robot*(Agent*)> make,
-                std::vector<FnAgent::Factory> others = {}, std::int64_t until_ms = 10'000)
+                std::vector<FnAgent::Factory> others = {})
 {
-    std::vector<FnAgent::Factory> f{[&](Agent* a) { robot = make(a); return robot; }};
-    for (auto& o : others) f.push_back(o);
-    FnAgent agent("robot", f);
-    SimExecutor sim(SimExecutor::Options{3});
-    sim.add(agent);
-    sim.runUntil(time::fromMicros(until_ms * 1000));
+    simulate<Robot>(robot, std::move(make), std::move(others));
 }
-
-static bool contains(const std::string& s, const std::string& part) { return s.find(part) != std::string::npos; }
 
 int main()
 {
@@ -430,6 +381,5 @@ int main()
               "Cancelled pendant la première action ; l'exécuteur s'arrête");
     }
 
-    std::cout << "\n" << g_ok << " OK, " << g_fail << " FAIL\n";
-    return g_fail == 0 ? 0 : 1;
+    return summary();
 }

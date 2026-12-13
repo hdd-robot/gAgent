@@ -110,6 +110,8 @@ if(GAGENT_WITH_SPLANNER)
     add_gagent_test(test_pddl_planner  test_pddl_planner.cpp)
     target_compile_definitions(test_pddl_planner PRIVATE GAGENT_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
     target_link_libraries(test_pddl_planner gagent_splanner nlohmann_json::nlohmann_json)
+    add_gagent_test(test_classical_plan_behaviour test_classical_plan_behaviour.cpp)
+    target_link_libraries(test_classical_plan_behaviour gagent_splanner)
 endif()
 
 # Planification hiérarchique HTN (gagent_hplanner) : avec -DGAGENT_WITH_HPLANNER=ON
