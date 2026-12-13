@@ -17,8 +17,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   C++20) est copié dans `libgagent_hplanner.so`, dont l'en-tête public reste
   en C++17 et qui n'exporte que l'API de gAgent. Exemple `htn_check`, test
   `test_htn_planner`, page `doc/pages/htn.rst`.
-- Paquet Guix : S-Planner et H-Planner construits depuis Codeberg, modules
-  `gagent_splanner` et `gagent_hplanner` activés.
+- Module optionnel `gagent_eplanner` (`-DGAGENT_WITH_EPLANNER=ON`) :
+  planification épistémique sur E-Planner 0.9. `EpistemicPlanner` lit des
+  fichiers EPDDL (ou leurs textes), calcule un plan vers un but sur la
+  connaissance des agents, vérifie un plan en expliquant son échec, et suit
+  ce que sait chaque agent (holds, apply, progress d'après une
+  observation). Même montage que les deux autres modules : E-Planner
+  (statique) est copié dans `libgagent_eplanner.so`. Exemple
+  `epistemic_check`, test `test_epistemic_planner`, page
+  `doc/pages/epistemic.rst`.
+- Paquet Guix : S-Planner, H-Planner et E-Planner construits depuis
+  Codeberg, modules `gagent_splanner`, `gagent_hplanner` et
+  `gagent_eplanner` activés.
 
 ## [3.0.0] - 2026-12-12
 

@@ -36,6 +36,8 @@ Phase 3 - Neuro-symbolic
 - [ ] **Ontology layer**: formal definitions linked to ACL fields
 - [x] **HTN planner**: external hierarchical planner (H-Planner, separate repository),
   ``gagent_hplanner`` module (computing, checking, replanning that keeps the hierarchy)
+- [x] **Epistemic planning**: external planner (E-Planner, separate repository),
+  ``gagent_eplanner`` module (whom to inform, of what; following what each agent knows)
 - [ ] **PlannerBehaviour**: generic behaviour that observes, plans, executes and replans
 - [ ] **PDDL bridge**: interface to fast-downward or an external solver
 - [x] **PythonAgent**: ``PythonBehaviour`` - C++ <-> Python bridge with history,

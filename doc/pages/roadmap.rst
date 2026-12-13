@@ -33,6 +33,8 @@ Phase 3 - Neuro-symbolique ------------------------------
 - [ ] **Couche ontologie** : définitions formelles liées aux champs ACL
 - [x] **HTN-Planner** : planificateur hiérarchique externe (H-Planner, dépôt séparé),
   module ``gagent_hplanner`` (calcul, vérification, replanification qui garde la hiérarchie)
+- [x] **Planification épistémique** : planificateur externe (E-Planner, dépôt séparé),
+  module ``gagent_eplanner`` (qui informer, de quoi ; suivi de ce que sait chaque agent)
 - [ ] **PlannerBehaviour** : behaviour générique observer, planifier, exécuter, replanifier
 - [ ] **Bridge PDDL** : interface vers fast-downward ou un solver externe
 - [x] **PythonAgent** : ``PythonBehaviour`` - bridge C++ <-> Python avec historique,
