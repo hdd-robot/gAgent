@@ -117,6 +117,7 @@ if(GAGENT_WITH_HPLANNER)
 endif()
 if(GAGENT_WITH_EPLANNER)
     install(FILES ${CMAKE_SOURCE_DIR}/include/gagent/planning/EpistemicPlanner.hpp
+                  ${CMAKE_SOURCE_DIR}/include/gagent/planning/EpistemicPlanBehaviour.hpp
         DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/gagent/planning
     )
 endif()
@@ -180,7 +181,7 @@ endif()
 # n'est nécessaire qu'à la compilation ; seule l'API de gAgent est exportée.
 if(GAGENT_WITH_EPLANNER)
     find_package(E-Planner 0.9 REQUIRED)
-    add_library(gagent_eplanner SHARED planning/EpistemicPlanner.cpp)
+    add_library(gagent_eplanner SHARED planning/EpistemicPlanner.cpp planning/EpistemicPlanBehaviour.cpp)
     target_link_libraries(gagent_eplanner
         PUBLIC  gagent
         PRIVATE eplanner::eplanner
