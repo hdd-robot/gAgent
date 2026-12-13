@@ -117,6 +117,9 @@ if(GAGENT_WITH_HPLANNER)
     add_gagent_test(test_htn_planner   test_htn_planner.cpp)
     target_compile_definitions(test_htn_planner PRIVATE GAGENT_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
     target_link_libraries(test_htn_planner gagent_hplanner)
+    add_gagent_test(test_htn_plan_behaviour test_htn_plan_behaviour.cpp)
+    target_compile_definitions(test_htn_plan_behaviour PRIVATE GAGENT_TEST_DATA="${CMAKE_SOURCE_DIR}/tests/data")
+    target_link_libraries(test_htn_plan_behaviour gagent_hplanner)
 endif()
 
 # Planification épistémique (gagent_eplanner) : avec -DGAGENT_WITH_EPLANNER=ON

@@ -51,6 +51,9 @@ if(GAGENT_WITH_HPLANNER)
     add_gagent_example(htn_check       htn_check.cpp)
     target_link_libraries(htn_check gagent_hplanner)
     target_compile_definitions(htn_check PRIVATE GAGENT_EXAMPLES_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
+    add_gagent_example(htn_robot       htn_robot.cpp)
+    target_link_libraries(htn_robot gagent_hplanner)
+    target_compile_definitions(htn_robot PRIVATE GAGENT_EXAMPLES_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
 endif()
 
 # Planification épistémique (gagent_eplanner) : avec -DGAGENT_WITH_EPLANNER=ON
@@ -75,6 +78,9 @@ if(GAGENT_WITH_HPLANNER AND BUILD_TESTS)
     add_test(NAME example_htn_check COMMAND htn_check)
     set_tests_properties(example_htn_check PROPERTIES
         PASS_REGULAR_EXPRESSION "refusé \\(unknown-action\\).*Nouveau plan \\(solved\\) : \\(load box2 lab\\) \\(move lab hall\\)")
+    add_test(NAME example_htn_robot COMMAND htn_robot)
+    set_tests_properties(example_htn_robot PROPERTIES
+        PASS_REGULAR_EXPRESSION "collegue : porte box2.*plan de 0 actions \\(replanification 1\\).*fin : succès.*cuisine : oui")
 endif()
 if(GAGENT_WITH_EPLANNER AND BUILD_TESTS)
     add_test(NAME example_epistemic_check COMMAND epistemic_check)

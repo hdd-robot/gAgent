@@ -110,6 +110,7 @@ if(GAGENT_WITH_SPLANNER)
 endif()
 if(GAGENT_WITH_HPLANNER)
     install(FILES ${CMAKE_SOURCE_DIR}/include/gagent/planning/HtnPlanner.hpp
+                  ${CMAKE_SOURCE_DIR}/include/gagent/planning/HtnPlanBehaviour.hpp
         DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/gagent/planning
     )
 endif()
@@ -154,7 +155,7 @@ endif()
 # HtnPlanner.hpp reste en C++17 et n'expose aucun type de H-Planner.
 if(GAGENT_WITH_HPLANNER)
     find_package(H-Planner 1 REQUIRED)
-    add_library(gagent_hplanner SHARED planning/HtnPlanner.cpp)
+    add_library(gagent_hplanner SHARED planning/HtnPlanner.cpp planning/HtnPlanBehaviour.cpp)
     target_link_libraries(gagent_hplanner
         PUBLIC  gagent
         PRIVATE hplanner::hplanner
