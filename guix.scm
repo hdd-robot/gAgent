@@ -7,7 +7,9 @@
 ;;;
 ;;; Seuls les fichiers suivis par git sont pris (build/ et dist/ exclus).
 ;;; S-Planner (planificateur PDDL du module gagent_splanner) est pris sur
-;;; Codeberg à un commit fixé ; il n'est nécessaire qu'à la compilation.
+;;; Codeberg à un commit fixé, H-Planner (planificateur HTN du module
+;;; gagent_hplanner) à sa version publiée ; tous deux sont copiés dans les
+;;; modules et ne sont nécessaires qu'à la compilation.
 
 (use-modules (guix packages)
              (guix gexp)
@@ -17,6 +19,7 @@
              (gnu packages bison)
              (gnu packages boost)
              (gnu packages check)
+             (gnu packages cmake)
              (gnu packages cpp)
              (gnu packages flex)
              (gnu packages networking)
@@ -57,6 +60,51 @@ plans with an explanation of the failing step, and analyses their causal
 links.  It provides the @command{s-planner} command and a C++ library.")
       (license license:gpl3+))))
 
+(define h-planner
+  (package
+    (name "h-planner")
+    (version "1.0.0")
+    (source (origin
+              (method git-fetch)
+              (uri (git-reference
+                    (url "https://codeberg.org/hdd-robot/H-Planner")
+                    (commit (string-append "v" version))))
+              (file-name (git-file-name name version))
+              (sha256
+               (base32
+                "1kjjc5wv3cf1dvhwxlfacsfqqizf7m4gl258pjxbv5ikqhfvxqza"))))
+    (build-system cmake-build-system)
+    (arguments
+     (list
+      ;; CMakeLists.txt demande CMake 3.22.
+      #:cmake cmake
+      #:build-type "Release"
+      #:configure-flags #~(list "-DHPLANNER_BUILD_TESTS=ON")
+      #:phases
+      #~(modify-phases %standard-phases
+          (replace 'check
+            (lambda* (#:key tests? parallel-tests? #:allow-other-keys)
+              (when tests?
+                ;; Sans l'oracle de recherche (plusieurs minutes) ni les
+                ;; instances de l'IPC, absentes du dépôt.
+                (invoke "ctest" "--output-on-failure"
+                        "-E" "oracle: the search|ipc\\."
+                        "-j" (if parallel-tests?
+                                 (number->string (parallel-job-count))
+                                 "1"))))))))
+    (native-inputs
+     (list bison catch2-3 flex))
+    (home-page "https://codeberg.org/hdd-robot/H-Planner")
+    (synopsis "HTN planner for HDDL")
+    (description
+     "H-Planner is a hierarchical task network (HTN) planner for problems
+written in HDDL, the language of the International Planning Competition.  It
+grounds the problem, then searches by progression in total or partial order,
+with heuristics from the task decomposition graph and from relaxed
+composition; it checks the plans it finds.  It comes as a command,
+@command{h-planner}, and as a C++ library with an online interface.")
+    (license license:gpl3)))
+
 (package
   (name "gagent")
   (version "3.0.0")
@@ -67,7 +115,8 @@ links.  It provides the @command{s-planner} command and a C++ library.")
   (arguments
    (list
     #:configure-flags
-    #~(list "-DBUILD_EXAMPLES=OFF" "-DGAGENT_WITH_SPLANNER=ON")
+    #~(list "-DBUILD_EXAMPLES=OFF" "-DGAGENT_WITH_SPLANNER=ON"
+            "-DGAGENT_WITH_HPLANNER=ON")
     #:imported-modules `(,@%cmake-build-system-modules
                          (guix build python-build-system))
     #:modules '((guix build cmake-build-system)
@@ -107,9 +156,10 @@ links.  It provides the @command{s-planner} command and a C++ library.")
                         '("LICENSE" "README.md"))))))))
   (native-inputs
    (list bison flex pkg-config))
-  ;; S-Planner est copié dans libgagent_splanner.so : rien à propager.
+  ;; S-Planner et H-Planner sont copiés dans libgagent_splanner.so et
+  ;; libgagent_hplanner.so : rien à propager.
   (inputs
-   (list python s-planner))
+   (list python s-planner h-planner))
   ;; Dépendances publiques : gAgentConfig.cmake cherche Boost, AgentCore.hpp
   ;; inclut libconfig.h++ et AclMQ.hpp zmq.h (libzmq lié en PUBLIC).
   (propagated-inputs
