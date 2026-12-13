@@ -1,0 +1,11 @@
+; Le hall dessert la cuisine, le bureau et le labo. Le robot est dans le
+; hall ; box1 est dans la cuisine et va au bureau, box2 est au labo et va
+; dans la cuisine.
+(define (problem two-parcels) (:domain delivery)
+  (:objects hall kitchen office lab - room box1 box2 - parcel)
+  (:htn :ordered-subtasks (and (deliver box1 office) (deliver box2 kitchen)))
+  (:init (connected hall kitchen) (connected kitchen hall)
+         (connected hall office) (connected office hall)
+         (connected hall lab) (connected lab hall)
+         (robot-at hall) (parcel-at box1 kitchen) (parcel-at box2 lab))
+  (:goal (and (parcel-at box1 office) (parcel-at box2 kitchen))))

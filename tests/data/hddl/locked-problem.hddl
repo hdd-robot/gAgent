@@ -1,0 +1,6 @@
+; Aucune porte ne sort du hall : box1 ne peut pas être livré.
+(define (problem locked) (:domain delivery)
+  (:objects hall kitchen office lab - room box1 box2 - parcel)
+  (:htn :ordered-subtasks (and (deliver box1 office)))
+  (:init (connected kitchen hall) (robot-at hall) (parcel-at box1 kitchen))
+  (:goal (and (parcel-at box1 office))))

@@ -1,0 +1,5 @@
+; Erreur de type : box1 est déclaré comme une pièce.
+(define (problem bad) (:domain delivery)
+  (:objects hall office box1 - room)
+  (:htn :ordered-subtasks (and (deliver box1 office)))
+  (:init (robot-at hall)))

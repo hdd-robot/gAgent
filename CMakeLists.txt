@@ -29,6 +29,9 @@ option(BUILD_VIEW     "Build web visualization"      ON)
 # Validateur de plans PDDL pour les agents LLM (bibliothèque gagent_splanner),
 # avec le planificateur S-Planner installé (find_package(S-Planner)).
 option(GAGENT_WITH_SPLANNER "Build gagent_splanner (PDDL plan validator, needs S-Planner)" OFF)
+# Planification hiérarchique HTN (bibliothèque gagent_hplanner), avec le
+# planificateur H-Planner installé (find_package(H-Planner)).
+option(GAGENT_WITH_HPLANNER "Build gagent_hplanner (HTN planning, needs H-Planner)" OFF)
 
 # Sanitizers : -DGAGENT_SANITIZE=thread | address | undefined | address,undefined
 set(GAGENT_SANITIZE "" CACHE STRING "Sanitizers à activer (thread, address, undefined)")

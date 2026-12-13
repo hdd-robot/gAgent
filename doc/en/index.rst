@@ -32,6 +32,7 @@ translation where it helps.
    pages/protocols
    pages/python_agent
    pages/planning
+   pages/htn
    pages/behaviours
    pages/messaging
    pages/logging

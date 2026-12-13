@@ -46,6 +46,13 @@ if(GAGENT_WITH_SPLANNER)
     target_compile_definitions(llm_guard_experiment PRIVATE EXP_DIR="${LLM_GUARD_DIR}")
 endif()
 
+# Planification hiérarchique HTN (gagent_hplanner) : avec -DGAGENT_WITH_HPLANNER=ON
+if(GAGENT_WITH_HPLANNER)
+    add_gagent_example(htn_check       htn_check.cpp)
+    target_link_libraries(htn_check gagent_hplanner)
+    target_compile_definitions(htn_check PRIVATE GAGENT_EXAMPLES_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
+endif()
+
 # Les exemples de planification sont aussi des tests (sans clé, sans réseau).
 if(GAGENT_WITH_SPLANNER AND BUILD_TESTS)
     add_test(NAME example_pddl_check COMMAND pddl_check)
@@ -56,4 +63,9 @@ if(GAGENT_WITH_SPLANNER AND BUILD_TESTS)
         ENVIRONMENT "GAGENT_LLM=demo"
         TIMEOUT 60
         PASS_REGULAR_EXPRESSION "réponse \\(inform\\) : Tour construite en 4 étapes")
+endif()
+if(GAGENT_WITH_HPLANNER AND BUILD_TESTS)
+    add_test(NAME example_htn_check COMMAND htn_check)
+    set_tests_properties(example_htn_check PROPERTIES
+        PASS_REGULAR_EXPRESSION "refusé \\(unknown-action\\).*Nouveau plan \\(solved\\) : \\(load box2 lab\\) \\(move lab hall\\)")
 endif()

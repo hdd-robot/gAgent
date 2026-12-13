@@ -1,0 +1,50 @@
+; Livraison : un robot se déplace entre des pièces reliées par des portes et
+; transporte des colis. Tâches abstraites : deliver (livrer un colis dans une
+; pièce) et goto (aller dans une pièce) ; actions : move, load, unload.
+(define (domain delivery)
+  (:requirements :typing :hierarchy :negative-preconditions :method-preconditions)
+  (:types room parcel - object)
+  (:predicates (connected ?a ?b - room) (robot-at ?r - room)
+               (parcel-at ?p - parcel ?r - room) (carrying ?p - parcel))
+
+  (:task deliver :parameters (?p - parcel ?to - room))
+  (:task goto    :parameters (?r - room))
+
+  ; Livrer : aller chercher le colis là où il est, le charger, aller à
+  ; destination, le décharger.
+  (:method m-deliver
+    :parameters (?p - parcel ?from ?to - room)
+    :task (deliver ?p ?to)
+    :precondition (parcel-at ?p ?from)
+    :ordered-subtasks (and (goto ?from) (load ?p ?from) (goto ?to) (unload ?p ?to)))
+  ; Déjà livré : rien à faire.
+  (:method m-delivered
+    :parameters (?p - parcel ?to - room)
+    :task (deliver ?p ?to)
+    :precondition (parcel-at ?p ?to)
+    :subtasks ())
+
+  ; Aller : déjà sur place, ou franchir une porte puis continuer.
+  (:method m-here
+    :parameters (?r - room)
+    :task (goto ?r)
+    :precondition (robot-at ?r)
+    :subtasks ())
+  (:method m-step
+    :parameters (?a ?b ?to - room)
+    :task (goto ?to)
+    :precondition (and (robot-at ?a) (connected ?a ?b))
+    :ordered-subtasks (and (move ?a ?b) (goto ?to)))
+
+  (:action move
+    :parameters (?a ?b - room)
+    :precondition (and (robot-at ?a) (connected ?a ?b))
+    :effect (and (not (robot-at ?a)) (robot-at ?b)))
+  (:action load
+    :parameters (?p - parcel ?r - room)
+    :precondition (and (robot-at ?r) (parcel-at ?p ?r) (not (carrying ?p)))
+    :effect (and (not (parcel-at ?p ?r)) (carrying ?p)))
+  (:action unload
+    :parameters (?p - parcel ?r - room)
+    :precondition (and (robot-at ?r) (carrying ?p))
+    :effect (and (not (carrying ?p)) (parcel-at ?p ?r))))

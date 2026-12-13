@@ -97,15 +97,19 @@ install(TARGETS gagent
     ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
 )
 
-# En-têtes de gagent_splanner : installés seulement avec l'option.
+# En-têtes de planning/ : celui d'un module, seulement avec son option.
+install(DIRECTORY ${CMAKE_SOURCE_DIR}/include/gagent
+    DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}
+    PATTERN "planning" EXCLUDE
+)
 if(GAGENT_WITH_SPLANNER)
-    install(DIRECTORY ${CMAKE_SOURCE_DIR}/include/gagent
-        DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}
+    install(FILES ${CMAKE_SOURCE_DIR}/include/gagent/planning/PddlPlanner.hpp
+        DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/gagent/planning
     )
-else()
-    install(DIRECTORY ${CMAKE_SOURCE_DIR}/include/gagent
-        DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}
-        PATTERN "planning" EXCLUDE
+endif()
+if(GAGENT_WITH_HPLANNER)
+    install(FILES ${CMAKE_SOURCE_DIR}/include/gagent/planning/HtnPlanner.hpp
+        DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/gagent/planning
     )
 endif()
 
@@ -133,6 +137,33 @@ if(GAGENT_WITH_SPLANNER)
         LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
     )
     message(STATUS "gagent_splanner : activé (S-Planner ${S-Planner_VERSION})")
+endif()
+
+# -- gagent_hplanner (optionnel) ---------------------------------------------
+# Planification hiérarchique (HTN), sur H-Planner. Même montage que
+# gagent_splanner : H-Planner (bibliothèque statique) est copié dans
+# libgagent_hplanner.so et n'est nécessaire qu'à la compilation ; seule l'API
+# de gAgent est exportée. H-Planner est en C++20 : HtnPlanner.cpp est compilé
+# en C++20 (exigence transmise par hplanner::hplanner), l'en-tête public
+# HtnPlanner.hpp reste en C++17 et n'expose aucun type de H-Planner.
+if(GAGENT_WITH_HPLANNER)
+    find_package(H-Planner 1 REQUIRED)
+    add_library(gagent_hplanner SHARED planning/HtnPlanner.cpp)
+    target_link_libraries(gagent_hplanner
+        PUBLIC  gagent
+        PRIVATE hplanner::hplanner
+    )
+    set(_gagent_hplanner_map ${CMAKE_CURRENT_SOURCE_DIR}/planning/gagent_hplanner.map)
+    target_link_options(gagent_hplanner PRIVATE
+        "LINKER:--exclude-libs,ALL"
+        "LINKER:--version-script=${_gagent_hplanner_map}"
+    )
+    set_target_properties(gagent_hplanner PROPERTIES LINK_DEPENDS ${_gagent_hplanner_map})
+    install(TARGETS gagent_hplanner
+        EXPORT  gAgentTargets
+        LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
+    )
+    message(STATUS "gagent_hplanner : activé (H-Planner ${H-Planner_VERSION})")
 endif()
 
 install(EXPORT gAgentTargets
