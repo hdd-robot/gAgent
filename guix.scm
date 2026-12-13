@@ -8,8 +8,9 @@
 ;;; Seuls les fichiers suivis par git sont pris (build/ et dist/ exclus).
 ;;; S-Planner (planificateur PDDL du module gagent_splanner) est pris sur
 ;;; Codeberg à un commit fixé, H-Planner (planificateur HTN du module
-;;; gagent_hplanner) à sa version publiée ; tous deux sont copiés dans les
-;;; modules et ne sont nécessaires qu'à la compilation.
+;;; gagent_hplanner) et E-Planner (planificateur épistémique du module
+;;; gagent_eplanner) à leur version publiée ; tous trois sont copiés dans
+;;; les modules et ne sont nécessaires qu'à la compilation.
 
 (use-modules (guix packages)
              (guix gexp)
@@ -105,6 +106,38 @@ composition; it checks the plans it finds.  It comes as a command,
 @command{h-planner}, and as a C++ library with an online interface.")
     (license license:gpl3)))
 
+(define e-planner
+  (package
+    (name "e-planner")
+    (version "0.9.0")
+    (source (origin
+              (method git-fetch)
+              (uri (git-reference
+                    (url "https://codeberg.org/hdd-robot/E-Planner")
+                    (commit (string-append "v" version))))
+              (file-name (git-file-name name version))
+              (sha256
+               (base32
+                "06wch434vddprya0hvb1nsf2kkfmfmb2sw2142pdx6vfkiz0b2bx"))))
+    (build-system cmake-build-system)
+    (arguments
+     (list #:build-type "Release"
+           #:configure-flags #~(list "-DEPLANNER_BUILD_TESTS=ON")))
+    (native-inputs
+     (list bison catch2-3.8 flex))
+    ;; Bibliothèque statique : nlohmann/json ne sert qu'à la compiler.
+    (inputs
+     (list nlohmann-json))
+    (home-page "https://codeberg.org/hdd-robot/E-Planner")
+    (synopsis "Epistemic planner based on dynamic epistemic logic")
+    (description
+     "E-Planner is an epistemic planner based on dynamic epistemic logic (DEL).
+It reads tasks written in EPDDL, grounds them and searches for a plan with
+greedy best-first or breadth-first search.  It also validates plans and
+provides a C++ library, @code{libeplanner}, for applying actions and checking
+epistemic formulas from any state.")
+    (license license:gpl3)))
+
 (package
   (name "gagent")
   (version "3.0.0")
@@ -116,7 +149,7 @@ composition; it checks the plans it finds.  It comes as a command,
    (list
     #:configure-flags
     #~(list "-DBUILD_EXAMPLES=OFF" "-DGAGENT_WITH_SPLANNER=ON"
-            "-DGAGENT_WITH_HPLANNER=ON")
+            "-DGAGENT_WITH_HPLANNER=ON" "-DGAGENT_WITH_EPLANNER=ON")
     #:imported-modules `(,@%cmake-build-system-modules
                          (guix build python-build-system))
     #:modules '((guix build cmake-build-system)
@@ -156,10 +189,11 @@ composition; it checks the plans it finds.  It comes as a command,
                         '("LICENSE" "README.md"))))))))
   (native-inputs
    (list bison flex pkg-config))
-  ;; S-Planner et H-Planner sont copiés dans libgagent_splanner.so et
-  ;; libgagent_hplanner.so : rien à propager.
+  ;; S-Planner, H-Planner et E-Planner sont copiés dans les modules
+  ;; libgagent_splanner.so, libgagent_hplanner.so et libgagent_eplanner.so :
+  ;; rien à propager.
   (inputs
-   (list python s-planner h-planner))
+   (list python s-planner h-planner e-planner))
   ;; Dépendances publiques : gAgentConfig.cmake cherche Boost, AgentCore.hpp
   ;; inclut libconfig.h++ et AclMQ.hpp zmq.h (libzmq lié en PUBLIC).
   (propagated-inputs
