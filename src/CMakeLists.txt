@@ -37,6 +37,7 @@ set(SRCS
     core/AgentID.cpp
     core/AgentService.cpp
     core/Behaviour.cpp
+    core/PlannerBehaviour.cpp
     core/Executor.cpp
     core/DFAgentDescription.cpp
     core/DFService.cpp
