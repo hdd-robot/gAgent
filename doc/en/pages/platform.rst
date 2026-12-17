@@ -236,6 +236,16 @@ same value; ``"*"`` searches every type. Registering the same service again
 (same fields, properties aside) replaces its properties and restarts its
 lifetime.
 
+For a freer criterion, ``searchIf()`` applies your own test to each service
+(``unifies()`` here is yours):
+
+.. code-block:: cpp
+
+   auto r = df.searchIf("skill", [&](const gagent::platform::ServiceInfo& s) {
+       auto e = s.properties.find("effect");
+       return e != s.properties.end() && unifies(e->second, "(near ?r apple-1)");
+   });
+
 
 Being notified: AMSWatchBehaviour and DFWatchBehaviour
 ------------------------------------------------------

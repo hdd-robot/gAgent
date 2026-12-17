@@ -534,6 +534,67 @@ See ``tests/test_request.cpp`` - an agent computes 3+4 remotely.
    cd build/tests
    ./test_request
 
+Query (FIPA SC00027H)
+---------------------
+
+To **ask a question** rather than request an action: ``QUERY_IF`` (is this
+proposition true?) or ``QUERY_REF`` (what is this value?).
+
+.. code-block:: cpp
+
+   #include <gagent/protocols/Query.hpp>
+
+   class Question : public QueryInitiator {
+   public:
+       Question(Agent* ag)
+           : QueryInitiator(ag, "alice", "bob",
+                            ACLMessage::Performative::QUERY_IF, "(door-open)") {}
+       void handleInform(const ACLMessage& m) override {
+           std::cout << m.getContent() << "\n";
+       }
+   };
+
+   class Answer : public QueryParticipant {
+   public:
+       Answer(Agent* ag) : QueryParticipant(ag, "bob") {}
+       ACLMessage handleQuery(const ACLMessage& q) override {
+           return answer(q, q.getContent() == "(door-open)" ? "true" : "false");
+       }
+   };
+
+Everything else works as in Request: same methods to override, cancellation,
+deferred reply and child conversations. The form of the answer is up to you.
+
+Content languages
+-----------------
+
+An agent can declare the languages (``:language``) it understands, with an
+optional check of the content:
+
+.. code-block:: cpp
+
+   void setup() override {
+       languages().add("scheme");
+       languages().add("pddl", [](const std::string& text, const std::string& ontology) {
+           return std::string(text.empty() ? "empty content" : "");   // empty: valid
+       });
+   }
+
+The participants of every protocol then answer ``NOT_UNDERSTOOD`` by themselves to
+a request in another language (``(unsupported-language x)``) or with invalid
+content (``(invalid-content reason)``), without calling your code. A request with
+no ``:language`` is passed on; with no declared language, nothing is checked.
+
+Languages added in ``setup()`` are announced to the DF. To pick a language the
+other agent understands, in order of preference:
+
+.. code-block:: cpp
+
+   gagent::platform::DFClient df;
+   auto lang = df.commonLanguage("bob", {"pddl", "scheme"});   // std::optional
+
+Examples: ``tests/test_query_language.cpp``.
+
 ACL messaging - AclMQ
 ---------------------
 

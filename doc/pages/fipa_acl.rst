@@ -20,6 +20,8 @@ Performatives
      - Informe que la proposition est vraie
    * - ``query-ref``
      - Demande la valeur d'une expression
+   * - ``query-if``
+     - Demande si une proposition est vraie
    * - ``cfp``
      - Call for Proposal (protocole de négociation)
    * - ``propose``

@@ -238,6 +238,16 @@ valeur exacte ; ``"*"`` cherche dans tous les types. Réenregistrer le même
 service (mêmes champs, propriétés à part) remplace ses propriétés et relance
 sa durée de vie.
 
+Pour un critère plus libre, ``searchIf()`` applique votre test à chaque service
+(ici ``unifies()`` est à vous) :
+
+.. code-block:: cpp
+
+   auto r = df.searchIf("skill", [&](const gagent::platform::ServiceInfo& s) {
+       auto e = s.properties.find("effect");
+       return e != s.properties.end() && unifies(e->second, "(near ?r apple-1)");
+   });
+
 
 Être prévenu : AMSWatchBehaviour et DFWatchBehaviour
 ----------------------------------------------------

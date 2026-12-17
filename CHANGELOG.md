@@ -16,6 +16,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `PlannerBehaviour` : observation qui dure (`observationPending()`, puis `worldObserved(faits)`).
 - Conversations filles : `setParentConversation()` sur les quatre initiateurs, `cascadeCancel()` chez les participants, `Agent::subConversations()`. Un contractant peut sous-traiter, et l'annulation descend jusqu'au dernier.
 - `MessageTemplate::conversationTree()` : tous les messages d'un but.
+- `FSMBehaviour::registerTimeout()` : limite de temps d'un état, avec un état de repli.
+- Protocole Query (`QueryInitiator`, `QueryParticipant`) et performative `query-if`.
+- Langues de contenu : `Agent::languages()`. Une demande dans une langue inconnue ou au contenu invalide reçoit `not-understood`, sans appel au code de l'application.
+- DF : `commonLanguage()` (langue comprise par un autre agent) et `searchIf()` (recherche par un test libre).
 
 ### Modifié
 - La plateforme détecte seule, en moins d'une seconde, la mort d'un agent, et retire ses services du DF, aussi dans un cluster.
@@ -25,6 +29,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Corrigé
 - Un agent suspendu dont une échéance était passée faisait tourner l'exécuteur à vide.
 - Le retrait d'un esclave laissait ses services dans le DF.
+- Un `SequentialBehaviour` ou un `FSMBehaviour` arrêté avant sa fin par un composite terminait sans appeler `onEnd()` de l'enfant en cours.
+- Un `ThreadedBehaviour` arrêté avant sa fin par un composite bloquait l'agent.
 
 ## [3.3.0] - 2026-12-17
 

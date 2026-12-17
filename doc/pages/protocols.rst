@@ -531,6 +531,68 @@ Voir ``tests/test_request.cpp`` - un agent calcule 3+4 à distance.
    cd build/tests
    ./test_request
 
+Query (FIPA SC00027H)
+---------------------
+
+Pour **poser une question** plutôt que demander une action : ``QUERY_IF`` (cette
+proposition est-elle vraie ?) ou ``QUERY_REF`` (quelle est cette valeur ?).
+
+.. code-block:: cpp
+
+   #include <gagent/protocols/Query.hpp>
+
+   class Question : public QueryInitiator {
+   public:
+       Question(Agent* ag)
+           : QueryInitiator(ag, "alice", "bob",
+                            ACLMessage::Performative::QUERY_IF, "(door-open)") {}
+       void handleInform(const ACLMessage& m) override {
+           std::cout << m.getContent() << "\n";
+       }
+   };
+
+   class Reponse : public QueryParticipant {
+   public:
+       Reponse(Agent* ag) : QueryParticipant(ag, "bob") {}
+       ACLMessage handleQuery(const ACLMessage& q) override {
+           return answer(q, q.getContent() == "(door-open)" ? "true" : "false");
+       }
+   };
+
+Tout le reste est comme dans Request : mêmes méthodes à surcharger, annulation,
+réponse différée et conversations filles. La forme de la réponse est libre.
+
+Langues de contenu
+------------------
+
+Un agent peut déclarer les langues (``:language``) qu'il comprend, avec au besoin
+une vérification du contenu :
+
+.. code-block:: cpp
+
+   void setup() override {
+       languages().add("scheme");
+       languages().add("pddl", [](const std::string& text, const std::string& ontology) {
+           return std::string(text.empty() ? "contenu vide" : "");   // vide : valide
+       });
+   }
+
+Les participants de tous les protocoles répondent alors d'eux-mêmes
+``NOT_UNDERSTOOD`` à une demande dans une autre langue
+(``(unsupported-language x)``) ou au contenu invalide
+(``(invalid-content raison)``), sans appeler votre code. Une demande sans
+``:language`` est transmise ; sans langue déclarée, rien n'est vérifié.
+
+Les langues ajoutées dans ``setup()`` sont annoncées au DF. Pour choisir une
+langue que l'autre agent comprend, par ordre de préférence :
+
+.. code-block:: cpp
+
+   gagent::platform::DFClient df;
+   auto lang = df.commonLanguage("bob", {"pddl", "scheme"});   // std::optional
+
+Exemples : ``tests/test_query_language.cpp``.
+
 Messagerie ACL - AclMQ
 -----------------------
 

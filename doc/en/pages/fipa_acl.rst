@@ -20,6 +20,8 @@ Performatives
      - States that the proposition is true
    * - ``query-ref``
      - Asks for the value of an expression
+   * - ``query-if``
+     - Asks whether a proposition is true
    * - ``cfp``
      - Call for Proposal (negotiation protocol)
    * - ``propose``

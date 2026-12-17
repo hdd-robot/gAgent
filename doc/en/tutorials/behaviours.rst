@@ -413,6 +413,16 @@ transition back to the start:
 
    fsm->registerFirstState(/* same state */ ..., "red");
 
+**Time limit on a state.** If the state has not finished in time, it is stopped
+(``onEnd()``) and the machine moves to the given state:
+
+.. code-block:: cpp
+
+   fsm->registerTimeout("waiting", std::chrono::seconds(5), "fallback");
+
+The delay restarts each time the state is entered. A running ``action()`` is
+never interrupted: a state that blocks also delays its own time limit.
+
 ----
 
 **Example with a graph - vending machine**

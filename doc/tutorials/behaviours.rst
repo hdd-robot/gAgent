@@ -416,6 +416,16 @@ Pour une FSM qui boucle indéfiniment, utilisez des états normaux (non
 
    fsm->registerFirstState(/* même état */ ..., "rouge");
 
+**Limite de temps d'un état.** Si l'état n'a pas fini à temps, il est arrêté
+(``onEnd()``) et l'automate passe à l'état indiqué :
+
+.. code-block:: cpp
+
+   fsm->registerTimeout("attente", std::chrono::seconds(5), "repli");
+
+Le délai repart à chaque entrée dans l'état. Une ``action()`` en cours n'est
+jamais interrompue : un état qui bloque retarde aussi son échéance.
+
 ----
 
 **Exemple avec graphe - distributeur automatique**
