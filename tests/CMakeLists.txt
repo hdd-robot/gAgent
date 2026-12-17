@@ -85,6 +85,7 @@ add_gagent_test(test_sim_protocols     test_sim_protocols.cpp)
 add_gagent_test(test_sim_faults        test_sim_faults.cpp)
 add_gagent_test(test_plan_concurrency  test_plan_concurrency.cpp)
 add_gagent_test(test_sub_conversations test_sub_conversations.cpp)
+add_gagent_test(test_fsm_timeout       test_fsm_timeout.cpp)
 # Réponse différée et annulation : Request, Contract Net
 add_gagent_test(test_deferred_reply    test_deferred_reply.cpp)
 

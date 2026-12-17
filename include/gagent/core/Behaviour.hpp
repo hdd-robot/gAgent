@@ -460,6 +460,7 @@ private:
  *   registerTransition("A", "B", 0);   // StateA::exitValue() == 0 -> B
  *   registerTransition("A", "C", 1);   // StateA::exitValue() == 1 -> C
  *   registerDefaultTransition("B", "C");
+ *   registerTimeout("B", std::chrono::seconds(5), "A");   // B trop long -> A
  *
  * Chaque état est un Behaviour dont onEnd() peut fixer exitValue().
  */
@@ -481,12 +482,24 @@ public:
 	void registerDefaultTransition(const std::string& from,
 	                               const std::string& to);
 
+	/**
+	 * Échéance d'un état, comptée à chaque entrée : s'il n'a pas fini après
+	 * <limit>, il est arrêté (onEnd()) et l'automate passe à <to>. Un état qui
+	 * finit à l'instant même de l'échéance suit sa transition normale. Une
+	 * action() en cours n'est jamais interrompue.
+	 */
+	void registerTimeout(const std::string& state, time::Duration limit,
+	                     const std::string& to);
+
 	void action()  override;
 	bool done()    override;
 	void onStart() override;
 	void onEnd()   override;
 
 private:
+	void enter(const std::string& name);
+	void leave(Behaviour* state);
+
 	struct StateEntry {
 		Behaviour* beh;
 		bool       is_last = false;
@@ -495,6 +508,8 @@ private:
 	std::map<std::string, StateEntry>                 states_;
 	std::map<std::string, std::map<int, std::string>> transitions_;
 	std::map<std::string, std::string>                default_transitions_;
+	std::map<std::string, std::pair<time::Duration, std::string>> timeouts_;
+	std::optional<time::TimePoint> deadline_;   // de l'état courant
 	std::string first_state_;
 	std::string current_state_;
 	bool        finished_ = false;

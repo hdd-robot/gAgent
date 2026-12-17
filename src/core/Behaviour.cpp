@@ -412,6 +412,7 @@ bool ThreadedBehaviour::done() {
 }
 
 void ThreadedBehaviour::onEnd() {
+	requestStop();   // arrêté avant sa fin par un composite : ne pas l'attendre sans fin
 	if (thread_.joinable()) thread_.join();
 }
 
@@ -485,7 +486,14 @@ bool SequentialBehaviour::done() {
 	return current_ >= children_.size();
 }
 
-void SequentialBehaviour::onEnd() {}
+// Arrêté avant la fin par un composite : l'enfant en cours est terminé aussi.
+void SequentialBehaviour::onEnd() {
+	if (current_ >= children_.size()) return;
+	Behaviour* cur = children_[current_];
+	current_ = children_.size();
+	cur->onEnd();
+	cur->releaseInbox();
+}
 
 // -- ParallelBehaviour ---------------------------------------------------------
 
@@ -606,11 +614,33 @@ void FSMBehaviour::registerDefaultTransition(const std::string& from,
 	default_transitions_[from] = to;
 }
 
+void FSMBehaviour::registerTimeout(const std::string& state, time::Duration limit,
+                                   const std::string& to) {
+	if (limit <= time::Duration::zero())
+		throw std::invalid_argument("FSMBehaviour : échéance de l'état '" + state +
+		                            "' nulle ou négative");
+	timeouts_[state] = { limit, to };
+}
+
 void FSMBehaviour::onStart() {
-	finished_      = false;
-	current_state_ = first_state_;
-	if (!current_state_.empty() && states_.count(current_state_))
-		states_[current_state_].beh->onStart();
+	finished_ = false;
+	current_state_.clear();
+	deadline_.reset();
+	if (states_.count(first_state_)) enter(first_state_);
+	else                             finished_ = true;   // rien à exécuter
+}
+
+void FSMBehaviour::enter(const std::string& name) {
+	current_state_ = name;
+	deadline_.reset();
+	auto t = timeouts_.find(name);
+	if (t != timeouts_.end()) deadline_ = now() + t->second.first;
+	states_[name].beh->onStart();
+}
+
+void FSMBehaviour::leave(Behaviour* state) {
+	state->onEnd();
+	state->releaseInbox();
 }
 
 void FSMBehaviour::action() {
@@ -625,13 +655,22 @@ void FSMBehaviour::action() {
 	const bool blocked = runChild(cur);
 
 	if (!cur->done()) {
-		if (blocked) blockLike(cur);
+		if (deadline_ && now() >= *deadline_) {
+			const std::string to = timeouts_[current_state_].second;
+			leave(cur);
+			if (states_.count(to)) enter(to);
+			else                   finished_ = true;
+			return;
+		}
+		if (!blocked) return;
+		const auto& until = cur->sched_.block_until;
+		if (deadline_ && (!until || *deadline_ < *until)) blockUntil(*deadline_);
+		else                                              blockLike(cur);
 		return;
 	}
 
 	int ev = cur->exitValue();
-	cur->onEnd();
-	cur->releaseInbox();
+	leave(cur);
 
 	if (entry.is_last) { finished_ = true; return; }
 
@@ -653,11 +692,16 @@ void FSMBehaviour::action() {
 		return;
 	}
 
-	current_state_ = next;
-	states_[current_state_].beh->onStart();
+	enter(next);
 }
 
 bool FSMBehaviour::done() { return finished_; }
 
-void FSMBehaviour::onEnd() {}
+// Arrêté avant la fin par un composite : l'état en cours est terminé aussi.
+void FSMBehaviour::onEnd() {
+	auto it = states_.find(current_state_);
+	if (finished_ || it == states_.end()) return;
+	finished_ = true;
+	leave(it->second.beh);
+}
 }
