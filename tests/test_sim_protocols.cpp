@@ -240,6 +240,58 @@ static void test_subscribe()
     }
 }
 
+/** Deux abonnements d'un même agent, langue des avis, agent relancé. */
+static void test_subscribe_same_agent()
+{
+    std::cout << "\n--- Plusieurs abonnements d'un même agent ---\n";
+    struct Reader : SubscribeInitiator {
+        std::vector<std::string>& got;
+        Reader(Agent* a, const std::string& topic, std::vector<std::string>& g)
+            : SubscribeInitiator(a, "monitor", "sensor", topic), got(g) {}
+        void handleNotify(const ACLMessage& m) override { got.push_back(m.getContent() + "/" + m.getLanguage()); }
+    };
+    std::vector<std::string> g1, g2;
+    Reader* first = nullptr; Publisher* pub = nullptr;
+    int count_both = -1, count_one = -1;
+    Node s("sensor", [&](Agent* x) { pub = new Publisher(x); x->addBehaviour(pub); });
+    Node m("monitor", [&](Agent* x) {
+        first = new Reader(x, "a", g1);
+        x->addBehaviour(first);
+        x->addBehaviour(new Reader(x, "a", g2));
+    });
+    SimExecutor::Options o; o.seed = 3; o.default_link.delay = laws::constant(1ms);
+    SimExecutor sim(o);
+    sim.add(s); sim.add(m);
+    auto at = [&](int t, std::function<void()> f) { sim.schedule(time::fromMicros(t * 1000LL), std::move(f)); };
+    at(100, [&] { count_both = pub->subscriberCount(); pub->notify("n1", "", "json"); });
+    at(200, [&] { first->cancel(); });
+    at(300, [&] { count_one = pub->subscriberCount(); pub->notifyOne("monitor", "n2", "", "scheme"); });
+    sim.runUntil(time::fromMicros(1'000'000));
+    check(count_both == 2 && g1.size() == 2 && g1[0] == "n1/json" && g1[1] == "fin-abonnement/",
+          "le premier abonnement reçoit l'avis, puis l'avis final de son annulation");
+    check(count_one == 1 && g2 == std::vector<std::string>({"n1/json", "n2/scheme"}),
+          "le second survit à l'annulation du premier ; les avis portent leur langue");
+
+    // Réabonnement après relance (autre origine de conversation), sans CANCEL.
+    Publisher* p2 = nullptr;
+    Node s2("sensor", [&](Agent* x) { p2 = new Publisher(x); x->addBehaviour(p2); });
+    SimExecutor sim2(o);
+    sim2.add(s2);
+    auto subscribe = [&](const std::string& who, const std::string& conv) {
+        ACLMessage q(ACLMessage::Performative::SUBSCRIBE);
+        q.setSender(AgentIdentifier{who}); q.setProtocol("fipa-subscribe"); q.setConversationId(conv);
+        sim2.simTransport().send("sensor", q);
+        sim2.runUntil(sim2.now() + 10ms);
+    };
+    subscribe("monitor", "snp-monitor-100-1");
+    subscribe("monitor", "snp-monitor-100-2");
+    subscribe("other",   "snp-other-101-1");
+    const int before = p2->subscriberCount();
+    subscribe("monitor", "snp-monitor-200-1");
+    check(before == 3 && p2->subscriberCount() == 2,
+          "agent relancé : ses anciens abonnements sont retirés, pas ceux des autres");
+}
+
 // -- Échéance d'une heure virtuelle ------------------------------------------
 
 static void test_long_deadline()
@@ -264,6 +316,7 @@ int main()
     test_request();
     test_contract_net();
     test_subscribe();
+    test_subscribe_same_agent();
     test_long_deadline();
     std::cout << "\n=== " << g_ok << " OK, " << g_fail << " FAIL ===\n";
     return g_fail == 0 ? 0 : 1;

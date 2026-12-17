@@ -32,6 +32,19 @@ namespace protocols {
 std::string makeConversationId(Agent* ag, const std::string& prefix,
                                const std::string& name);
 
+/**
+ * Origine d'un identifiant de conversation : lui-même sans son numéro final.
+ * Deux conversations ouvertes par la même vie d'un agent ont la même origine ;
+ * un agent relancé (autre pid) en a une autre.
+ */
+inline std::string conversationOrigin(const std::string& id) {
+    const auto dash = id.rfind('-');
+    if (dash == std::string::npos || dash + 1 == id.size() ||
+        id.find_first_not_of("0123456789", dash + 1) != std::string::npos)
+        return id;
+    return id.substr(0, dash);
+}
+
 } // namespace protocols
 } // namespace gagent
 

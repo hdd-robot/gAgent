@@ -77,7 +77,8 @@
 
 #include <string>
 #include <vector>
-#include <map>
+#include <set>
+#include <utility>
 #include <chrono>
 #include <iostream>
 
@@ -285,37 +286,26 @@ public:
      * À appeler depuis action() ou depuis un autre behaviour du même agent.
      */
     void notify(const std::string& content,
-                const std::string& ontology = "")
+                const std::string& ontology = "",
+                const std::string& language = "")
     {
-        for (auto& [name, sub] : subscribers_) {
-            ACLMessage inf(ACLMessage::Performative::INFORM);
-            inf.setSender(AgentIdentifier{my_name_});
-            inf.setContent(content);
-            inf.setConversationId(sub.conv_id);
-            inf.setProtocol("fipa-subscribe");
-            if (!ontology.empty()) inf.setOntology(ontology);
-            this_agent->transport().send(name, inf);
-        }
+        for (const auto& sub : subscriptions_)
+            sendInform(sub.first, sub.second, content, ontology, language);
     }
 
-    /** Notifier un seul subscriber. */
+    /** Notifier un seul subscriber (toutes ses souscriptions). */
     void notifyOne(const std::string& subscriber,
                    const std::string& content,
-                   const std::string& ontology = "")
+                   const std::string& ontology = "",
+                   const std::string& language = "")
     {
-        auto it = subscribers_.find(subscriber);
-        if (it == subscribers_.end()) return;
-        ACLMessage inf(ACLMessage::Performative::INFORM);
-        inf.setSender(AgentIdentifier{my_name_});
-        inf.setContent(content);
-        inf.setConversationId(it->second.conv_id);
-        inf.setProtocol("fipa-subscribe");
-        if (!ontology.empty()) inf.setOntology(ontology);
-        this_agent->transport().send(subscriber, inf);
+        for (const auto& sub : subscriptions_)
+            if (sub.first == subscriber)
+                sendInform(sub.first, sub.second, content, ontology, language);
     }
 
-    /** Nombre de subscribers actifs. */
-    int subscriberCount() const { return (int)subscribers_.size(); }
+    /** Nombre d'abonnements actifs (un agent peut en avoir plusieurs). */
+    int subscriberCount() const { return (int)subscriptions_.size(); }
 
     // -- Behaviour interface ---------------------------------------------------
 
@@ -342,7 +332,8 @@ public:
                 agree.setSender(AgentIdentifier{my_name_});
                 agree.setProtocol("fipa-subscribe");
                 this_agent->transport().send(sender, agree);
-                subscribers_[sender] = { msg.getConversationId() };
+                dropStale(sender, msg.getConversationId());
+                subscriptions_.insert({sender, msg.getConversationId()});
                 // Les messages de cette conversation (CANCEL sans :protocol
                 // compris) nous reviennent.
                 claim(messaging::MessageTemplate::conversation(msg.getConversationId()));
@@ -363,10 +354,11 @@ public:
                 inf.setProtocol("fipa-subscribe");
                 this_agent->transport().send(sender, inf);
             }
-            auto it = subscribers_.find(sender);
-            if (it != subscribers_.end()) {
-                unclaim(messaging::MessageTemplate::conversation(it->second.conv_id));
-                subscribers_.erase(it);
+            // Sans conversation-id : tous les abonnements de cet agent.
+            const std::string conv = msg.getConversationId();
+            for (auto it = subscriptions_.begin(); it != subscriptions_.end(); ) {
+                if (it->first == sender && (conv.empty() || it->second == conv)) it = drop(it);
+                else ++it;
             }
         }
     }
@@ -385,12 +377,44 @@ private:
             {ACLMessage::Performative::SUBSCRIBE}));
     }
 
-    struct Subscription { std::string conv_id; };
+    /** (abonné, conversation) : trié, donc envois dans un ordre reproductible. */
+    using Subscriptions = std::set<std::pair<std::string, std::string>>;
+
+    void sendInform(const std::string& to, const std::string& conv,
+                    const std::string& content, const std::string& ontology,
+                    const std::string& language)
+    {
+        ACLMessage inf(ACLMessage::Performative::INFORM);
+        inf.setSender(AgentIdentifier{my_name_});
+        inf.setContent(content);
+        inf.setConversationId(conv);
+        inf.setProtocol("fipa-subscribe");
+        if (!ontology.empty()) inf.setOntology(ontology);
+        if (!language.empty()) inf.setLanguage(language);
+        this_agent->transport().send(to, inf);
+    }
+
+    Subscriptions::iterator drop(Subscriptions::iterator it) {
+        unclaim(messaging::MessageTemplate::conversation(it->second));
+        return subscriptions_.erase(it);
+    }
+
+    /**
+     * Un agent relancé se réabonne sans avoir annulé : ses abonnements d'une
+     * vie précédente sont retirés. Ceux de la même vie sont gardés.
+     */
+    void dropStale(const std::string& sender, const std::string& conv) {
+        const std::string origin = conversationOrigin(conv);
+        for (auto it = subscriptions_.begin(); it != subscriptions_.end(); ) {
+            if (it->first == sender && conversationOrigin(it->second) != origin) it = drop(it);
+            else ++it;
+        }
+    }
 
     std::string my_name_;
     int         poll_ms_;
     bool        claimed_ = false;
-    std::map<std::string, Subscription> subscribers_;
+    Subscriptions subscriptions_;
 };
 
 } // namespace protocols
