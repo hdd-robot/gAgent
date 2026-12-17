@@ -13,6 +13,7 @@
 #ifndef GAGENT_PLATFORM_DFCLIENT_HPP_
 #define GAGENT_PLATFORM_DFCLIENT_HPP_
 
+#include <map>
 #include <string>
 #include <vector>
 
@@ -27,7 +28,12 @@ struct ServiceInfo {
     std::string ontology;
     std::string interactionProtocol;
     std::string ownership;
+    /** Propriétés libres ; clés et valeurs quelconques (espaces compris). */
+    std::map<std::string, std::string> properties;
 };
+
+/** Interne : un service lu dans une ligne du protocole du DF. */
+ServiceInfo parseServiceLine(const std::string& line);
 
 class DFClient {
 public:
@@ -40,6 +46,19 @@ public:
                          const std::string& interactionProtocol = "fipa-request",
                          const std::string& ownership           = "-");
 
+    /**
+     * Enregistre un service avec ses propriétés. Réenregistrer le même service
+     * (mêmes champs, propriétés à part) remplace ses propriétés et relance sa
+     * durée de vie.
+     * @param ttl_ms  durée de vie ; 0 : jusqu'au retrait ou à la mort de l'agent
+     */
+    bool registerService(const ServiceInfo& service, int ttl_ms = 0);
+
+    // Retire un service de cet agent ; faux s'il n'existe pas
+    bool deregisterService(const std::string& agentName,
+                           const std::string& type,
+                           const std::string& serviceName);
+
     // Retire tous les services de cet agent
     bool deregisterAgent(const std::string& agentName);
 
@@ -49,6 +68,14 @@ public:
     // Cherche par type ET ontologie
     std::vector<ServiceInfo> search(const std::string& type,
                                     const std::string& ontology);
+
+    /**
+     * Cherche par type ("*" : tous) et propriétés : chaque filtre doit être
+     * présent avec la même valeur. Pour être prévenu des changements :
+     * DFWatchBehaviour (PlatformWatch.hpp).
+     */
+    std::vector<ServiceInfo> searchByProperties(
+        const std::string& type, const std::map<std::string, std::string>& filters);
 
 private:
     std::string request(const std::string& cmd);

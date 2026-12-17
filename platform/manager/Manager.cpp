@@ -86,7 +86,9 @@ void Manager::print_services(const std::vector<ServiceInfo>& services)
                   << std::setw(16) << s.type
                   << std::setw(20) << s.serviceName
                   << std::setw(12) << s.language
-                  << s.ontology << "\n";
+                  << s.ontology;
+        for (auto& [k, v] : s.properties) std::cout << "  " << k << "=" << v;
+        std::cout << "\n";
     }
 }
 

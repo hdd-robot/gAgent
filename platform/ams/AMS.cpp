@@ -1,5 +1,6 @@
 #include "AMS.hpp"
 #include "../SlaveRegistry.hpp"
+#include "../common/process.hpp"
 #include "../common/socket_utils.hpp"
 
 #include <sys/socket.h>
@@ -7,12 +8,9 @@
 #include <netinet/in.h>
 #include <arpa/inet.h>
 #include <unistd.h>
-#include <signal.h>
-#include <cerrno>
 
-#include <cstdlib>
+#include <chrono>
 #include <cstring>
-#include <fstream>
 #include <sstream>
 #include <thread>
 
@@ -21,41 +19,26 @@ namespace platform {
 
 namespace {
 
-// Date de démarrage d'un processus (champ 22 de /proc/<pid>/stat) ; 0 si
-// le processus n'existe pas ou si /proc est illisible.
-unsigned long long proc_start(int pid)
-{
-    std::ifstream f("/proc/" + std::to_string(pid) + "/stat");
-    std::string stat;
-    if (!f || !std::getline(f, stat)) return 0;
-    auto rp = stat.rfind(')');
-    if (rp == std::string::npos || rp + 2 > stat.size()) return 0;
-    std::istringstream ss(stat.substr(rp + 2));
-    std::string field;
-    for (int i = 3; i <= 22 && ss >> field; ++i)
-        if (i == 22) return std::strtoull(field.c_str(), nullptr, 10);
-    return 0;
-}
-
 // Complète un enregistrement local avec la date de démarrage du processus.
 AgentRecord with_start(AgentRecord rec)
 {
-    if (rec.slave_ip.empty() && rec.pid > 0) rec.start = proc_start(rec.pid);
+    if (rec.slave_ip.empty() && rec.pid > 0) rec.start = read_process(rec.pid).start;
     return rec;
+}
+
+// Ligne d'un événement ; les champs sont ceux de LIST.
+std::string event_line(const std::string& kind, const AgentRecord& r)
+{
+    return "EVENT " + kind + " " + r.name + " " + std::to_string(r.pid)
+         + " " + r.address + " " + r.state
+         + " " + (r.slave_ip.empty() ? "-" : r.slave_ip);
 }
 
 } // namespace
 
 bool AMS::isDead(const AgentRecord& rec)
 {
-    if (!rec.slave_ip.empty() || rec.pid <= 0) return false;
-    if (::kill(rec.pid, 0) < 0 && errno == ESRCH) return true;
-    // pid repris par un autre processus depuis l'enregistrement
-    if (rec.start != 0) {
-        unsigned long long now = proc_start(rec.pid);
-        if (now != 0 && now != rec.start) return true;
-    }
-    return false;
+    return rec.slave_ip.empty() && process_dead(rec.pid, rec.start);
 }
 
 /* ------------------------------------------------------------------ */
@@ -118,6 +101,28 @@ void AMS::handle_client(int fd, const std::string& peer_ip)
         }
         write_str(fd, resp);
 
+    } else if (cmd == "SUBSCRIBE") {
+        std::string name;
+        ss >> name;
+        if (name.empty()) name = "*";
+        purgeDead();
+        std::shared_ptr<EventHub::Subscriber> sub;
+        {
+            std::lock_guard<std::mutex> lk(mutex_);
+            std::deque<std::string> first{"OK"};
+            for (auto& [n, r] : registry_)
+                if (name == "*" || n == name) first.push_back(event_line("present", r));
+            sub = events_.add(name, std::move(first));
+        }
+        events_.serve(fd, sub);
+
+    } else if (cmd == "DEAD") {   // annoncé par la plateforme de la machine de l'agent
+        std::string slave;
+        int pid = 0;
+        ss >> slave >> pid;
+        deregisterProcess(slave, pid);
+        write_str(fd, "OK\n");
+
     } else if (cmd == "REGISTER_ENDPOINT") {
         // Upsert : crée ou met à jour l'endpoint de routage pour un nom visible
         std::string name, address;
@@ -141,6 +146,7 @@ void AMS::handle_client(int fd, const std::string& peer_ip)
         }
         // Purge les anciens agents de cet esclave (reconnexion après crash)
         deregisterSlave(peer_ip);
+        if (slave_gone_) slave_gone_(peer_ip);
         if (slave_registry_)
             slave_registry_->registerSlave(peer_ip, control_port);
         write_str(fd, "OK " + peer_ip + "\n");
@@ -156,6 +162,7 @@ void AMS::handle_client(int fd, const std::string& peer_ip)
         std::string slave_ip;
         ss >> slave_ip;
         deregisterSlave(slave_ip);
+        if (slave_gone_) slave_gone_(slave_ip);
         if (slave_registry_)
             slave_registry_->deregisterSlave(slave_ip);
         write_str(fd, "OK\n");
@@ -280,8 +287,10 @@ bool AMS::registerAgent(const AgentRecord& rec_in)
         }
         std::cout << "[AMS] nom repris (ancien agent mort, pid="
                   << it->second.pid << ") : " << rec.name << "\n";
+        emit("dead", it->second);
     }
     registry_[rec.name] = rec;
+    emit("born", rec);
     std::cout << "[AMS] enregistré : " << rec.name
               << " (pid=" << rec.pid;
     if (!rec.slave_ip.empty())
@@ -294,7 +303,14 @@ void AMS::registerEndpoint(const AgentRecord& rec_in)
 {
     AgentRecord rec = with_start(rec_in);
     std::lock_guard<std::mutex> lk(mutex_);
+    auto it = registry_.find(rec.name);
+    const bool same = it != registry_.end() && it->second.pid == rec.pid
+                   && it->second.slave_ip == rec.slave_ip;
+    const std::string before = same ? it->second.state : "";
+    if (it != registry_.end() && !same) emit(isDead(it->second) ? "dead" : "gone", it->second);
     registry_[rec.name] = rec;   // crée ou écrase l'entrée
+    if (!same)                    emit("born", rec);
+    else if (before != rec.state) emit("state", rec);
     std::cout << "[AMS] endpoint enregistré : " << rec.name
               << " -> " << rec.address << "\n";
 }
@@ -304,6 +320,7 @@ bool AMS::deregisterAgent(const std::string& name)
     std::lock_guard<std::mutex> lk(mutex_);
     auto it = registry_.find(name);
     if (it == registry_.end()) return false;
+    emit("gone", it->second);
     registry_.erase(it);
     std::cout << "[AMS] désenregistré : " << name << "\n";
     return true;
@@ -316,6 +333,7 @@ void AMS::deregisterSlave(const std::string& slave_ip)
         if (it->second.slave_ip == slave_ip) {
             std::cout << "[AMS] purge esclave " << slave_ip
                       << " : " << it->second.name << "\n";
+            emit("dead", it->second);
             it = registry_.erase(it);
         } else {
             ++it;
@@ -331,6 +349,7 @@ std::optional<AgentRecord> AMS::lookupAlive(const std::string& name)
     if (isDead(it->second)) {
         std::cout << "[AMS] purge (mort) : " << name
                   << " (pid=" << it->second.pid << ")\n";
+        emit("dead", it->second);
         registry_.erase(it);
         return std::nullopt;
     }
@@ -345,6 +364,7 @@ std::size_t AMS::purgeDead()
         if (isDead(it->second)) {
             std::cout << "[AMS] purge (mort) : " << it->second.name
                       << " (pid=" << it->second.pid << ")\n";
+            emit("dead", it->second);
             it = registry_.erase(it);
             ++n;
         } else {
@@ -352,6 +372,37 @@ std::size_t AMS::purgeDead()
         }
     }
     return n;
+}
+
+void AMS::emit(const std::string& kind, const AgentRecord& rec)
+{
+    events_.publish(rec.name, event_line(kind, rec));
+}
+
+void AMS::deregisterProcess(const std::string& slave_ip, int pid)
+{
+    if (slave_ip.empty() || pid <= 0) return;
+    std::lock_guard<std::mutex> lk(mutex_);
+    for (auto it = registry_.begin(); it != registry_.end(); ) {
+        if (it->second.slave_ip == slave_ip && it->second.pid == pid) {
+            std::cout << "[AMS] mort sur " << slave_ip << " : " << it->second.name
+                      << " [pid=" << pid << "]\n";
+            emit("dead", it->second);
+            it = registry_.erase(it);
+        } else {
+            ++it;
+        }
+    }
+}
+
+void AMS::startMonitor()
+{
+    std::thread([this] {
+        for (;;) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(250));
+            purgeDead();
+        }
+    }).detach();
 }
 
 std::optional<AgentRecord> AMS::lookup(const std::string& name) const
@@ -367,7 +418,9 @@ bool AMS::setState(const std::string& name, const std::string& state)
     std::lock_guard<std::mutex> lk(mutex_);
     auto it = registry_.find(name);
     if (it == registry_.end()) return false;
+    if (it->second.state == state) return true;
     it->second.state = state;
+    emit("state", it->second);
     return true;
 }
 

@@ -56,6 +56,7 @@ set(SRCS
     platform/AMSClient.cpp
     platform/DFClient.cpp
     platform/PlatformConfig.cpp
+    platform/PlatformSocket.cpp
     platform/EnvClient.cpp
     python/PythonBehaviour.cpp
     python/LlmAgent.cpp

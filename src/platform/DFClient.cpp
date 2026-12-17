@@ -2,69 +2,21 @@
 #include <gagent/platform/PlatformConfig.hpp>
 
 #include <sys/socket.h>
-#include <sys/un.h>
-#include <netinet/in.h>
-#include <arpa/inet.h>
 #include <unistd.h>
 
 #include <sstream>
 #include <iostream>
-#include <cstring>
 
+#include "../../platform/common/properties.hpp"
 #include "../../platform/common/socket_utils.hpp"
+#include "PlatformSocket.hpp"
 
 namespace gagent {
 namespace platform {
 
-/* Ouvre une connexion vers le DF (Unix ou TCP selon PlatformConfig). */
-static int open_df_connection()
-{
-    auto& cfg = PlatformConfig::instance();
-
-    if (cfg.isCluster() && !cfg.masterIP().empty()) {
-        // Mode cluster : TCP vers le master (port DF = AMS+1)
-        int df_port = cfg.masterPort() + 1;
-
-        int fd = ::socket(AF_INET, SOCK_STREAM, 0);
-        if (fd < 0) return -1;
-
-        struct sockaddr_in addr{};
-        addr.sin_family = AF_INET;
-        addr.sin_port   = htons(static_cast<uint16_t>(df_port));
-        if (::inet_pton(AF_INET, cfg.masterIP().c_str(),
-                        &addr.sin_addr) <= 0) {
-            ::close(fd); return -1;
-        }
-
-        struct timeval tv { cfg.socketTimeout(), 0 };
-        ::setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
-        ::setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
-
-        if (::connect(fd, reinterpret_cast<struct sockaddr*>(&addr),
-                      sizeof(addr)) < 0) {
-            ::close(fd); return -1;
-        }
-        return fd;
-    } else {
-        int fd = ::socket(AF_UNIX, SOCK_STREAM, 0);
-        if (fd < 0) return -1;
-
-        struct sockaddr_un addr{};
-        addr.sun_family = AF_UNIX;
-        std::strncpy(addr.sun_path, PlatformConfig::df_socket_path().c_str(),
-                     sizeof(addr.sun_path) - 1);
-
-        if (::connect(fd, reinterpret_cast<struct sockaddr*>(&addr),
-                      sizeof(addr)) < 0) {
-            ::close(fd); return -1;
-        }
-        return fd;
-    }
-}
-
 std::string DFClient::request(const std::string& cmd)
 {
-    int fd = open_df_connection();
+    int fd = open_platform_socket(PlatformService::DF);
     if (fd < 0) return "";
 
     std::string msg = cmd + "\n";
@@ -75,20 +27,25 @@ std::string DFClient::request(const std::string& cmd)
     return response;
 }
 
+ServiceInfo parseServiceLine(const std::string& line)
+{
+    ServiceInfo s;
+    std::string props = "-";
+    std::istringstream ls(line);
+    ls >> s.agentName >> s.type >> s.serviceName
+       >> s.language >> s.ontology
+       >> s.interactionProtocol >> s.ownership >> props;
+    s.properties = decode_properties(props);
+    return s;
+}
+
 std::vector<ServiceInfo> DFClient::parse_results(const std::string& response)
 {
     std::vector<ServiceInfo> result;
     std::istringstream ss(response);
     std::string line;
-    while (std::getline(ss, line)) {
-        if (line.empty()) continue;
-        std::istringstream ls(line);
-        ServiceInfo s;
-        ls >> s.agentName >> s.type >> s.serviceName
-           >> s.language >> s.ontology
-           >> s.interactionProtocol >> s.ownership;
-        result.push_back(s);
-    }
+    while (std::getline(ss, line))
+        if (!line.empty()) result.push_back(parseServiceLine(line));
     return result;
 }
 
@@ -102,19 +59,28 @@ bool DFClient::registerService(const std::string& agentName,
                                 const std::string& interactionProtocol,
                                 const std::string& ownership)
 {
+    return registerService(ServiceInfo{agentName, type, serviceName, language,
+                                       ontology, interactionProtocol, ownership, {}});
+}
+
+bool DFClient::registerService(const ServiceInfo& s, int ttl_ms)
+{
     auto& cfg = PlatformConfig::instance();
     // Slave IP explicite en mode cluster (sinon "-")
     std::string slave = cfg.isCluster() ? cfg.slaveIP() : "-";
 
-    std::string cmd = "REGISTER " + agentName
+    auto tok = [](const std::string& v) { return v.empty() ? std::string("-") : v; };
+    std::string cmd = "REGISTER " + s.agentName
                     + " " + std::to_string(::getpid())
-                    + " " + type
-                    + " " + serviceName
-                    + " " + language
-                    + " " + (ontology.empty() ? std::string("-") : ontology)
-                    + " " + (interactionProtocol.empty() ? std::string("-") : interactionProtocol)
-                    + " " + (ownership.empty() ? std::string("-") : ownership)
-                    + " " + slave;
+                    + " " + s.type
+                    + " " + s.serviceName
+                    + " " + tok(s.language)
+                    + " " + tok(s.ontology)
+                    + " " + tok(s.interactionProtocol)
+                    + " " + tok(s.ownership)
+                    + " " + slave
+                    + " " + encode_properties(s.properties)
+                    + " " + std::to_string(ttl_ms > 0 ? ttl_ms : 0);
 
     std::string resp = request(cmd);
     if (resp.empty()) {
@@ -131,12 +97,20 @@ bool DFClient::deregisterAgent(const std::string& agentName)
     return !resp.empty() && resp.substr(0, 2) == "OK";
 }
 
+bool DFClient::deregisterService(const std::string& agentName,
+                                 const std::string& type,
+                                 const std::string& serviceName)
+{
+    std::string resp = request("DEREGISTER_SERVICE " + agentName + " " + type + " " + serviceName);
+    return resp.substr(0, 2) == "OK";
+}
+
 /* Pour SEARCH, la réponse est multi-lignes : on ouvre la connexion manuellement. */
 static std::vector<ServiceInfo> search_impl(const std::string& cmd)
 {
     std::vector<ServiceInfo> result;
 
-    int fd = open_df_connection();
+    int fd = open_platform_socket(PlatformService::DF);
     if (fd < 0) return result;
 
     std::string msg = cmd + "\n";
@@ -150,12 +124,8 @@ static std::vector<ServiceInfo> search_impl(const std::string& cmd)
     int count = std::stoi(first.substr(3));
     for (int i = 0; i < count; ++i) {
         std::string line = readline_fd(fd);
-        std::istringstream ls(line);
-        ServiceInfo s;
-        ls >> s.agentName >> s.type >> s.serviceName
-           >> s.language >> s.ontology
-           >> s.interactionProtocol >> s.ownership;
-        result.push_back(s);
+        if (line.empty()) break;   // connexion coupée
+        result.push_back(parseServiceLine(line));
     }
     ::close(fd);
     return result;
@@ -170,6 +140,13 @@ std::vector<ServiceInfo> DFClient::search(const std::string& type,
                                            const std::string& ontology)
 {
     return search_impl("SEARCH_ONT " + type + " " + ontology);
+}
+
+std::vector<ServiceInfo> DFClient::searchByProperties(
+    const std::string& type, const std::map<std::string, std::string>& filters)
+{
+    return search_impl("SEARCH_PROP " + (type.empty() ? std::string("*") : type)
+                       + " " + encode_properties(filters));
 }
 
 } // namespace platform

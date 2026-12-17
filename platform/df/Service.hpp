@@ -8,6 +8,9 @@
 #ifndef GAGENT_PLATFORM_SERVICE_HPP_
 #define GAGENT_PLATFORM_SERVICE_HPP_
 
+#include <chrono>
+#include <map>
+#include <optional>
 #include <string>
 #include <sys/types.h>
 
@@ -24,6 +27,9 @@ struct Service {
     std::string ownership;            // propriétaire
     pid_t       pid = 0;              // PID de l'agent (pour détection de mort)
     std::string slave_ip;             // IP de la plateforme esclave (vide = local)
+    unsigned long long start = 0;     // date de démarrage du processus (voir process.hpp)
+    std::map<std::string, std::string> properties;
+    std::optional<std::chrono::steady_clock::time_point> expires;  // durée de vie
 };
 
 } // namespace platform

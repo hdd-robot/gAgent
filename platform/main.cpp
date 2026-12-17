@@ -16,6 +16,10 @@
 #include "common/Args.hpp"
 #include "ams/AMS.hpp"
 #include "df/DF.hpp"
+#include "common/process.hpp"
+#include <map>
+#include <set>
+#include <vector>
 #include "monitor/Monitor.hpp"
 #include "manager/Manager.hpp"
 #include "SlaveRegistry.hpp"
@@ -195,6 +199,62 @@ static std::string tcp_request(const std::string& ip, int port,
     return resp;
 }
 
+// -- Morts d'agents dans un cluster --------------------------------------------
+
+// Seule la plateforme d'une machine voit ses processus : elle annonce au master
+// (AMS et DF) la mort des agents enregistrés depuis <my_ip>.
+static void watch_cluster_agents(const std::string& master_ip, int master_port,
+                                 const std::string& my_ip)
+{
+    std::map<int, unsigned long long> seen;   // pid -> date de démarrage
+    for (;;) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(500));
+
+        int fd = ::socket(AF_INET, SOCK_STREAM, 0);
+        if (fd < 0) continue;
+        struct sockaddr_in addr{};
+        addr.sin_family = AF_INET;
+        addr.sin_port   = htons(static_cast<uint16_t>(master_port));
+        ::inet_pton(AF_INET, master_ip.c_str(), &addr.sin_addr);
+        struct timeval tv { 3, 0 };
+        ::setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+        ::setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
+        std::string reply;
+        if (::connect(fd, reinterpret_cast<struct sockaddr*>(&addr), sizeof(addr)) == 0 &&
+            ::write(fd, "LIST\n", 5) == 5) {
+            char buf[4096];
+            for (ssize_t n; (n = ::read(fd, buf, sizeof(buf))) > 0; )
+                reply.append(buf, static_cast<std::size_t>(n));
+        }
+        ::close(fd);
+        if (reply.compare(0, 2, "OK") != 0) continue;
+
+        std::istringstream lines(reply);
+        std::string line;
+        std::getline(lines, line);
+        std::map<int, unsigned long long> current;
+        std::set<int> dead;
+        while (std::getline(lines, line)) {
+            std::istringstream ls(line);
+            std::string name, address, state, ip;
+            int pid = 0;
+            ls >> name >> pid >> address >> state >> ip;
+            if (ip != my_ip || pid <= 0) continue;
+            auto it = seen.find(pid);
+            const unsigned long long start = it != seen.end()
+                ? it->second : gagent::platform::read_process(pid).start;
+            if (gagent::platform::process_dead(pid, start)) dead.insert(pid);
+            else                                            current[pid] = start;
+        }
+        seen.swap(current);
+        for (int pid : dead) {
+            const std::string cmd = "DEAD " + my_ip + " " + std::to_string(pid);
+            tcp_request(master_ip, master_port + 1, cmd);   // DF d'abord
+            tcp_request(master_ip, master_port, cmd);
+        }
+    }
+}
+
 // -- Chargement de la config libconfig (pour les anciens paramètres réseau) ----
 
 static void load_config(const std::string& path, Args& args)
@@ -253,6 +313,10 @@ int main(int argc, char* argv[])
         gagent::platform::SlaveRegistry  registry;  // utilisé en mode master
         std::string                      effective_slave_ip; // utilisé au nettoyage slave
 
+        ams.onSlaveGone([&df](const std::string& ip) { df.deregisterSlave(ip); });
+        ams.startMonitor();
+        df.startMonitor();
+
         // Toujours démarrer les sockets Unix locaux
         std::thread([&ams]() {
             ams.serve(gagent::platform::PlatformConfig::ams_socket_path());
@@ -281,6 +345,7 @@ int main(int argc, char* argv[])
             }).detach();
 
             registry.startWatchdog(ams, df);
+            std::thread(watch_cluster_agents, "127.0.0.1", ams_port, local_ip).detach();
 
             // Écrire la config : slave_ip = local_ip (les agents locaux
             // sur le master peuvent aussi utiliser TCP)
@@ -344,6 +409,8 @@ int main(int argc, char* argv[])
                                 "HEARTBEAT " + slave_ip);
                 }
             }).detach();
+
+            std::thread(watch_cluster_agents, master_ip, master_port, slave_ip).detach();
 
             // Serveur de contrôle (KILL / SUSPEND / WAKE)
             int ctrl_port = args.controlPort();

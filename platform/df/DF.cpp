@@ -1,4 +1,6 @@
 #include "DF.hpp"
+#include "../common/process.hpp"
+#include "../common/properties.hpp"
 #include "../common/socket_utils.hpp"
 #include <algorithm>
 
@@ -7,8 +9,7 @@
 #include <netinet/in.h>
 #include <arpa/inet.h>
 #include <unistd.h>
-#include <signal.h>
-#include <cerrno>
+#include <chrono>
 #include <sstream>
 #include <cstring>
 #include <thread>
@@ -24,7 +25,7 @@ static std::string svc_to_line(const Service& s)
     return tok(s.agentName) + " " + tok(s.type) + " " + tok(s.name)
          + " " + tok(s.language) + " " + tok(s.ontology)
          + " " + tok(s.interactionProtocol) + " " + tok(s.ownership)
-         + "\n";
+         + " " + encode_properties(s.properties);
 }
 
 /* ------------------------------------------------------------------ */
@@ -52,6 +53,13 @@ void DF::handle_client(int fd, const std::string& peer_ip)
         if (svc.interactionProtocol == "-") svc.interactionProtocol = "";
         if (svc.ownership           == "-") svc.ownership           = "";
         if (svc.slave_ip            == "-") svc.slave_ip            = "";
+        // Facultatifs (clients depuis 3.4) : propriétés, durée de vie en ms
+        std::string props;
+        long ttl_ms = 0;
+        if (ss >> props) svc.properties = decode_properties(props);
+        if (ss >> ttl_ms && ttl_ms > 0)
+            svc.expires = std::chrono::steady_clock::now() + std::chrono::milliseconds(ttl_ms);
+        if (svc.slave_ip.empty() && svc.pid > 0) svc.start = read_process(svc.pid).start;
         registerService(svc);
         write_str(fd, "OK\n");
 
@@ -61,26 +69,45 @@ void DF::handle_client(int fd, const std::string& peer_ip)
         deregisterAgent(agentName);
         write_str(fd, "OK\n");
 
-    } else if (cmd == "SEARCH" || cmd == "SEARCH_ONT") {
-        // Purge les services locaux dont le PID n'existe plus
+    } else if (cmd == "DEREGISTER_SERVICE") {
+        std::string agentName, type, name;
+        ss >> agentName >> type >> name;
+        write_str(fd, deregisterService(agentName, type, name) ? "OK\n" : "ERROR not_found\n");
+
+    } else if (cmd == "DEAD") {   // annoncé par la plateforme de la machine de l'agent
+        std::string slave;
+        int pid = 0;
+        ss >> slave >> pid;
+        deregisterProcess(slave, pid);
+        write_str(fd, "OK\n");
+
+    } else if (cmd == "SUBSCRIBE") {
+        std::string type;
+        ss >> type;
+        if (type.empty()) type = "*";
+        purge();
+        std::shared_ptr<EventHub::Subscriber> sub;
         {
             std::lock_guard<std::mutex> lk(mutex_);
-            services_.erase(
-                std::remove_if(services_.begin(), services_.end(),
-                    [](const Service& s) {
-                        return s.slave_ip.empty()
-                            && s.pid > 0
-                            && ::kill(s.pid, 0) < 0
-                            && errno == ESRCH;
-                    }),
-                services_.end());
+            std::deque<std::string> first{"OK"};
+            for (auto& s : services_)
+                if (type == "*" || s.type == type) first.push_back("EVENT present " + svc_to_line(s));
+            sub = events_.add(type, std::move(first));
         }
+        events_.serve(fd, sub);
+
+    } else if (cmd == "SEARCH" || cmd == "SEARCH_ONT" || cmd == "SEARCH_PROP") {
+        purge();
         std::string type, ontology;
         ss >> type;
         std::vector<Service> found;
         if (cmd == "SEARCH_ONT") {
             ss >> ontology;
             found = search(type, ontology);
+        } else if (cmd == "SEARCH_PROP") {
+            std::string filters = "-";
+            ss >> filters;
+            found = search(type, decode_properties(filters));
         } else if (type.empty() || type == "*") {
             std::lock_guard<std::mutex> lk(mutex_);
             found = services_;
@@ -88,7 +115,7 @@ void DF::handle_client(int fd, const std::string& peer_ip)
             found = search(type);
         }
         std::string resp = "OK " + std::to_string(found.size()) + "\n";
-        for (auto& s : found) resp += svc_to_line(s);
+        for (auto& s : found) resp += svc_to_line(s) + "\n";
         write_str(fd, resp);
 
     } else {
@@ -189,7 +216,18 @@ void DF::serve_tcp(int port)
 void DF::registerService(const Service& svc)
 {
     std::lock_guard<std::mutex> lk(mutex_);
+    for (auto& s : services_) {
+        if (s.agentName != svc.agentName || s.type != svc.type || s.name != svc.name ||
+            s.language != svc.language || s.ontology != svc.ontology ||
+            s.interactionProtocol != svc.interactionProtocol || s.ownership != svc.ownership ||
+            s.slave_ip != svc.slave_ip) continue;
+        const bool changed = s.properties != svc.properties;
+        s = svc;
+        if (changed) events_.publish(s.type, "EVENT updated " + svc_to_line(s));
+        return;
+    }
     services_.push_back(svc);
+    events_.publish(svc.type, "EVENT added " + svc_to_line(svc));
     std::cout << "[DF] enregistré : " << svc.name
               << " (type=" << svc.type
               << ", agent=" << svc.agentName << ")\n";
@@ -197,26 +235,77 @@ void DF::registerService(const Service& svc)
 
 void DF::deregisterAgent(const std::string& agentName)
 {
-    std::lock_guard<std::mutex> lk(mutex_);
-    auto before = services_.size();
-    services_.erase(
-        std::remove_if(services_.begin(), services_.end(),
-            [&](const Service& s){ return s.agentName == agentName; }),
-        services_.end());
-    std::cout << "[DF] retiré " << (before - services_.size())
-              << " service(s) de " << agentName << "\n";
+    const std::size_t n = removeIf([&](const Service& s) { return s.agentName == agentName; });
+    std::cout << "[DF] retiré " << n << " service(s) de " << agentName << "\n";
 }
 
 void DF::deregisterSlave(const std::string& slave_ip)
 {
+    const std::size_t n = removeIf([&](const Service& s) { return s.slave_ip == slave_ip; });
+    std::cout << "[DF] purge esclave " << slave_ip << " : " << n << " service(s)\n";
+}
+
+bool DF::deregisterService(const std::string& agentName, const std::string& type,
+                           const std::string& name)
+{
+    return removeIf([&](const Service& s) {
+        return s.agentName == agentName && s.type == type && s.name == name;
+    }) > 0;
+}
+
+void DF::deregisterProcess(const std::string& slave_ip, int pid)
+{
+    if (slave_ip.empty() || pid <= 0) return;
+    removeIf([&](const Service& s) { return s.slave_ip == slave_ip && s.pid == pid; });
+}
+
+void DF::purge()
+{
+    const auto now = std::chrono::steady_clock::now();
+    removeIf([&](const Service& s) {
+        return (s.expires && *s.expires <= now)
+            || (s.slave_ip.empty() && process_dead(s.pid, s.start));
+    });
+}
+
+void DF::startMonitor()
+{
+    std::thread([this] {
+        for (;;) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(250));
+            purge();
+        }
+    }).detach();
+}
+
+std::size_t DF::removeIf(const std::function<bool(const Service&)>& chosen)
+{
     std::lock_guard<std::mutex> lk(mutex_);
-    auto before = services_.size();
-    services_.erase(
-        std::remove_if(services_.begin(), services_.end(),
-            [&](const Service& s){ return s.slave_ip == slave_ip; }),
-        services_.end());
-    std::cout << "[DF] purge esclave " << slave_ip
-              << " : " << (before - services_.size()) << " service(s)\n";
+    std::size_t n = 0;
+    for (auto it = services_.begin(); it != services_.end(); ) {
+        if (!chosen(*it)) { ++it; continue; }
+        events_.publish(it->type, "EVENT removed " + svc_to_line(*it));
+        it = services_.erase(it);
+        ++n;
+    }
+    return n;
+}
+
+std::vector<Service> DF::search(const std::string& type,
+                                const std::map<std::string, std::string>& filters) const
+{
+    std::lock_guard<std::mutex> lk(mutex_);
+    std::vector<Service> result;
+    for (auto& s : services_) {
+        if (type != "*" && s.type != type) continue;
+        bool all = true;
+        for (auto& [k, v] : filters) {
+            auto it = s.properties.find(k);
+            if (it == s.properties.end() || it->second != v) { all = false; break; }
+        }
+        if (all) result.push_back(s);
+    }
+    return result;
 }
 
 std::vector<Service> DF::search(const std::string& type) const

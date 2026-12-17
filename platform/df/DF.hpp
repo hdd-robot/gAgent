@@ -9,6 +9,8 @@
 #define GAGENT_PLATFORM_DF_HPP_
 
 #include "Service.hpp"
+#include "../common/EventHub.hpp"
+#include <functional>
 #include <vector>
 #include <string>
 #include <mutex>
@@ -20,11 +22,24 @@ namespace platform {
 
 class DF {
 public:
-    // Enregistre un service
+    // Enregistre un service, ou met à jour celui qui a les mêmes champs
     void registerService(const Service& svc);
 
     // Retire tous les services d'un agent
     void deregisterAgent(const std::string& agentName);
+
+    // Retire un service ; faux s'il n'existe pas
+    bool deregisterService(const std::string& agentName, const std::string& type,
+                           const std::string& name);
+
+    // Retire les services d'un processus mort sur un esclave
+    void deregisterProcess(const std::string& slave_ip, int pid);
+
+    // Retire les services expirés et ceux des agents locaux morts
+    void purge();
+
+    // Appelle purge() régulièrement, dans un thread
+    void startMonitor();
 
     // Recherche par type de service
     std::vector<Service> search(const std::string& type) const;
@@ -35,6 +50,10 @@ public:
 
     // Retire tous les services des agents d'un esclave
     void deregisterSlave(const std::string& slave_ip);
+
+    // Recherche par type ("*" : tous) et propriétés
+    std::vector<Service> search(const std::string& type,
+                                const std::map<std::string, std::string>& filters) const;
 
     void dump() const;
 
@@ -47,6 +66,10 @@ public:
 private:
     mutable std::mutex mutex_;
     std::vector<Service> services_;
+    EventHub events_;
+
+    // Retire et annonce les services choisis ; rend leur nombre
+    std::size_t removeIf(const std::function<bool(const Service&)>& chosen);
 
     void handle_client(int fd, const std::string& peer_ip = "");
 };

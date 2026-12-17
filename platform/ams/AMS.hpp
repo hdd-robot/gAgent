@@ -14,6 +14,8 @@
 #define GAGENT_PLATFORM_AMS_HPP_
 
 #include "AgentRecord.hpp"
+#include "../common/EventHub.hpp"
+#include <functional>
 #include <map>
 #include <string>
 #include <optional>
@@ -56,6 +58,18 @@ public:
     // distant ou de pid inconnu (<= 0) n'est jamais déclaré mort.
     static bool isDead(const AgentRecord& rec);
 
+    // Retire l'agent de processus <pid> mort sur l'esclave <slave_ip>
+    void deregisterProcess(const std::string& slave_ip, int pid);
+
+    // Appelle purgeDead() régulièrement, dans un thread : les abonnés
+    // apprennent une mort en moins d'une seconde
+    void startMonitor();
+
+    // Appelée quand un esclave se retire ou se réenregistre (retrait du DF)
+    void onSlaveGone(std::function<void(const std::string& slave_ip)> fn) {
+        slave_gone_ = std::move(fn);
+    }
+
     // Met à jour l'état d'un agent
     bool setState(const std::string& name, const std::string& state);
 
@@ -77,6 +91,11 @@ private:
     mutable std::mutex mutex_;
     std::map<std::string, AgentRecord> registry_;
     SlaveRegistry* slave_registry_ = nullptr;
+    std::function<void(const std::string&)> slave_gone_;
+    EventHub events_;
+
+    // Annonce un événement aux abonnés ; sous mutex_
+    void emit(const std::string& kind, const AgentRecord& rec);
 
     void handle_client(int fd, const std::string& peer_ip = "");
 };

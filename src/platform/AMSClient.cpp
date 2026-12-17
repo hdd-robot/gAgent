@@ -2,69 +2,21 @@
 #include <gagent/platform/PlatformConfig.hpp>
 
 #include <sys/socket.h>
-#include <sys/un.h>
-#include <netinet/in.h>
-#include <arpa/inet.h>
 #include <unistd.h>
 
 #include <sstream>
 #include <iostream>
-#include <cerrno>
-#include <cstring>
 
 // readline_fd partagé avec le reste de la plateforme
 #include "../../platform/common/socket_utils.hpp"
+#include "PlatformSocket.hpp"
 
 namespace gagent {
 namespace platform {
 
-/* Ouvre une connexion vers l'AMS (Unix ou TCP selon PlatformConfig).
- * Retourne le fd ouvert, ou -1 en cas d'erreur. */
 int AMSClient::open_connection()
 {
-    auto& cfg = PlatformConfig::instance();
-
-    if (cfg.isCluster() && !cfg.masterIP().empty()) {
-        // Mode cluster : TCP vers le master
-        int fd = ::socket(AF_INET, SOCK_STREAM, 0);
-        if (fd < 0) return -1;
-
-        struct sockaddr_in addr{};
-        addr.sin_family = AF_INET;
-        addr.sin_port   = htons(static_cast<uint16_t>(cfg.masterPort()));
-        if (::inet_pton(AF_INET, cfg.masterIP().c_str(),
-                        &addr.sin_addr) <= 0) {
-            ::close(fd);
-            return -1;
-        }
-
-        struct timeval tv { cfg.socketTimeout(), 0 };
-        ::setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
-        ::setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
-
-        if (::connect(fd, reinterpret_cast<struct sockaddr*>(&addr),
-                      sizeof(addr)) < 0) {
-            ::close(fd);
-            return -1;
-        }
-        return fd;
-    } else {
-        // Mode local : socket Unix
-        int fd = ::socket(AF_UNIX, SOCK_STREAM, 0);
-        if (fd < 0) return -1;
-
-        struct sockaddr_un addr{};
-        addr.sun_family = AF_UNIX;
-        std::strncpy(addr.sun_path, PlatformConfig::ams_socket_path().c_str(),
-                     sizeof(addr.sun_path) - 1);
-
-        if (::connect(fd, reinterpret_cast<struct sockaddr*>(&addr),
-                      sizeof(addr)) < 0) {
-            ::close(fd);
-            return -1;
-        }
-        return fd;
-    }
+    return open_platform_socket(PlatformService::AMS);
 }
 
 std::string AMSClient::request(const std::string& cmd)
