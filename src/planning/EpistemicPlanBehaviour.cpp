@@ -82,8 +82,9 @@ void EpistemicPlanBehaviour::observeWorld(std::size_t executed)
     const auto& plan = currentPlan();
     while (applied_ < executed && applied_ < plan.size()) {
         const std::string& action = plan[applied_];
-        expected_ = planner_->apply(expected_, action);
         const std::optional<std::string> seen = observed(action);
+        if (observationIsPending()) return;   // repris ici à l'arrivée de la réponse
+        expected_ = planner_->apply(expected_, action);
         belief_ = seen ? planner_->progress(belief_, action, *seen, self_)
                        : planner_->apply(belief_, action);
         ++applied_;

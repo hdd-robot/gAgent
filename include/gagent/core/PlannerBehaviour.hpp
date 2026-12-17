@@ -45,8 +45,9 @@
  * Toutes les méthodes virtuelles sont appelées sur le thread de l'agent,
  * sauf cancelPlanning() (n'importe quel thread) et la tâche rendue par
  * makePlanJob(), exécutée sur un worker : elle ne doit utiliser que ce
- * qu'elle a capturé (copies), jamais l'état de l'agent. stepFinished() et
- * cancel() peuvent être appelés depuis n'importe quel thread.
+ * qu'elle a capturé (copies), jamais l'état de l'agent. stepFinished(),
+ * worldObserved() et cancel() peuvent être appelés depuis n'importe quel
+ * thread.
  *
  * -- Déroulé ------------------------------------------------------------------
  *
@@ -57,6 +58,21 @@
  *                sinon en Online -> replanifier depuis l'état observé (sans
  *                compter dans max_replans), en Offline -> étape suivante.
  *   étape ratée: replanifier (OnFailure, OnDeviation) ou échec (Never).
+ *
+ * -- Étapes simultanées ---------------------------------------------------------
+ *
+ * Avec max_concurrent > 1 (mode Offline), une étape part dès que celles dont
+ * elle dépend (predecessors()) sont finies et que ses ressources (resources())
+ * sont libres, dans l'ordre du plan. Le monde n'est observé et comparé qu'au
+ * repos : quand aucune étape n'est en cours. Si une étape échoue, rien de
+ * nouveau ne part ; les autres étapes en cours finissent (ou reçoivent
+ * cancelStep()), puis le plan échoue ou est refait depuis le monde observé.
+ *
+ * -- Observation qui dure -------------------------------------------------------
+ *
+ * Si l'état du monde vient d'ailleurs (un autre agent, un capteur lent),
+ * observe() appelle observationPending() et rend n'importe quoi ; le plan
+ * attend que l'application appelle worldObserved(faits).
  *
  * -- Traces (LOG_JSON) ----------------------------------------------------------
  *
@@ -97,6 +113,7 @@ struct PlannerCapabilities {
     bool keeps_intention   = false;   ///< replanifier en gardant les tâches en cours (HTN)
     bool stepwise          = false;   ///< successeurs et application pas à pas
     bool observation_update = false;  ///< mettre à jour l'état d'après une observation partielle (épistémique)
+    bool concurrent_steps  = false;   ///< plusieurs étapes à la fois (PlannerOptions::max_concurrent)
 };
 
 struct PlannerOptions {
@@ -110,6 +127,17 @@ struct PlannerOptions {
     std::optional<laws::DelayLaw> sim_plan_duration;
     /** Nom dans les traces. */
     std::string label = "plan";
+    /**
+     * Étapes en cours au plus ; 1 : une à la fois, dans l'ordre du plan. Sans
+     * effet en mode Online, qui n'exécute qu'une action par plan.
+     */
+    unsigned max_concurrent = 1;
+    /** Quand une étape échoue pendant que d'autres sont en cours. */
+    enum class OnSiblingFailure {
+        LetFinish,   ///< les laisser finir
+        CancelAll,   ///< demander leur arrêt (cancelStep()), puis attendre leur fin
+    };
+    OnSiblingFailure sibling = OnSiblingFailure::LetFinish;
 };
 
 /** Issue d'une étape, rendue par l'application. */
@@ -142,16 +170,32 @@ public:
     /** Pour un FSMBehaviour : 0 succès, 1 échec, 2 annulé (-1 en cours). */
     int exitValue() override;
 
-    /** Fin d'une étape rendue Pending ; thread-safe. */
+    /** Fin de l'étape rendue Pending, la seule en cours ; thread-safe. */
     void stepFinished(bool ok);
+    /**
+     * Fin de l'étape d'indice 'step' (voir currentStep()) ; nécessaire quand
+     * plusieurs étapes sont en cours. Ignorée si l'étape n'est pas en cours.
+     * Thread-safe.
+     */
+    void stepFinished(std::size_t step, bool ok);
+    /**
+     * Réponse à une observation annoncée par observationPending() ; une seule
+     * par demande. Ignorée si rien n'est attendu : un constat plus vieux que
+     * la demande ne compte pas. Thread-safe.
+     */
+    void worldObserved(std::vector<std::string> facts = {});
     /** Arrête le plan (calcul en cours compris) ; thread-safe. */
     void cancel();
 
     PlanOutcome outcome() const;
     const std::string& failureReason() const;
     const std::vector<std::string>& currentPlan() const;
-    /** Étapes exécutées du plan courant. */
+    /** Nombre d'étapes exécutées du plan courant. */
     std::size_t executed() const;
+    /** Leurs indices, croissants ; 0, 1... executed() - 1 sans étapes simultanées. */
+    std::vector<std::size_t> executedSteps() const;
+    /** Indices des étapes en cours, croissants ; thread de l'agent. */
+    std::vector<std::size_t> runningSteps() const;
     unsigned replans() const;
     const PlannerOptions& options() const;
 
@@ -176,10 +220,29 @@ protected:
     /** Le plan calculé devient le plan courant (thread de l'agent). */
     virtual void planAdopted(const PlanAttempt& plan) {}
 
-    /** Lit le monde (via l'application) et met à jour l'état de la classe dérivée. */
+    /**
+     * Lit le monde (via l'application) et met à jour l'état de la classe
+     * dérivée. Si l'application a appelé observationPending(), cette méthode
+     * est appelée une seconde fois à l'arrivée de la réponse, avec
+     * observedFacts() non nul.
+     */
     virtual void observeWorld(std::size_t executed) = 0;
 
-    /** Vrai si le monde observé diffère de l'état attendu après 'executed' étapes. */
+    /** Les faits donnés à worldObserved(), pendant ce second appel ; sinon nul. */
+    const std::vector<std::string>* observedFacts() const;
+    /** Vrai si observationPending() a été appelé pendant cet observeWorld(). */
+    bool observationIsPending() const;
+
+    /**
+     * Étapes (indices) qui doivent être finies avant 'step' ; par défaut, la
+     * précédente. Lu une fois par plan, si max_concurrent > 1.
+     */
+    virtual std::vector<std::size_t> predecessors(std::size_t step) const;
+
+    /**
+     * Vrai si le monde observé diffère de l'état attendu après 'executed'
+     * étapes ; lesquelles : executedSteps().
+     */
     virtual bool deviates(std::size_t executed) = 0;
 
     /** Vrai si le but est atteint dans l'état observé. */
@@ -190,12 +253,38 @@ protected:
     /** Exécute une action du plan (sans bloquer : Pending si elle dure). */
     virtual StepStatus executeStep(const std::string& action) = 0;
 
+    /** Indice de l'étape qu'on exécute, pendant executeStep() ; à garder pour stepFinished(). */
+    std::size_t currentStep() const;
+
+    /**
+     * Ressources exclusives d'une action (un bras, une porte...) : deux étapes
+     * qui en partagent une ne sont jamais en cours ensemble.
+     */
+    virtual std::vector<std::string> resources(const std::string& action) const { (void)action; return {}; }
+
+    /**
+     * Demande d'arrêt d'une étape en cours : échec d'une autre étape
+     * (CancelAll) ou fin du plan (cancel(), erreur). Dans le premier cas, le
+     * plan attend encore stepFinished() pour cette étape.
+     */
+    virtual void cancelStep(std::size_t step) { (void)step; }
+
+    /**
+     * À appeler dans l'observation quand l'état du monde n'est pas encore
+     * connu : le plan attend worldObserved().
+     */
+    void observationPending();
+
     /** Fin du plan : succès, échec (avec la raison) ou annulation. */
     virtual void onPlanEnd(PlanOutcome outcome, const std::string& reason) {}
 
 private:
     void startPlanning(bool replanning, bool counted);
-    void stepEnded(bool ok);
+    void orderSteps();
+    void launchStep(std::size_t step);
+    void stepEnded(std::size_t step, bool ok);
+    void observe();
+    void afterObservation();
     void afterStep();
     void finishPlan(PlanOutcome outcome, const std::string& reason);
 

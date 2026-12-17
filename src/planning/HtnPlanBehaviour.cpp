@@ -122,7 +122,7 @@ void HtnPlanBehaviour::planAdopted(const PlanAttempt& a)
 
 void HtnPlanBehaviour::observeWorld(std::size_t)
 {
-    observed_ = observe();
+    observed_ = observedFacts() ? *observedFacts() : observe();
 }
 
 bool HtnPlanBehaviour::sameState(const std::vector<std::string>& expected,

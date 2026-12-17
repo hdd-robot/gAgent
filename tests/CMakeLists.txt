@@ -83,6 +83,7 @@ add_gagent_test(test_propose           test_propose.cpp)
 add_gagent_test(test_sim_determinism   test_sim_determinism.cpp)
 add_gagent_test(test_sim_protocols     test_sim_protocols.cpp)
 add_gagent_test(test_sim_faults        test_sim_faults.cpp)
+add_gagent_test(test_plan_concurrency  test_plan_concurrency.cpp)
 # Réponse différée et annulation : Request, Contract Net
 add_gagent_test(test_deferred_reply    test_deferred_reply.cpp)
 
