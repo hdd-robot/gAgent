@@ -5,7 +5,8 @@
  * (tests/data/hddl) : un robot dans le hall ; box1 va de la cuisine au
  * bureau, box2 du labo à la cuisine.
  *
- *   1. Chargement : statistiques ; erreur claire (fichier absent, type faux)
+ *   1. Chargement : statistiques ; erreur claire (fichier absent, type faux) ;
+ *      depuis deux textes, même plan qu'en fichiers
  *   2. Calcul d'un plan et de sa hiérarchie ; problème insoluble ; limites
  *      (nœuds, annulation) ; algorithme inconnu
  *   3. Vérification : plan et hiérarchie, texte IPC, plan altéré ; suite
@@ -21,6 +22,9 @@
 
 #include <algorithm>
 #include <atomic>
+#include <filesystem>
+#include <fstream>
+#include <sstream>
 #include <iostream>
 #include <memory>
 #include <stdexcept>
@@ -47,6 +51,23 @@ static bool contains(const std::vector<std::string>& v, const std::string& x)
 }
 
 static const std::string DIR = std::string(GAGENT_SOURCE_DIR) + "/tests/data/hddl/";
+
+static std::string slurp(const std::string& path)
+{
+    std::ifstream in(path, std::ios::binary);
+    std::ostringstream s;
+    s << in.rdbuf();
+    return s.str();
+}
+
+/** Dossiers temporaires laissés par fromStrings (H-Planner antérieur). */
+static int leftovers()
+{
+    int n = 0;
+    for (const auto& e : std::filesystem::directory_iterator(std::filesystem::temp_directory_path()))
+        n += e.path().filename().string().rfind("gagent-hddl-", 0) == 0;
+    return n;
+}
 
 int main()
 {
@@ -78,6 +99,28 @@ int main()
     check(err && msg.find("analysis.type-mismatch") != std::string::npos &&
               msg.find("bad-problem.hddl:4") != std::string::npos,
           "erreur de type : code et position dans le fichier");
+
+    const int before = leftovers();
+    std::shared_ptr<HtnPlanner> text;
+    {
+        // Les textes sont détruits avant le calcul : la tâche n'en garde rien.
+        std::string d = slurp(DIR + "delivery-domain.hddl"), p = slurp(DIR + "delivery-problem.hddl");
+        text = HtnPlanner::fromStrings(d, p);
+    }
+    const auto a = htn->solve(), b = text->solve();
+    check(a.solved() && b.solved() && a.plan->toIpc() == b.plan->toIpc() &&
+              text->initialState() == htn->initialState(),
+          "depuis deux textes : même état, même plan et même hiérarchie qu'en fichiers");
+    err = false;
+    try {
+        HtnPlanner::fromStrings(slurp(DIR + "delivery-domain.hddl"), slurp(DIR + "bad-problem.hddl"));
+    } catch (const std::runtime_error& e) { err = true; msg = e.what(); }
+    check(err && msg.rfind("HDDL : ", 0) == 0 && msg.find("analysis.type-mismatch") != std::string::npos &&
+              msg.find("problem") != std::string::npos,
+          "texte invalide : même erreur, la source s'appelle problem");
+    err = false;
+    try { HtnPlanner::fromStrings("", ""); } catch (const std::runtime_error&) { err = true; }
+    check(err && leftovers() == before, "textes vides : erreur ; aucun fichier temporaire ne reste");
 
     // -- 2. Calcul -----------------------------------------------------------
     std::cout << "\n2. Calcul d'un plan\n";

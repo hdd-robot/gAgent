@@ -14,8 +14,13 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
 #include <sstream>
 #include <stdexcept>
+#include <string_view>
+#include <system_error>
 
 namespace gagent {
 namespace planning {
@@ -267,17 +272,54 @@ std::string HtnPlan::toIpc() const { return toPlan(*this).toIpc(); }
 HtnPlanner::HtnPlanner(std::unique_ptr<Impl> impl) : impl_(std::move(impl)) {}
 HtnPlanner::~HtnPlanner() = default;
 
-std::shared_ptr<HtnPlanner> HtnPlanner::fromFiles(const std::string& domain_path,
-                                                  const std::string& problem_path,
-                                                  const HtnLoadOptions& options)
+namespace {
+
+/** Dossier temporaire privé, effacé à la destruction. */
+class TempDir {
+public:
+    TempDir() {
+        std::string tpl = (std::filesystem::temp_directory_path() / "gagent-hddl-XXXXXX").string();
+        if (!::mkdtemp(tpl.data()))
+            throw std::runtime_error("HDDL : dossier temporaire impossible à créer");
+        path_ = tpl;
+    }
+    ~TempDir() { std::error_code ec; std::filesystem::remove_all(path_, ec); }
+    TempDir(const TempDir&) = delete;
+    TempDir& operator=(const TempDir&) = delete;
+
+    std::string write(const std::string& name, const std::string& text) const {
+        const auto p = path_ / name;
+        std::ofstream out(p, std::ios::binary);
+        out << text;
+        if (!out.flush()) throw std::runtime_error("HDDL : écriture impossible de " + p.string());
+        return p.string();
+    }
+private:
+    std::filesystem::path path_;
+};
+
+/** H-Planner récent : fromStrings ; sinon, par des fichiers temporaires. */
+template <class Task>
+Task taskFromStrings(const std::string& domain, const std::string& problem,
+                     const hplanner::LoadOptions& lo)
+{
+    if constexpr (requires { Task::fromStrings(std::string_view{}, std::string_view{}, lo); }) {
+        return Task::fromStrings(domain, problem, lo);
+    } else {
+        TempDir dir;
+        return Task::fromFiles(dir.write("domain.hddl", domain), dir.write("problem.hddl", problem), lo);
+    }
+}
+
+/** Charge par load(options) ; les erreurs de H-Planner deviennent std::runtime_error. */
+template <class Load>
+hplanner::HtnTask loadWith(const HtnLoadOptions& options, Load load)
 {
     hplanner::LoadOptions lo;
     if (options.time_limit_ms) lo.timeLimit = std::chrono::milliseconds(*options.time_limit_ms);
     lo.memoryLimit = options.memory_limit_bytes;
     try {
-        auto task = hplanner::HtnTask::fromFiles(domain_path, problem_path, lo);
-        return std::shared_ptr<HtnPlanner>(
-            new HtnPlanner(std::make_unique<Impl>(std::move(task))));
+        return load(lo);
     } catch (const hplanner::StoppedError& e) {
         throw std::runtime_error("HDDL : chargement arrêté (" + stopName(e.reason()) + ") : " +
                                  withCode(e));
@@ -287,6 +329,28 @@ std::shared_ptr<HtnPlanner> HtnPlanner::fromFiles(const std::string& domain_path
             if (d.severity == hplanner::Severity::Error) msg += "\n  " + hplanner::toString(d);
         throw std::runtime_error(msg);
     }
+}
+
+} // namespace
+
+std::shared_ptr<HtnPlanner> HtnPlanner::fromFiles(const std::string& domain_path,
+                                                  const std::string& problem_path,
+                                                  const HtnLoadOptions& options)
+{
+    auto task = loadWith(options, [&](const hplanner::LoadOptions& lo) {
+        return hplanner::HtnTask::fromFiles(domain_path, problem_path, lo);
+    });
+    return std::shared_ptr<HtnPlanner>(new HtnPlanner(std::make_unique<Impl>(std::move(task))));
+}
+
+std::shared_ptr<HtnPlanner> HtnPlanner::fromStrings(const std::string& domain_hddl,
+                                                    const std::string& problem_hddl,
+                                                    const HtnLoadOptions& options)
+{
+    auto task = loadWith(options, [&](const hplanner::LoadOptions& lo) {
+        return taskFromStrings<hplanner::HtnTask>(domain_hddl, problem_hddl, lo);
+    });
+    return std::shared_ptr<HtnPlanner>(new HtnPlanner(std::make_unique<Impl>(std::move(task))));
 }
 
 HtnPlanner::Result HtnPlanner::solve(const HtnQuery& query) const

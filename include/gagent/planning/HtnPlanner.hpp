@@ -19,6 +19,7 @@
  * -- Usage ------------------------------------------------------------------
  *
  *  auto htn = planning::HtnPlanner::fromFiles("domaine.hddl", "probleme.hddl");
+ *  // ou, pour un problème fabriqué en mémoire : HtnPlanner::fromStrings(domaine, probleme)
  *  auto r   = htn->solve();                        // tâches et état du problème
  *  if (r.solved())
  *      for (const auto& a : r.plan->steps()) std::cout << a << "\n";  // '(pick box1 hall)'
@@ -159,6 +160,16 @@ public:
     static std::shared_ptr<HtnPlanner> fromFiles(const std::string& domain_path,
                                                  const std::string& problem_path,
                                                  const HtnLoadOptions& options = {});
+    /**
+     * Idem depuis deux textes HDDL, sans fichier : la tâche ne garde rien des
+     * textes. Dans les messages d'erreur, les sources s'appellent "domain" et
+     * "problem". Avec un H-Planner antérieur à fromStrings, les textes passent
+     * par un dossier temporaire, effacé aussitôt, et les erreurs nomment ses
+     * fichiers.
+     */
+    static std::shared_ptr<HtnPlanner> fromStrings(const std::string& domain_hddl,
+                                                   const std::string& problem_hddl,
+                                                   const HtnLoadOptions& options = {});
     ~HtnPlanner();
 
     /** Options de calcul d'un plan. */
