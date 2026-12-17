@@ -73,6 +73,8 @@ protected:
     void observeWorld(std::size_t executed) override;
     bool deviates(std::size_t executed) override;
     bool goalReached() override;
+    /** Ordre partiel du plan (deorder()) ; calculé si max_concurrent > 1. */
+    std::vector<std::size_t> predecessors(std::size_t step) const override;
     StepStatus executeStep(const std::string& action) override;
 
 private:
@@ -83,6 +85,7 @@ private:
     std::optional<std::vector<std::string>> goal_;
     std::vector<std::string>                start_;      // état de départ du plan courant
     std::vector<std::string>                observed_;
+    std::vector<std::vector<std::size_t>>   before_;     // ordre partiel du plan courant
 };
 
 } // namespace planning

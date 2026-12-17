@@ -124,6 +124,8 @@ if(GAGENT_WITH_SPLANNER)
     target_link_libraries(test_pddl_planner gagent_splanner nlohmann_json::nlohmann_json)
     add_gagent_test(test_classical_plan_behaviour test_classical_plan_behaviour.cpp)
     target_link_libraries(test_classical_plan_behaviour gagent_splanner)
+    add_gagent_test(test_deorder test_deorder.cpp)
+    target_link_libraries(test_deorder gagent_splanner)
 endif()
 
 # Planification hiérarchique HTN (gagent_hplanner) : avec -DGAGENT_WITH_HPLANNER=ON

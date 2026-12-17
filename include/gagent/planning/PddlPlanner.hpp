@@ -204,6 +204,13 @@ public:
     Plan solve(const Query& query = {}) const;
     Plan solve(const Query& query, const SolveOptions& options) const;
 
+    /**
+     * Vrai si l'action 'name' du domaine a des effets conditionnels (when).
+     * Avec un S-Planner sans l'API de lecture PDDL : vrai pour toutes les
+     * actions d'un domaine qui contient un 'when'.
+     */
+    bool hasConditionalEffects(const std::string& name) const;
+
     std::string domainName() const;
     std::string problemName() const;
 
@@ -216,6 +223,21 @@ private:
                                              const std::string& problem, const LoadOptions& options);
     std::unique_ptr<Impl> impl_;
 };
+
+/**
+ * Ordre partiel d'un plan valide : le résultat[j] donne les étapes (indices) à
+ * finir avant de commencer j, sans répéter ce qui se déduit des autres.
+ *
+ * Deux étapes sont ordonnées, comme dans le plan, si l'une donne à l'autre une
+ * précondition, si l'une pourrait défaire ce dont l'autre ou le but a besoin,
+ * ou si elles ont des effets contraires sur un même atome. Toute suite qui
+ * respecte cet ordre est donc valide et mène au même état final. Une action à
+ * effets conditionnels (when) garde sa place par rapport à toutes les autres.
+ *
+ * Lève std::invalid_argument si le plan n'est pas valide depuis 'start'.
+ */
+std::vector<std::vector<std::size_t>> deorder(const PddlPlanner& planner, const Query& start,
+                                              const std::vector<std::string>& plan);
 
 /**
  * @brief Garde-fou : refuse un plan qui n'est pas exécutable.
