@@ -202,6 +202,7 @@ private:
 	// attente, puis _exit(0) (processus d'agent) - ancien doDelete local.
 	[[noreturn]] void finalizeAndExit();
 	void migrateNow();
+	void publishState(const std::string& state);
 
 	std::shared_ptr<messaging::ITransport> transport_;
 	std::shared_ptr<messaging::ITransport> transport_view_;

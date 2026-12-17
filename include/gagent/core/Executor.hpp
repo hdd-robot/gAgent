@@ -169,6 +169,22 @@ public:
      */
     bool step();
 
+    // -- Pannes programmées ------------------------------------------------------
+
+    /**
+     * Arrête net l'agent à l'instant <at>, comme un processus tué : ni
+     * takeDown(), ni onEnd(), ni message d'adieu. Ses messages en attente sont
+     * perdus et ceux qui lui arrivent ensuite aussi (acl_drop, no_such_agent).
+     * Un autre agent du même nom peut être ajouté après (relance).
+     * Comme pour suspend() et resume(), un instant passé vaut maintenant, et
+     * l'agent doit avoir été ajouté (std::invalid_argument sinon).
+     */
+    void kill(Agent& a, time::TimePoint at);
+    /** Suspend l'agent à <at> : ses messages s'accumulent, ses échéances attendent. */
+    void suspend(Agent& a, time::TimePoint at);
+    /** Le réveille à <at> : messages et échéances passées sont traités alors. */
+    void resume(Agent& a, time::TimePoint at);
+
     /** Transport simulé de cet exécuteur (liens, statistiques). */
     messaging::SimTransport& simTransport() { return *transport_; }
 
@@ -199,6 +215,7 @@ private:
     };
 
     std::optional<time::TimePoint> nextEvent() const;
+    std::size_t indexOf(const Agent& a) const;
     bool stepAtCurrentInstant();
     bool countStep();   // détection de boucle à instant constant
 

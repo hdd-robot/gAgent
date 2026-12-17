@@ -352,6 +352,9 @@ bool Agent::runOnce() {
 }
 
 std::optional<time::TimePoint> Agent::nextDeadline() const {
+	// Suspendu : aucun behaviour ne s'exécute, une échéance passée ferait
+	// tourner l'exécuteur à vide. Elles sont reprises au réveil.
+	if (paused_) return std::nullopt;
 	std::optional<time::TimePoint> best;
 	for (Behaviour* b : behaviourList) {
 		const auto& S = b->sched_;
@@ -516,6 +519,14 @@ void Agent::leaveEnvironment() {
 	}
 }
 
+// État annoncé à l'AMS (et à ses abonnés) ; rien hors d'un processus d'agent.
+void Agent::publishState(const std::string& state) {
+	if (!in_process_) return;
+	std::string name = agentId.getAgentName();
+	if (name.empty()) name = agentId.getAgentID();
+	gagent::platform::AMSClient().setState(name, state);
+}
+
 // Fin de l'agent : désenregistrement, livraison des messages en attente,
 // sortie du processus d'agent.
 void Agent::finalizeAndExit() {
@@ -652,6 +663,7 @@ int Agent::doAction(const int act) {
 				std::cout << "AGENT_ACTIVE" << std::endl;
 				LOG_JSON("agent_lifecycle", {"agent", agentId.getAgentName()}, {"state", "active"});
 				paused_ = false;
+				publishState("active");
 			});
 		} else {
 			sigqueue(chldpid, SIG_AGENT_ACTIVE, sval);
@@ -663,6 +675,7 @@ int Agent::doAction(const int act) {
 				std::cout << "AGENT_SUSPENDED" << std::endl;
 				LOG_JSON("agent_lifecycle", {"agent", agentId.getAgentName()}, {"state", "suspended"});
 				paused_ = true;
+				publishState("suspended");
 			});
 		} else {
 			sigqueue(chldpid, SIG_AGENT_SUSPEND, sval);
@@ -681,6 +694,7 @@ int Agent::doAction(const int act) {
 				std::cout << "AGENT_WAITING" << std::endl;
 				LOG_JSON("agent_lifecycle", {"agent", agentId.getAgentName()}, {"state", "waiting"});
 				paused_ = true;
+				publishState("waiting");
 			});
 		} else {
 			sigqueue(chldpid, SIG_AGENT_WAIT, sval);
@@ -704,6 +718,7 @@ int Agent::doAction(const int act) {
 				std::cout << "AGENT_WAKING" << std::endl;
 				LOG_JSON("agent_lifecycle", {"agent", agentId.getAgentName()}, {"state", "waking"});
 				paused_ = false;
+				publishState("active");
 			});
 		} else {
 			sigqueue(chldpid, SIG_AGENT_WAKE, sval);

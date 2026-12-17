@@ -180,6 +180,36 @@ void SimExecutor::schedule(time::TimePoint at, std::function<void()> fn)
     events_.push(Event{at, seq_++, std::move(fn)});
 }
 
+std::size_t SimExecutor::indexOf(const Agent& a) const
+{
+    for (std::size_t i = 0; i < agents_.size(); ++i)
+        if (agents_[i] == &a) return i;
+    throw std::invalid_argument("SimExecutor : agent inconnu, l'ajouter d'abord");
+}
+
+void SimExecutor::kill(Agent& a, time::TimePoint at)
+{
+    const std::size_t i = indexOf(a);
+    schedule(at, [this, i] {
+        if (retired_[i]) return;
+        LOG_JSON("agent_lifecycle", {"agent", agent_name(*agents_[i])}, {"state", "killed"});
+        retired_[i] = true;
+        agents_[i]->stopMailboxes();
+    });
+}
+
+void SimExecutor::suspend(Agent& a, time::TimePoint at)
+{
+    const std::size_t i = indexOf(a);
+    schedule(at, [this, i] { if (!retired_[i]) agents_[i]->doSuspend(); });
+}
+
+void SimExecutor::resume(Agent& a, time::TimePoint at)
+{
+    const std::size_t i = indexOf(a);
+    schedule(at, [this, i] { if (!retired_[i]) agents_[i]->doWake(); });
+}
+
 std::optional<time::TimePoint> SimExecutor::nextEvent() const
 {
     std::optional<time::TimePoint> best;
