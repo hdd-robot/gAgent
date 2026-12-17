@@ -647,6 +647,49 @@ With Ollama (local, no API key):
                return self.noop()
            return self.reply(msg, "inform", ask_ollama(msg.content))
 
+One question, one answer (llm::TextModel)
+-----------------------------------------
+
+For a simple call, **with no agent or script** around it: a text goes to the
+LLM, a text comes back. This helps when a single agent talks to the LLM.
+
+.. code-block:: cpp
+
+   #include <gagent/llm/TextModel.hpp>
+   using namespace gagent;
+
+   llm::PythonModelConfig cfg;
+   cfg.provider   = "anthropic";              // anthropic, openai, ollama, echo
+   cfg.module_dir = "/chemin/de/dist/python";  // where gagent_py is
+   auto live = std::make_shared<llm::PythonModel>(cfg);
+
+   llm::Cassette model("passerelle.cassette", llm::Cassette::Mode::Auto, live);
+
+   llm::TextRequest q;
+   q.label  = "plan-1";                        // its key in the cassette
+   q.system = "Be concise.";
+   q.prompt = "Summarise this plan: ...";
+   std::string answer = model.complete(q);    // llm::LlmError on failure
+
+The **cassette** records each answer under its label, then replays it exactly,
+with no network and no cost:
+
+- ``Record``: everything goes to the LLM, and the cassette is rewritten;
+- ``Replay``: nothing goes to the LLM; a missing answer throws ``LlmError``;
+- ``Auto``: what is recorded is replayed; the rest goes to the LLM and is
+  added.
+
+A label called several times returns its answers in order. If the question
+has changed since it was recorded, replay refuses it: the answer would no
+longer match it.
+
+``complete()`` waits for the answer: in a behaviour, call it through
+``runAsync()``. In simulation, a cassette in ``Replay`` answers with no thread
+and no network, and the trace stays reproducible. In Python, the same call is
+``gagent_py.complete.complete("anthropic", "Summarise this plan.")``.
+
+Examples: ``tests/test_text_model.cpp``.
+
 Complete example
 ----------------
 
