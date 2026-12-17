@@ -277,6 +277,11 @@ void Agent::_init(int dbg) {
 
 	// Thread d'agent = ce thread : behaviours coopératifs, un à la fois.
 	this->setup();          // les behaviours ajoutés ici démarrent au premier pas
+	if (agentStatus == AGENT_ACTIVE) {
+		std::string name = agentId.getAgentName();
+		if (name.empty()) name = agentId.getAgentID();
+		gagent::platform::DFClient().registerLanguages(name, languages_.names());
+	}
 	RealExecutor ex;
 	ex.add(*this);
 	ex.run();

@@ -13,7 +13,9 @@
 #ifndef GAGENT_PLATFORM_DFCLIENT_HPP_
 #define GAGENT_PLATFORM_DFCLIENT_HPP_
 
+#include <functional>
 #include <map>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -76,6 +78,25 @@ public:
      */
     std::vector<ServiceInfo> searchByProperties(
         const std::string& type, const std::map<std::string, std::string>& filters);
+
+    /**
+     * Cherche par type ("*" : tous) et par un test libre, exécuté ici sur
+     * chaque service : par exemple unifier un effet porté par une propriété.
+     */
+    std::vector<ServiceInfo> searchIf(
+        const std::string& type, const std::function<bool(const ServiceInfo&)>& accept);
+
+    /**
+     * Annonce les langues de contenu d'un agent : un service de type
+     * "content-language" par langue. Fait tout seul pour celles ajoutées à
+     * Agent::languages() dans setup().
+     */
+    bool registerLanguages(const std::string& agentName,
+                           const std::vector<std::string>& languages);
+
+    /** Première langue de <preferred> que <agentName> a annoncée. */
+    std::optional<std::string> commonLanguage(const std::string& agentName,
+                                              const std::vector<std::string>& preferred);
 
 private:
     std::string request(const std::string& cmd);

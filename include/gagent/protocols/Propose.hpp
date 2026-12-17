@@ -57,6 +57,7 @@
 #include <gagent/messaging/AgentIdentifier.hpp>
 #include <gagent/messaging/Mailbox.hpp>
 #include <gagent/protocols/ConversationId.hpp>
+#include <gagent/protocols/LanguageCheck.hpp>
 #include <gagent/protocols/SubConversations.hpp>
 
 #include <chrono>
@@ -328,6 +329,7 @@ public:
 
         const std::string conv = m->getConversationId();
         if (m->getPerformative() == ACLMessage::Performative::PROPOSE) {
+            if (answeredNotUnderstood(this_agent, my_name_, *m)) return;
             switch (evaluateProposal(*m)) {
             case Decision::Accept: reply(*m, true,  replyContent(*m, true));  break;
             case Decision::Reject: reply(*m, false, replyContent(*m, false)); break;

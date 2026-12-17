@@ -74,6 +74,7 @@
 #include <gagent/messaging/AgentIdentifier.hpp>
 #include <gagent/messaging/Mailbox.hpp>
 #include <gagent/protocols/ConversationId.hpp>
+#include <gagent/protocols/LanguageCheck.hpp>
 #include <gagent/protocols/SubConversations.hpp>
 
 #include <string>
@@ -341,6 +342,7 @@ public:
         std::string sender = msg.getSender().name;
 
         if (p == ACLMessage::Performative::SUBSCRIBE) {
+            if (answeredNotUnderstood(this_agent, my_name_, msg)) return;
             bool accepted = handleSubscribe(msg);
             if (accepted) {
                 ACLMessage agree = msg.createReply(ACLMessage::Performative::AGREE);

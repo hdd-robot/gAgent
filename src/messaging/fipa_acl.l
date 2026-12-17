@@ -63,6 +63,7 @@ using tok = gagent::FipaAclParser;
 "propagate"         { return tok::make_KW_PROPAGATE(driver.loc); }
 "propose"           { return tok::make_KW_PROPOSE(driver.loc); }
 "proxy"             { return tok::make_KW_PROXY(driver.loc); }
+"query-if"          { return tok::make_KW_QUERY_IF(driver.loc); }
 "query-ref"         { return tok::make_KW_QUERY_REF(driver.loc); }
 "refuse"            { return tok::make_KW_REFUSE(driver.loc); }
 "reject-proposal"   { return tok::make_KW_REJECT_PROPOSAL(driver.loc); }

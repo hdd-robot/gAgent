@@ -90,6 +90,7 @@
 #include <gagent/messaging/AgentIdentifier.hpp>
 #include <gagent/messaging/Mailbox.hpp>
 #include <gagent/protocols/ConversationId.hpp>
+#include <gagent/protocols/LanguageCheck.hpp>
 #include <gagent/protocols/SubConversations.hpp>
 #include <gagent/protocols/DeferredReplies.hpp>
 
@@ -489,6 +490,7 @@ public:
             while (auto opt = receive()) {
                 const ACLMessage& msg = *opt;
                 if (msg.getPerformative() != ACLMessage::Performative::CFP) continue;
+                if (answeredNotUnderstood(this_agent, my_name_, msg)) continue;
 
                 ACLMessage resp = prepareProposal(msg);
                 resp.setSender(AgentIdentifier{my_name_});

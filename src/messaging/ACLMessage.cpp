@@ -130,6 +130,7 @@ std::string ACLMessage::performativeToString(Performative p)
         case Performative::PROPAGATE:        return "propagate";
         case Performative::PROPOSE:          return "propose";
         case Performative::PROXY:            return "proxy";
+        case Performative::QUERY_IF:         return "query-if";
         case Performative::QUERY_REF:        return "query-ref";
         case Performative::REFUSE:           return "refuse";
         case Performative::REJECT_PROPOSAL:  return "reject-proposal";
@@ -159,6 +160,7 @@ ACLMessage::Performative ACLMessage::stringToPerformative(const std::string& s)
     if (s == "propagate")        return Performative::PROPAGATE;
     if (s == "propose")          return Performative::PROPOSE;
     if (s == "proxy")            return Performative::PROXY;
+    if (s == "query-if")         return Performative::QUERY_IF;
     if (s == "query-ref")        return Performative::QUERY_REF;
     if (s == "refuse")           return Performative::REFUSE;
     if (s == "reject-proposal")  return Performative::REJECT_PROPOSAL;

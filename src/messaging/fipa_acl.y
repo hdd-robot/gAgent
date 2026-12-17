@@ -51,6 +51,7 @@ namespace gagent {
 %token KW_PROPAGATE         "propagate"
 %token KW_PROPOSE           "propose"
 %token KW_PROXY             "proxy"
+%token KW_QUERY_IF          "query-if"
 %token KW_QUERY_REF         "query-ref"
 %token KW_REFUSE            "refuse"
 %token KW_REJECT_PROPOSAL   "reject-proposal"
@@ -119,6 +120,7 @@ performative
     | KW_PROPAGATE         { $$ = ACLMessage::Performative::PROPAGATE; }
     | KW_PROPOSE           { $$ = ACLMessage::Performative::PROPOSE; }
     | KW_PROXY             { $$ = ACLMessage::Performative::PROXY; }
+    | KW_QUERY_IF          { $$ = ACLMessage::Performative::QUERY_IF; }
     | KW_QUERY_REF         { $$ = ACLMessage::Performative::QUERY_REF; }
     | KW_REFUSE            { $$ = ACLMessage::Performative::REFUSE; }
     | KW_REJECT_PROPOSAL   { $$ = ACLMessage::Performative::REJECT_PROPOSAL; }

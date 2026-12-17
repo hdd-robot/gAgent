@@ -31,6 +31,7 @@ public:
         PROPAGATE,
         PROPOSE,
         PROXY,
+        QUERY_IF,
         QUERY_REF,
         REFUSE,
         REJECT_PROPOSAL,

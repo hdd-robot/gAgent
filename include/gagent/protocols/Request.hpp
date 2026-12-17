@@ -102,10 +102,14 @@
 #include <gagent/protocols/ConversationId.hpp>
 #include <gagent/protocols/SubConversations.hpp>
 #include <gagent/protocols/DeferredReplies.hpp>
+#include <gagent/protocols/LanguageCheck.hpp>
 #include <gagent/utils/Logger.hpp>
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <string>
+#include <utility>
+#include <vector>
 
 namespace gagent {
 namespace protocols {
@@ -142,6 +146,26 @@ public:
                      const std::string& ontology  = "",
                      int                timeout_ms = 10000,
                      int                result_timeout_ms = -1)
+        : RequestInitiator(ag, my_name, target, content, ontology, timeout_ms, result_timeout_ms,
+                           Exchange{ACLMessage::Performative::REQUEST, "fipa-request", "req"})
+    {}
+
+protected:
+    /** Ce qui distingue un protocole de même déroulement (voir Query.hpp). */
+    struct Exchange {
+        ACLMessage::Performative performative;
+        std::string              protocol;
+        std::string              id_prefix;
+    };
+
+    RequestInitiator(Agent* ag,
+                     const std::string& my_name,
+                     const std::string& target,
+                     const std::string& content,
+                     const std::string& ontology,
+                     int                timeout_ms,
+                     int                result_timeout_ms,
+                     Exchange           exchange)
         : Behaviour(ag)
         , my_name_(my_name)
         , target_(target)
@@ -149,23 +173,26 @@ public:
         , ontology_(ontology)
         , timeout_ms_(timeout_ms)
         , result_timeout_ms_(result_timeout_ms < 0 ? timeout_ms : result_timeout_ms)
+        , exchange_(std::move(exchange))
     {
-        conv_id_ = makeConversationId(this_agent, "req", my_name_);
+        conv_id_ = makeConversationId(this_agent, exchange_.id_prefix, my_name_);
         listen(my_name_);
     }
+
+public:
 
     void onStart() override { ensureClaimed(); }
 
     void action() override {
         ensureClaimed();
         if (state_ == SEND_REQUEST) {
-            ACLMessage req(ACLMessage::Performative::REQUEST);
+            ACLMessage req(exchange_.performative);
             req.setSender(AgentIdentifier{my_name_});
             req.addReceiver(AgentIdentifier{target_});
             req.setContent(content_);
             req.setConversationId(conv_id_);
             if (!ontology_.empty()) req.setOntology(ontology_);
-            req.setProtocol("fipa-request");
+            req.setProtocol(exchange_.protocol);
 
             prepareRequest(req);
             // La réponse est aiguillée vers ce behaviour par son
@@ -219,7 +246,7 @@ public:
             c.addReceiver(AgentIdentifier{target_});
             c.setConversationId(conv_id_);
             c.setReplyWith(cancelTag());
-            c.setProtocol("fipa-request");
+            c.setProtocol(exchange_.protocol);
             if (!ontology_.empty()) c.setOntology(ontology_);
             this_agent->transport().send(target_, c);
             cancel_sent_ = true;
@@ -323,6 +350,7 @@ protected:
     int         result_timeout_ms_;
 
 private:
+    Exchange    exchange_;
     std::string cancelTag() const { return "cancel-" + conv_id_; }
 
     enum State { SEND_REQUEST, WAIT_RESPONSE };
@@ -366,12 +394,24 @@ public:
     RequestParticipant(Agent* ag,
                        const std::string& my_name,
                        int tick_ms = 500)
+        : RequestParticipant(ag, my_name, tick_ms, "fipa-request",
+                             {ACLMessage::Performative::REQUEST})
+    {}
+
+protected:
+    /** Protocole de même déroulement, ouvert par d'autres performatives (Query.hpp). */
+    RequestParticipant(Agent* ag, const std::string& my_name, int tick_ms,
+                       std::string protocol, std::vector<ACLMessage::Performative> opening)
         : Behaviour(ag)
         , my_name_(my_name)
         , tick_ms_(tick_ms)
+        , protocol_(std::move(protocol))
+        , opening_(std::move(opening))
     {
         listen(my_name_);
     }
+
+public:
 
     void onStart() override { ensureClaimed(); }
 
@@ -389,7 +429,9 @@ public:
             onCancel(msg);
             return;
         }
-        if (msg.getPerformative() != ACLMessage::Performative::REQUEST) return;
+        if (std::find(opening_.begin(), opening_.end(), msg.getPerformative()) == opening_.end())
+            return;
+        if (answeredNotUnderstood(this_agent, my_name_, msg)) return;
 
         // Ouverte avant decide() : le travail lancé par decide() ou
         // handleDeferred() peut finir avant leur retour.
@@ -527,17 +569,16 @@ public:
 
 protected:
     /**
-     * REQUEST du protocole fipa-request ; à défaut d'un autre preneur, toute
-     * REQUEST (envois sans champ :protocol). Idempotent.
+     * Demandes du protocole ; à défaut d'un autre preneur, celles sans champ
+     * :protocol aussi. Idempotent.
      */
     void ensureClaimed() {
         if (claimed_) return;
         claimed_ = true;
-        claim(messaging::MessageTemplate::forProtocol(
-            "fipa-request", {ACLMessage::Performative::REQUEST,
-                             ACLMessage::Performative::CANCEL}));
-        claim(messaging::MessageTemplate::forPerformatives(
-            {ACLMessage::Performative::REQUEST}));
+        auto with_cancel = opening_;
+        with_cancel.push_back(ACLMessage::Performative::CANCEL);
+        claim(messaging::MessageTemplate::forProtocol(protocol_, with_cancel));
+        claim(messaging::MessageTemplate::forPerformatives(opening_));
     }
 
     std::string my_name_;
@@ -568,6 +609,8 @@ private:
         this_agent->transport().send(msg.getSender().name, r);
     }
 
+    std::string                           protocol_;
+    std::vector<ACLMessage::Performative> opening_;   // performatives d'une demande
     DeferredReplies deferred_;
 };
 

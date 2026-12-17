@@ -40,6 +40,7 @@
 #include <gagent/time/Clock.hpp>
 #include <gagent/messaging/ITransport.hpp>
 #include <gagent/messaging/Mailbox.hpp>
+#include <gagent/messaging/ContentLanguage.hpp>
 #include <gagent/protocols/SubConversations.hpp>
 #include "Behaviour.hpp"
 #include "AgentID.hpp"
@@ -168,6 +169,14 @@ public:
 	/** Conversations ouvertes au sein d'une autre, à annuler avec elle. */
 	std::shared_ptr<protocols::SubConversations> subConversations() const { return sub_conversations_; }
 
+	/**
+	 * Langues de contenu comprises par cet agent (ContentLanguage.hpp).
+	 * Celles ajoutées dans setup() sont aussi annoncées au DF : les autres
+	 * agents les lisent par DFClient::commonLanguage().
+	 */
+	messaging::ContentLanguages&       languages()       { return languages_; }
+	const messaging::ContentLanguages& languages() const { return languages_; }
+
 	int agentStatus;
 	static const int AGENT_UNKNOWN 	= 0;	// Agent not created yet
 	static const int AGENT_CREATED 	= 1;	// Agnet created
@@ -223,6 +232,7 @@ private:
 	std::atomic<std::uint64_t> conversation_seq_{0};
 	std::shared_ptr<protocols::SubConversations> sub_conversations_ =
 		std::make_shared<protocols::SubConversations>();
+	messaging::ContentLanguages languages_;
 	bool in_process_ = false;   // processus d'agent (après fork)
 	bool env_published_ = false; // attributUpdated() appelé : entrée à retirer à la fin
 	MigrationTarget migration_target_;

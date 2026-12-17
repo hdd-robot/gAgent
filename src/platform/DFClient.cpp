@@ -149,5 +149,36 @@ std::vector<ServiceInfo> DFClient::searchByProperties(
                        + " " + encode_properties(filters));
 }
 
+std::vector<ServiceInfo> DFClient::searchIf(
+    const std::string& type, const std::function<bool(const ServiceInfo&)>& accept)
+{
+    std::vector<ServiceInfo> out;
+    for (auto& s : search(type.empty() ? std::string("*") : type))
+        if (accept(s)) out.push_back(std::move(s));
+    return out;
+}
+
+static const char* const LANGUAGE_SERVICE = "content-language";
+
+bool DFClient::registerLanguages(const std::string& agentName,
+                                 const std::vector<std::string>& languages)
+{
+    bool ok = true;
+    for (const auto& l : languages)
+        ok = registerService(agentName, LANGUAGE_SERVICE, l, l, "-", "-") && ok;
+    return ok;
+}
+
+std::optional<std::string> DFClient::commonLanguage(
+    const std::string& agentName, const std::vector<std::string>& preferred)
+{
+    const auto known = searchIf(LANGUAGE_SERVICE,
+        [&](const ServiceInfo& s) { return s.agentName == agentName; });
+    for (const auto& p : preferred)
+        for (const auto& s : known)
+            if (s.serviceName == p) return p;
+    return std::nullopt;
+}
+
 } // namespace platform
 } // namespace gagent

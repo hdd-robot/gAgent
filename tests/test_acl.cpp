@@ -75,7 +75,7 @@ static void test_performatifs()
     const P perfs[] = {
         P::INFORM, P::INFORM_IF, P::INFORM_REF,
         P::REQUEST, P::REQUEST_WHEN, P::REQUEST_WHENEVER,
-        P::QUERY_REF, P::AGREE, P::REFUSE, P::FAILURE,
+        P::QUERY_IF, P::QUERY_REF, P::AGREE, P::REFUSE, P::FAILURE,
         P::NOT_UNDERSTOOD, P::PROPOSE, P::ACCEPT_PROPOSAL,
         P::REJECT_PROPOSAL, P::CFP, P::SUBSCRIBE,
         P::CANCEL, P::CONFIRM, P::DISCONFIRM,

@@ -26,6 +26,7 @@
 #include <functional>
 #include <iostream>
 #include <mutex>
+#include <sstream>
 #include <netinet/in.h>
 #include <string>
 #include <sys/socket.h>
@@ -151,6 +152,18 @@ static pid_t sleeper(const std::function<void()>& before = nullptr)
     for (;;) ::pause();
 }
 
+/** Unification réduite à ce test : mot à mot, "?x" accepte tout. */
+static bool unifies(const std::string& a, const std::string& b)
+{
+    std::istringstream x(a), y(b);
+    std::string u, v;
+    for (;;) {
+        const bool more = bool(x >> u), same = bool(y >> v);
+        if (!more || !same) return more == same;
+        if (u != v && u[0] != '?' && v[0] != '?') return false;
+    }
+}
+
 // -- 1 à 5 -------------------------------------------------------------------------
 
 static void test_local()
@@ -163,7 +176,11 @@ static void test_local()
     check(wait_for([&] { return ams.registerAgent("early", int(::getpid()), "/early"); }), "plateforme prête");
 
     // Processus créés avant les threads de ce test.
-    Node real("real", [](Agent* a) { a->addBehaviour(new Idle(a)); });
+    Node real("real", [](Agent* a) {
+        a->languages().add("pddl");
+        a->languages().add("scheme");
+        a->addBehaviour(new Idle(a));
+    });
     real.init();
     check(wait_for([&] { return ams.lookup("real").has_value(); }), "agent réel enregistré");
     const pid_t victim = sleeper([] {
@@ -209,6 +226,31 @@ static void test_local()
     check(skills.next("removed go-near v=2"), "abonné prévenu du retrait, après l'ajout");
     check(skills.count("updated go-near v=2") == 1 && skills.count("added hors-sujet") == 0,
           "ni événement pour un renouvellement, ni pour un autre type");
+
+    // Deux agents, deux domaines ; l'unification appartient à l'application.
+    ServiceInfo near, paint;
+    near.agentName  = "mover";   near.type  = "action"; near.serviceName  = "go";
+    near.properties = {{"effect", "(near ?r ?obj)"}};
+    paint.agentName = "painter"; paint.type = "action"; paint.serviceName = "paint";
+    paint.properties = {{"effect", "(painted ?obj)"}};
+    df.registerService(near); df.registerService(paint);
+    auto gives = [](const std::string& goal) {
+        return [goal](const ServiceInfo& i) {
+            auto e = i.properties.find("effect");
+            return e != i.properties.end() && unifies(e->second, goal);
+        };
+    };
+    r = df.searchIf("action", gives("(near ?r apple-1)"));
+    check(r.size() == 1 && r[0].agentName == "mover", "recherche par effet : l'agent qui a l'action");
+    check(df.searchIf("*", gives("(painted wall)")).size() == 1 &&
+          df.searchIf("action", gives("(opened door)")).empty(), "autre effet, effet que personne n'a");
+
+    check(wait_for([&] { return df.commonLanguage("real", {"scheme"}).has_value(); }),
+          "langues d'un vrai agent annoncées au DF");
+    check(df.commonLanguage("real", {"fipa-sl", "scheme", "pddl"}) == std::optional<std::string>("scheme") &&
+          !df.commonLanguage("real", {"fipa-sl"}) && !df.commonLanguage("early", {"pddl"}),
+          "langue commune : dans l'ordre des préférences, sinon aucune");
+
     ServiceInfo t; t.agentName = "early"; t.type = "skill"; t.serviceName = "court";
     df.registerService(t, 300);
     check(skills.next("added court") && skills.next("removed court", 2000) && df.search("skill").size() == 1,
@@ -230,6 +272,7 @@ static void test_local()
     check(agents.next("state real active"), "doWake() aussi");
     real.doDelete();
     check(agents.next("gone real active"), "fin normale d'un vrai agent");
+    check(wait_for([&] { return !df.commonLanguage("real", {"pddl"}); }), "ses langues partent avec lui");
 
     std::cout << "\n--- 4. Processus tué ---\n";
     const auto t0 = Steady::now();
