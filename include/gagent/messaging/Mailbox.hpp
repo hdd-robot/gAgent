@@ -23,8 +23,10 @@
  *
  *      1. règle portant un conversation-id égal à celui du message ;
  *      2. sinon, règle portant le protocole du message ;
- *      3. sinon, règle sans conversation-id ni protocole (performative...) ;
- *      4. sinon, file par défaut ('non réclamés').
+ *      3. sinon, règle portant une conversation mère du message (la plus
+ *         proche d'abord) ;
+ *      4. sinon, règle sans conversation-id ni protocole (performative...) ;
+ *      5. sinon, file par défaut ('non réclamés').
  *
  *    À rang égal, la règle enregistrée la première l'emporte.
  *  - L'aiguillage est évalué à la lecture, contre les règles courantes : un
@@ -74,16 +76,23 @@ struct MessageTemplate {
     std::string                            protocol;
     std::vector<ACLMessage::Performative>  performatives;
     std::string                            sender;
+    std::string                            conversation_root;   // elle et ses filles
 
     /** Vrai si tous les champs renseignés correspondent au message. */
     bool matches(const ACLMessage& msg) const;
 
-    /** 1 = conversation-id, 2 = protocole, 3 = autre critère. */
+    /** 1 = conversation-id, 2 = protocole, 3 = conversation mère, 4 = autre critère. */
     int tier() const;
 
     bool operator==(const MessageTemplate& o) const;
 
     static MessageTemplate conversation(std::string conv_id);
+    /**
+     * La conversation 'root' et toutes ses filles, sauf les messages qu'une
+     * règle de conversation ou de protocole réclame : une REQUEST reçue au
+     * sein de 'root' va donc toujours au RequestParticipant.
+     */
+    static MessageTemplate conversationTree(std::string root);
     static MessageTemplate forProtocol(std::string proto,
                                        std::vector<ACLMessage::Performative> perfs = {});
     static MessageTemplate forPerformatives(std::vector<ACLMessage::Performative> perfs);

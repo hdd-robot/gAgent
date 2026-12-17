@@ -40,6 +40,7 @@
 #include <gagent/time/Clock.hpp>
 #include <gagent/messaging/ITransport.hpp>
 #include <gagent/messaging/Mailbox.hpp>
+#include <gagent/protocols/SubConversations.hpp>
 #include "Behaviour.hpp"
 #include "AgentID.hpp"
 
@@ -164,6 +165,9 @@ public:
 	// même si plusieurs simulations se succèdent dans un processus.
 	std::uint64_t nextConversationSeq() { return ++conversation_seq_; }
 
+	/** Conversations ouvertes au sein d'une autre, à annuler avec elle. */
+	std::shared_ptr<protocols::SubConversations> subConversations() const { return sub_conversations_; }
+
 	int agentStatus;
 	static const int AGENT_UNKNOWN 	= 0;	// Agent not created yet
 	static const int AGENT_CREATED 	= 1;	// Agnet created
@@ -217,6 +221,8 @@ private:
 	bool paused_ = false;
 	std::atomic<bool> delete_requested_{false};
 	std::atomic<std::uint64_t> conversation_seq_{0};
+	std::shared_ptr<protocols::SubConversations> sub_conversations_ =
+		std::make_shared<protocols::SubConversations>();
 	bool in_process_ = false;   // processus d'agent (après fork)
 	bool env_published_ = false; // attributUpdated() appelé : entrée à retirer à la fin
 	MigrationTarget migration_target_;

@@ -100,6 +100,7 @@
 #include <gagent/messaging/AgentIdentifier.hpp>
 #include <gagent/messaging/Mailbox.hpp>
 #include <gagent/protocols/ConversationId.hpp>
+#include <gagent/protocols/SubConversations.hpp>
 #include <gagent/protocols/DeferredReplies.hpp>
 #include <gagent/utils/Logger.hpp>
 #include <atomic>
@@ -249,6 +250,15 @@ public:
 
     const std::string& conversationId() const { return conv_id_; }
 
+    /**
+     * Ouvre cette conversation au sein de 'parent' : elle sera annulée avec
+     * elle (SubConversations.hpp). Une fois, avant addBehaviour().
+     */
+    void setParentConversation(const std::string& parent) {
+        conv_id_ = sub_.open(this_agent->subConversations(), parent, conv_id_, claimed_,
+                             [this] { cancel(); });
+    }
+
     // -- Callbacks à surcharger ----------------------------------------------
 
     /**
@@ -301,6 +311,7 @@ protected:
     void finish() {
         done_ = true;
         releaseInbox();
+        sub_.close();
     }
 
     std::string my_name_;
@@ -316,6 +327,7 @@ private:
 
     enum State { SEND_REQUEST, WAIT_RESPONSE };
     State             state_ = SEND_REQUEST;
+    SubConversation   sub_;
     bool              claimed_ = false;
     std::atomic<bool> done_{false};
     std::atomic<bool> cancel_requested_{false};
@@ -457,6 +469,18 @@ public:
                        const std::string& content = "cancelled") {
         if (!deferred_.confirmCancel(conversation_id, content)) return false;
         restart();
+        return true;
+    }
+
+    /**
+     * À rendre depuis handleCancel() quand le travail est confié à des
+     * conversations filles de cette demande : les annule, et confirme quand
+     * elles sont toutes finies. Si leur résultat arrive quand même et que
+     * respond() est appelé, c'est lui qui compte. Thread de l'agent.
+     */
+    bool cascadeCancel(const ACLMessage& cancel) {
+        const std::string conv = cancel.getConversationId();
+        this_agent->subConversations()->cancel(conv, [this, conv] { confirmCancel(conv); });
         return true;
     }
 

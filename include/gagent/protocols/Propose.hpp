@@ -57,6 +57,7 @@
 #include <gagent/messaging/AgentIdentifier.hpp>
 #include <gagent/messaging/Mailbox.hpp>
 #include <gagent/protocols/ConversationId.hpp>
+#include <gagent/protocols/SubConversations.hpp>
 
 #include <chrono>
 #include <map>
@@ -129,6 +130,15 @@ public:
 
     Outcome outcome() const { return outcome_; }
     const std::string& conversationId() const { return conv_id_; }
+
+    /**
+     * Ouvre cette conversation au sein de 'parent' : elle sera annulée avec
+     * elle (SubConversations.hpp). Une fois, avant addBehaviour().
+     */
+    void setParentConversation(const std::string& parent) {
+        conv_id_ = sub_.open(this_agent->subConversations(), parent, conv_id_, claimed_,
+                             [this] { cancel(); });
+    }
 
     void onStart() override { ensureClaimed(); }
 
@@ -227,6 +237,7 @@ private:
         done_  = true;
         state_ = State::DONE;
         releaseInbox();
+        sub_.close();
     }
 
     enum class State { SEND, WAIT_REPLY, WAIT_CANCEL, DONE };
@@ -235,6 +246,7 @@ private:
     int         timeout_ms_;
     State       state_ = State::SEND;
     Outcome     outcome_ = Outcome::Pending;
+    SubConversation sub_;
     bool        done_ = false;
     bool        claimed_ = false;
     bool        cancel_requested_ = false;

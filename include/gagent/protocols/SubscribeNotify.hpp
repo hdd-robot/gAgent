@@ -74,6 +74,7 @@
 #include <gagent/messaging/AgentIdentifier.hpp>
 #include <gagent/messaging/Mailbox.hpp>
 #include <gagent/protocols/ConversationId.hpp>
+#include <gagent/protocols/SubConversations.hpp>
 
 #include <string>
 #include <vector>
@@ -130,6 +131,18 @@ public:
     /** Demande le désabonnement (appelable depuis un autre behaviour). */
     void cancel() { cancel_requested_ = true; restart(); }
 
+    /** Vide avant l'envoi du SUBSCRIBE, sauf après setParentConversation(). */
+    const std::string& conversationId() const { return conv_id_; }
+
+    /**
+     * Ouvre cette conversation au sein de 'parent' : elle sera annulée avec
+     * elle (SubConversations.hpp). Une fois, avant addBehaviour().
+     */
+    void setParentConversation(const std::string& parent) {
+        conv_id_ = sub_.open(this_agent->subConversations(), parent, makeConversationId(this_agent, "snp", my_name_), !conv_id_.empty(),
+                             [this] { cancel(); });
+    }
+
     /** Période maximale entre deux évaluations de shouldCancel() (0 : aucune). */
     void setCancelPollMs(int ms) { cancel_poll_ms_ = ms; }
     int  cancelPollMs() const    { return cancel_poll_ms_; }
@@ -142,7 +155,7 @@ public:
             switch (state_) {
 
             case State::SEND_SUBSCRIBE: {
-                conv_id_ = makeConversationId(this_agent, "snp", my_name_);
+                if (conv_id_.empty()) conv_id_ = makeConversationId(this_agent, "snp", my_name_);
                 claim(messaging::MessageTemplate::conversation(conv_id_));
 
                 ACLMessage sub(ACLMessage::Performative::SUBSCRIBE);
@@ -224,6 +237,7 @@ private:
     void finish() {
         done_ = true;
         releaseInbox();
+        sub_.close();
     }
 
     enum class State { SEND_SUBSCRIBE, WAIT_AGREE, WAIT_NOTIFY, WAIT_CANCEL_ACK };
@@ -239,6 +253,7 @@ private:
     bool   done_    = false;
     bool   cancel_requested_ = false;
     std::string conv_id_;
+    SubConversation sub_;
     time::TimePoint deadline_{};
 };
 

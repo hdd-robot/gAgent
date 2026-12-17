@@ -5,6 +5,7 @@
  */
 
 #include <gagent/messaging/Mailbox.hpp>
+#include <gagent/protocols/ConversationId.hpp>
 #include <gagent/utils/Logger.hpp>
 #include <gagent/utils/CvWait.hpp>
 
@@ -21,6 +22,9 @@ bool MessageTemplate::matches(const ACLMessage& msg) const
 {
     if (!conversation_id.empty() && msg.getConversationId() != conversation_id)
         return false;
+    if (!conversation_root.empty() && msg.getConversationId() != conversation_root &&
+        !protocols::isBelowConversation(msg.getConversationId(), conversation_root))
+        return false;
     if (!protocol.empty() && msg.getProtocol() != protocol)
         return false;
     if (!sender.empty() && msg.getSender().name != sender)
@@ -34,21 +38,30 @@ bool MessageTemplate::matches(const ACLMessage& msg) const
 
 int MessageTemplate::tier() const
 {
-    if (!conversation_id.empty()) return 1;
-    if (!protocol.empty())        return 2;
-    return 3;
+    if (!conversation_id.empty())   return 1;
+    if (!protocol.empty())          return 2;
+    if (!conversation_root.empty()) return 3;
+    return 4;
 }
 
 bool MessageTemplate::operator==(const MessageTemplate& o) const
 {
     return conversation_id == o.conversation_id && protocol == o.protocol
-        && performatives == o.performatives && sender == o.sender;
+        && performatives == o.performatives && sender == o.sender
+        && conversation_root == o.conversation_root;
 }
 
 MessageTemplate MessageTemplate::conversation(std::string conv_id)
 {
     MessageTemplate t;
     t.conversation_id = std::move(conv_id);
+    return t;
+}
+
+MessageTemplate MessageTemplate::conversationTree(std::string root)
+{
+    MessageTemplate t;
+    t.conversation_root = std::move(root);
     return t;
 }
 
@@ -158,11 +171,15 @@ void Mailbox::stop()
 
 Mailbox::InboxId Mailbox::route_locked(const ACLMessage& msg) const
 {
-    for (int tier = 1; tier <= 3; ++tier) {
+    for (int tier = 1; tier <= 4; ++tier) {
+        const Rule* best = nullptr;
         for (const auto& r : rules_) {
-            if (r.tpl.tier() == tier && r.tpl.matches(msg))
-                return r.inbox;
+            if (r.tpl.tier() != tier || !r.tpl.matches(msg)) continue;
+            // Conversations mères : la plus proche ; sinon, la première règle.
+            if (!best || (tier == 3 && r.tpl.conversation_root.size() > best->tpl.conversation_root.size()))
+                best = &r;
         }
+        if (best) return best->inbox;
     }
     return UNCLAIMED;
 }

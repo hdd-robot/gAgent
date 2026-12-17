@@ -90,6 +90,7 @@
 #include <gagent/messaging/AgentIdentifier.hpp>
 #include <gagent/messaging/Mailbox.hpp>
 #include <gagent/protocols/ConversationId.hpp>
+#include <gagent/protocols/SubConversations.hpp>
 #include <gagent/protocols/DeferredReplies.hpp>
 
 #include <algorithm>
@@ -173,7 +174,7 @@ public:
 
             case State::SEND_CFP: {
                 if (cancel_requested_) { state_ = State::DONE; continue; }   // rien n'est parti
-                conv_id_ = makeConversationId(this_agent, "cnp", my_name_);
+                if (conv_id_.empty()) conv_id_ = makeConversationId(this_agent, "cnp", my_name_);
                 cfp_.setConversationId(conv_id_);
                 cfp_.setSender(AgentIdentifier{my_name_});
                 cfp_.setReplyWith("cfp-" + conv_id_);
@@ -321,6 +322,7 @@ public:
             case State::DONE:
                 done_ = true;
                 releaseInbox();   // réponses tardives -> file par défaut (tracées)
+                sub_.close();
                 return;
             }
         }
@@ -328,8 +330,17 @@ public:
 
     bool done() override { return done_; }
 
-    /** Vide avant l'envoi du CFP. */
+    /** Vide avant l'envoi du CFP, sauf après setParentConversation(). */
     const std::string& conversationId() const { return conv_id_; }
+
+    /**
+     * Ouvre cette conversation au sein de 'parent' : elle sera annulée avec
+     * elle (SubConversations.hpp). Une fois, avant addBehaviour().
+     */
+    void setParentConversation(const std::string& parent) {
+        conv_id_ = sub_.open(this_agent->subConversations(), parent, makeConversationId(this_agent, "cnp", my_name_), !conv_id_.empty(),
+                             [this] { cancel(); });
+    }
 
 private:
     std::string cancelTag() const { return "cancel-" + conv_id_; }
@@ -357,6 +368,7 @@ private:
     std::atomic<bool> done_{false};
     std::atomic<bool> cancel_requested_{false};
     std::string       conv_id_;
+    SubConversation   sub_;
 
     std::vector<ACLMessage> proposals_;
     std::vector<std::string> accepted_;
@@ -447,6 +459,18 @@ public:
                        const std::string& content = "cancelled") {
         if (!deferred_.confirmCancel(conversation_id, content)) return false;
         restart();
+        return true;
+    }
+
+    /**
+     * À rendre depuis handleCancel() quand le travail est confié à des
+     * conversations filles de cette demande : les annule, et confirme quand
+     * elles sont toutes finies. Si leur résultat arrive quand même et que
+     * respond() est appelé, c'est lui qui compte. Thread de l'agent.
+     */
+    bool cascadeCancel(const ACLMessage& cancel) {
+        const std::string conv = cancel.getConversationId();
+        this_agent->subConversations()->cancel(conv, [this, conv] { confirmCancel(conv); });
         return true;
     }
 
