@@ -182,6 +182,13 @@ Reference
        goal", with the steps that threaten it) and whether it is
        **useless** (the plan stays valid without it);
        ``removableSteps()``.
+   * - ``deorder(planner, start, plan)``
+     - Partial order of a valid plan: for each step, the steps to finish
+       before it. Any sequence that respects it is valid and leads to the
+       same final state. An action with conditional effects (``when``) keeps
+       its place. ``std::invalid_argument`` if the plan is not valid. With an
+       S-Planner without the PDDL reading API (``S-Planner/Pddl.hpp``), a
+       domain that contains a ``when`` keeps the full order.
    * - ``solve(query, options)``
      - Computes a plan. Result: ``status`` (``solved``, ``unsolvable``,
        ``limit-reached``, ``cancelled``), ``steps``, ``cost``,

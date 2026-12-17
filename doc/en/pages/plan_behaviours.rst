@@ -140,6 +140,13 @@ Options
    * - ``label``
      - ``"plan"``
      - Name in the traces.
+   * - ``max_concurrent``
+     - 1
+     - Steps under way at most: see `Concurrent steps`_.
+   * - ``sibling``
+     - ``LetFinish``
+     - When a step fails while others run: let them finish, or ask them to
+       stop (``CancelAll``).
 
 Each derived class declares what its planner can do
 (``PlannerCapabilities``); a mode the planner cannot do ends the behaviour
@@ -160,6 +167,67 @@ Actions that last
 
 The ``htn_robot`` (motors) and ``epistemic_meeting`` (acknowledgement of a
 message) examples finish their actions from another behaviour.
+
+Concurrent steps
+----------------
+
+With ``max_concurrent`` above 1, a step starts as soon as the steps it depends on
+are finished. ``ClassicalPlanBehaviour`` computes these dependencies itself
+(``deorder()``, see :doc:`planning`); HTN and epistemic plans still run one step
+at a time, and refuse a value above 1.
+
+.. code-block:: cpp
+
+   class Fleet : public ClassicalPlanBehaviour {
+   public:
+       Fleet(Agent* a, std::shared_ptr<const PddlPlanner> p, PlannerOptions o)
+           : ClassicalPlanBehaviour(a, p, {}, o) {}         // o.max_concurrent = 2
+   protected:
+       std::vector<std::string> observe() override;
+       StepStatus execute(const std::string& action) override {
+           const std::size_t step = currentStep();          // keep it for the end
+           start(action, [this, step](bool ok) { stepFinished(step, ok); });
+           return StepStatus::Pending;
+       }
+       std::vector<std::string> resources(const std::string& action) const override;
+       void cancelStep(std::size_t step) override;          // asked to stop
+   };
+
+- ``stepFinished(step, ok)`` says which step is finished. ``stepFinished(ok)`` is
+  enough when only one is under way; otherwise the plan fails with the reason.
+- ``resources(action)``: two steps that share a resource (an arm, a door) are
+  never under way together.
+- The world is observed and compared only **at rest**, when no step is under way.
+- If a step fails, nothing new starts. The others finish, then the plan is
+  computed again from the observed world (or fails, with ``Never``). With
+  ``CancelAll``, ``cancelStep()`` is called for each of them; the plan still waits
+  for their ``stepFinished()``.
+- ``cancel()`` also calls ``cancelStep()``, without waiting.
+- No effect in ``Online`` mode, which runs a single action per plan.
+
+Observation that lasts
+----------------------
+
+When the state of the world comes from another agent, ``observe()`` cannot answer
+at once. It says so, and the plan waits without blocking the agent.
+
+.. code-block:: cpp
+
+   std::vector<std::string> observe() override {
+       askPerception();                  // a message, for example
+       observationPending();
+       return {};
+   }
+   // when the answer comes, from any thread
+   behaviour->worldObserved(facts);
+
+- One answer per request. Facts given while nothing is awaited are ignored: they
+  could be older than the action.
+- ``cancel()`` works while waiting. There is no maximum delay: the application
+  cancels if the answer does not come.
+- With ``EpistemicPlanBehaviour``, ``observed(action)`` is what calls
+  ``observationPending()``; it is called again after ``worldObserved()`` and then
+  returns the event seen.
 
 End, cancellation, FSM
 ----------------------
@@ -304,7 +372,10 @@ For another planner, derive from ``PlannerBehaviour`` and define
 is called on the agent thread and returns a job run on a worker; that job
 must use only what it captured (copies, an immutable planner), never the
 agent's state. ``cancelPlanning()`` passes ``cancel()`` on to the planner,
-if it can stop.
+if it can stop. For concurrent steps, declare ``concurrent_steps`` and define
+``predecessors()``; ``executedSteps()`` says which steps are done. For an
+observation that lasts, ``observeWorld()`` is called again with
+``observedFacts()``.
 
 Examples and tests
 ------------------
@@ -319,6 +390,8 @@ Examples and tests
      - A delivery robot and a colleague who delivers in its place, in simulation
    * - ``examples/epistemic_meeting.cpp``
      - Four agents, an epistemic plan executed through ACL messages
+   * - ``tests/test_plan_concurrency.cpp``
+     - Concurrent steps, resources, failures, observation that lasts
    * - ``tests/test_classical_plan_behaviour.cpp``
      - Deviation, replanning, ``Never``, ``Online``, chosen goal, cancellation
    * - ``tests/test_htn_plan_behaviour.cpp``

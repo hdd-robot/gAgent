@@ -181,6 +181,13 @@ Référence
        apporte (liens "littéral produit par l'étape i, requis par l'étape
        j ou par le but", avec les étapes qui le menacent) et si elle est
        **inutile** (le plan reste valide sans elle) ; ``removableSteps()``.
+   * - ``deorder(planificateur, départ, plan)``
+     - Ordre partiel d'un plan valide : pour chaque étape, celles à finir
+       avant. Toute suite qui le respecte est valide et mène au même état
+       final. Une action à effets conditionnels (``when``) garde sa place.
+       ``std::invalid_argument`` si le plan n'est pas valide. Avec un
+       S-Planner sans l'API de lecture PDDL (``S-Planner/Pddl.hpp``), un
+       domaine qui contient un ``when`` garde l'ordre complet.
    * - ``solve(requête, options)``
      - Calcule un plan. Résultat : ``status`` (``solved``, ``unsolvable``,
        ``limit-reached``, ``cancelled``), ``steps``, ``cost``,

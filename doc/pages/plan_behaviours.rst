@@ -144,6 +144,13 @@ Options
    * - ``label``
      - ``"plan"``
      - Nom dans les traces.
+   * - ``max_concurrent``
+     - 1
+     - Étapes en cours au plus : voir `Étapes simultanées`_.
+   * - ``sibling``
+     - ``LetFinish``
+     - Quand une étape échoue pendant que d'autres tournent : les laisser
+       finir, ou demander leur arrêt (``CancelAll``).
 
 Chaque classe dérivée déclare ce que son planificateur sait faire
 (``PlannerCapabilities``) ; un mode qu'il ne sait pas faire termine le
@@ -164,6 +171,68 @@ Actions qui durent
 
 Les exemples ``htn_robot`` (moteurs) et ``epistemic_meeting`` (accusé de
 réception d'un message) terminent leurs actions depuis un autre behaviour.
+
+Étapes simultanées
+------------------
+
+Avec ``max_concurrent`` supérieur à 1, une étape part dès que celles dont elle
+dépend sont finies. ``ClassicalPlanBehaviour`` calcule ces dépendances lui-même
+(``deorder()``, voir :doc:`planning`) ; les plans HTN et épistémiques restent
+exécutés une étape à la fois, et refusent une valeur supérieure à 1.
+
+.. code-block:: cpp
+
+   class Flotte : public ClassicalPlanBehaviour {
+   public:
+       Flotte(Agent* a, std::shared_ptr<const PddlPlanner> p, PlannerOptions o)
+           : ClassicalPlanBehaviour(a, p, {}, o) {}         // o.max_concurrent = 2
+   protected:
+       std::vector<std::string> observe() override;
+       StepStatus execute(const std::string& action) override {
+           const std::size_t step = currentStep();          // à garder pour la fin
+           start(action, [this, step](bool ok) { stepFinished(step, ok); });
+           return StepStatus::Pending;
+       }
+       std::vector<std::string> resources(const std::string& action) const override;
+       void cancelStep(std::size_t step) override;          // arrêt demandé
+   };
+
+- ``stepFinished(étape, ok)`` dit quelle étape est finie. ``stepFinished(ok)``
+  suffit quand une seule est en cours ; sinon, le plan échoue avec la raison.
+- ``resources(action)`` : deux étapes qui partagent une ressource (un bras, une
+  porte) ne sont jamais en cours ensemble.
+- Le monde n'est observé et comparé qu'**au repos**, quand aucune étape n'est en
+  cours.
+- Si une étape échoue, rien de nouveau ne part. Les autres finissent, puis le
+  plan est refait depuis le monde observé (ou échoue, avec ``Never``). Avec
+  ``CancelAll``, ``cancelStep()`` est appelé pour chacune ; le plan attend quand
+  même leur ``stepFinished()``.
+- ``cancel()`` appelle aussi ``cancelStep()``, sans attendre.
+- Sans effet en mode ``Online``, qui n'exécute qu'une action par plan.
+
+Observation qui dure
+--------------------
+
+Quand l'état du monde vient d'un autre agent, ``observe()`` ne peut pas répondre
+tout de suite. Il le dit, et le plan attend sans bloquer l'agent.
+
+.. code-block:: cpp
+
+   std::vector<std::string> observe() override {
+       askPerception();                  // un message, par exemple
+       observationPending();
+       return {};
+   }
+   // à la réponse, depuis n'importe quel thread
+   behaviour->worldObserved(facts);
+
+- Une réponse par demande. Des faits donnés alors que rien n'est attendu sont
+  ignorés : ils pourraient dater d'avant l'action.
+- ``cancel()`` fonctionne pendant l'attente. Il n'y a pas de délai maximal :
+  c'est à l'application d'annuler si la réponse ne vient pas.
+- Avec ``EpistemicPlanBehaviour``, c'est ``observed(action)`` qui appelle
+  ``observationPending()`` ; il est rappelé après ``worldObserved()`` et rend
+  alors l'événement vu.
 
 Fin, annulation, FSM
 --------------------
@@ -311,7 +380,9 @@ Pour un autre planificateur, dériver de ``PlannerBehaviour`` et définir
 exécutée sur un worker ; cette tâche ne doit utiliser que ce qu'elle a
 capturé (des copies, un planificateur immuable), jamais l'état de l'agent.
 ``cancelPlanning()`` relaie ``cancel()`` au planificateur, s'il sait
-s'arrêter.
+s'arrêter. Pour des étapes simultanées, déclarer ``concurrent_steps`` et définir
+``predecessors()`` ; ``executedSteps()`` dit quelles étapes sont faites. Pour une
+observation qui dure, ``observeWorld()`` est rappelé avec ``observedFacts()``.
 
 Exemples et tests
 -----------------
@@ -326,6 +397,8 @@ Exemples et tests
      - Un robot livreur et un collègue qui livre à sa place, en simulation
    * - ``examples/epistemic_meeting.cpp``
      - Quatre agents, plan épistémique exécuté par messages ACL
+   * - ``tests/test_plan_concurrency.cpp``
+     - Étapes simultanées, ressources, échecs, observation qui dure
    * - ``tests/test_classical_plan_behaviour.cpp``
      - Écart, replanification, ``Never``, ``Online``, but choisi, annulation
    * - ``tests/test_htn_plan_behaviour.cpp``

@@ -11,6 +11,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - DF : propriétés libres sur un service (`ServiceInfo::properties`), recherche par propriétés (`searchByProperties`), durée de vie facultative, retrait d'un seul service (`deregisterService`).
 - `AMSWatchBehaviour` et `DFWatchBehaviour` : un agent est prévenu des agents nés, suspendus ou morts, et des services ajoutés, modifiés ou retirés.
 - `SimExecutor::kill`, `suspend`, `resume` : pannes programmées à un instant virtuel.
+- `planning::deorder()` : ordre partiel d'un plan classique (étapes à finir avant chacune).
+- `PlannerBehaviour` : étapes simultanées (`PlannerOptions::max_concurrent`, `resources()`, `cancelStep()`, `stepFinished(étape, ok)`), avec `ClassicalPlanBehaviour` ; par défaut, toujours une à la fois.
+- `PlannerBehaviour` : observation qui dure (`observationPending()`, puis `worldObserved(faits)`).
 
 ### Modifié
 - La plateforme détecte seule, en moins d'une seconde, la mort d'un agent, et retire ses services du DF, aussi dans un cluster.
