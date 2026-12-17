@@ -68,6 +68,10 @@ Champs d'un message
      - Référence pour la réponse attendue
    * - ``:in-reply-to``
      - Référence du message auquel on répond
+   * - ``:reply-by``
+     - Date limite de la réponse (``setReplyBy()``), par exemple
+       ``2026-03-24T10:00:00.000Z`` ; transportée, pas appliquée par les
+       protocoles
    * - ``:encoding``
      - Encodage du contenu
 

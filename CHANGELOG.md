@@ -7,6 +7,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Ajouté
+- `RequestParticipant` : réponse différée. `decide()` peut rendre
+  `Decision::Defer` : AGREE part tout de suite, `handleDeferred()` lance le
+  travail, `respond()` envoie la réponse plus tard, depuis n'importe quel
+  thread ; l'agent sert les autres demandes entre-temps. Un CANCEL appelle
+  `handleCancel()`, et `confirmCancel()` confirme l'arrêt. Par défaut, rien ne
+  change.
+- `RequestInitiator` : `cancel()` (thread-safe), `handleCancelConfirmed()`,
+  `handleCancelRefused()`, et un délai propre au résultat après l'AGREE
+  (`result_timeout_ms`, par défaut égal à `timeout_ms`).
+- `ContractNetParticipant` et `ContractNetInitiator` : les mêmes, pour une
+  tâche attribuée ; `cancel()` vaut aussi avant le choix d'une offre.
+- `ACLMessage` : `:reply-by` (`setReplyBy()`, `getReplyBy()`), jusqu'ici lu
+  puis ignoré, est conservé et écrit.
+- `SubscribeParticipant` : `notify()` et `notifyOne()` acceptent la langue du
+  contenu.
+- Test `test_deferred_reply`.
+
+### Modifié
+- `RequestParticipant` réclame aussi les CANCEL du protocole `fipa-request` ;
+  ils restaient dans la file par défaut.
+
+### Corrigé
+- `SubscribeParticipant` : un second abonnement du même agent remplaçait le
+  premier, qui ne recevait plus rien. Les abonnements sont tenus par
+  conversation ; ceux d'un agent relancé sans avoir annulé sont retirés.
+  `subscriberCount()` compte les abonnements.
+
 ## [3.2.0] - 2026-12-13
 
 ### Ajouté

@@ -87,6 +87,14 @@ Create a subclass and override the virtual methods:
      - Failure reported by the participant.
    * - ``handleRefuse(msg)``
      - Refusal from a participant.
+   * - ``handleCancelConfirmed(msg)``
+     - After ``cancel()``: this participant has stopped.
+   * - ``handleCancelRefused(msg)``
+     - After ``cancel()``: this participant goes on, its result will come.
+
+``cancel()`` (any thread) cancels the task: before a proposal is selected,
+every participant that has not refused receives ``CANCEL``; afterwards, only
+the winners whose result is missing.
 
 Constructor parameters:
 
@@ -149,6 +157,10 @@ ContractNetParticipant
      - **Required.** Returns PROPOSE (offer) or REFUSE (reason).
    * - ``executeTask(accept)``
      - **Required.** Executes the task. Returns INFORM or FAILURE.
+       Not called for a deferred task.
+   * - ``decide(accept)``, ``handleDeferred(accept)``, ``handleCancel(cancel)``
+     - Long task: same contract as ``RequestParticipant``, see
+       `Deferred reply and cancellation`_.
 
 The behaviour ends automatically (``done()`` = true) after:
 
@@ -274,12 +286,17 @@ SubscribeParticipant
 
    * - Public method
      - Description
-   * - ``notify(content, ontology="")``
+   * - ``notify(content, ontology="", language="")``
      - Sends an ``INFORM`` to **all** active subscribers.
-   * - ``notifyOne(subscriber, content, ontology="")``
-     - Sends an ``INFORM`` to **a single** subscriber.
+   * - ``notifyOne(subscriber, content, ontology="", language="")``
+     - Sends an ``INFORM`` to **a single** subscriber (to each of its
+       subscriptions).
    * - ``subscriberCount()``
-     - Returns the number of active subscribers.
+     - Returns the number of active subscriptions.
+
+An agent can hold several subscriptions at once, one per conversation. If it
+is restarted and subscribes again without cancelling, its old subscriptions
+are removed.
 
 ``done()`` always returns ``false`` - the publisher runs forever.
 
@@ -328,7 +345,8 @@ RequestInitiator
                target,
                "add(3,4)",   // request content
                "math",       // ontology (optional)
-               10000)        // timeout in ms (default: 10000)
+               10000)        // timeout in ms (default: 10000); one more
+                             // argument sets the result timeout after AGREE
        {}
 
        void handleInform(const ACLMessage& msg) override {
@@ -361,7 +379,11 @@ RequestInitiator
    * - ``handleNotUnderstood(msg)``
      - Request not understood.
    * - ``handleTimeout()``
-     - No answer within the allowed time.
+     - No answer within the allowed time (to the REQUEST or the CANCEL).
+   * - ``handleCancelConfirmed(msg)``
+     - After ``cancel()``: the work has stopped, there will be no result.
+   * - ``handleCancelRefused(msg)``
+     - After ``cancel()``: the request goes on, the result will come.
    * - ``prepareRequest(req)``
      - Just before sending: complete the REQUEST (for example
        ``req.setLanguage("scheme")``). The conversation-id is kept.
@@ -400,6 +422,59 @@ RequestParticipant
 
 ``done()`` always returns ``false`` - the participant runs forever and
 can process several successive requests.
+
+Deferred reply and cancellation
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+``handleRequest()`` runs on the agent thread: a long task would keep the
+agent from answering others. ``decide()`` can defer it: ``AGREE`` is sent at
+once, and the answer comes later through ``respond()``.
+
+.. code-block:: cpp
+
+   class Worker : public RequestParticipant {
+   public:
+       using RequestParticipant::RequestParticipant;
+
+       Decision decide(const ACLMessage& req) override {
+           return is_long(req) ? Decision::Defer : Decision::Reply;
+       }
+       // AGREE has been sent: start the work, without blocking
+       void handleDeferred(const ACLMessage& req) override { start(req); }
+
+       // A CANCEL arrived before the answer
+       bool handleCancel(const ACLMessage& cancel) override {
+           stop(cancel.getConversationId());
+           return confirmCancel(cancel.getConversationId());
+       }
+   };
+
+   // When the work ends, from any thread:
+   worker->respond(conversation_id, result);
+
+.. list-table::
+   :header-rows: 1
+   :widths: 35 65
+
+   * - ``handleCancel()``
+     - Effect
+   * - returns ``false`` (default)
+     - ``FAILURE``: cancellation refused, the work goes on and its answer
+       will come through ``respond()``.
+   * - returns ``true``
+     - The work is going to stop: call ``confirmCancel()``, now or later, or
+       ``respond()`` if it finished in the meantime.
+
+On the initiator side, ``cancel()`` sends the ``CANCEL``. If the result
+crosses it on the way, the result wins: ``handleInform()`` is called, not
+``handleCancelConfirmed()``. They are told apart by ``:in-reply-to``, which
+repeats the ``:reply-with`` of the ``CANCEL`` in a confirmation.
+
+``respond()``, ``confirmCancel()`` and ``cancel()`` are thread-safe as long
+as the behaviour exists. In simulation, a ``runAsync()`` task runs in place:
+call ``respond()`` when its result is ready, not from the task.
+
+Examples: ``tests/test_deferred_reply.cpp``.
 
 Complete example
 ~~~~~~~~~~~~~~~~

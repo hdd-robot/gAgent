@@ -68,6 +68,9 @@ Message fields
      - Reference for the expected reply
    * - ``:in-reply-to``
      - Reference of the message being answered
+   * - ``:reply-by``
+     - Deadline for the reply (``setReplyBy()``), for example
+       ``2026-03-24T10:00:00.000Z``; carried, not enforced by the protocols
    * - ``:encoding``
      - Content encoding
 
