@@ -74,6 +74,8 @@ add_gagent_test(test_sim_transport     test_sim_transport.cpp)
 add_gagent_test(test_propose           test_propose.cpp)
 add_gagent_test(test_sim_determinism   test_sim_determinism.cpp)
 add_gagent_test(test_sim_protocols     test_sim_protocols.cpp)
+# Réponse différée et annulation : Request, Contract Net
+add_gagent_test(test_deferred_reply    test_deferred_reply.cpp)
 
 # Projet extérieur : gAgent installé, find_package(gAgent) et gAgent::gagent
 # seuls suffisent (libzmq transmis par la cible exportée).

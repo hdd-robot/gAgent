@@ -20,6 +20,11 @@
  *      |   (ou FAILURE)     |   échec après AGREE
  *      |   (ou NOT_UNDERSTOOD)|
  *
+ *  Annulation (méta-protocole FIPA Cancel), tant que le résultat n'est pas là :
+ *      |-- CANCEL --------->|
+ *      |<-- INFORM ---------|   annulation confirmée (:in-reply-to du CANCEL)
+ *      |   (ou FAILURE)     |   annulation refusée : le résultat viendra
+ *
  * -- Usage ------------------------------------------------------------------
  *
  *  // Initiateur
@@ -58,6 +63,26 @@
  *  addBehaviour(new MyRequester(this, "alice", "bob"));
  *  addBehaviour(new MyResponder(this, "bob"));
  *
+ * -- Tâche longue : réponse différée et annulation ---------------------------
+ *
+ *  class Travailleur : public RequestParticipant {
+ *      Decision decide(const ACLMessage&) override { return Decision::Defer; }
+ *      // AGREE est parti : lancer le travail, sans bloquer.
+ *      void handleDeferred(const ACLMessage& req) override { demarrer(req); }
+ *      // Vrai : le travail va s'arrêter, confirmCancel() suivra.
+ *      bool handleCancel(const ACLMessage& c) override {
+ *          arreter(c.getConversationId());
+ *          return confirmCancel(c.getConversationId());
+ *      }
+ *  };
+ *  // à la fin du travail, depuis n'importe quel thread :
+ *  travailleur->respond(conversation_id, resultat);
+ *
+ *  Entre-temps l'agent sert les autres REQUEST. Côté initiateur, cancel()
+ *  envoie le CANCEL ; l'issue arrive par handleCancelConfirmed(),
+ *  handleCancelRefused() (la demande continue) ou handleTimeout(). Si le
+ *  résultat croise le CANCEL, c'est lui qui compte : handleInform().
+ *
  * -- Exécution --------------------------------------------------------------
  *
  *  Behaviours coopératifs : ils n'attendent jamais dans action(). Les
@@ -75,6 +100,9 @@
 #include <gagent/messaging/AgentIdentifier.hpp>
 #include <gagent/messaging/Mailbox.hpp>
 #include <gagent/protocols/ConversationId.hpp>
+#include <gagent/protocols/DeferredReplies.hpp>
+#include <gagent/utils/Logger.hpp>
+#include <atomic>
 #include <chrono>
 #include <string>
 
@@ -90,8 +118,8 @@ namespace protocols {
  *
  * Envoie une REQUEST à un agent cible et attend sa réponse.
  * Termine après réception d'une réponse (INFORM, REFUSE, FAILURE,
- * NOT_UNDERSTOOD) ou après timeout (compté depuis l'envoi, relancé par un
- * AGREE).
+ * NOT_UNDERSTOOD), après une annulation confirmée, ou après timeout (compté
+ * depuis l'envoi, relancé par un AGREE).
  */
 class RequestInitiator : public Behaviour {
 public:
@@ -101,20 +129,25 @@ public:
      * @param target      Nom de l'agent cible
      * @param content     Contenu de la requête
      * @param ontology    Ontologie (optionnel)
-     * @param timeout_ms  Timeout d'attente de la réponse (défaut : 10 s)
+     * @param timeout_ms  Timeout d'attente de la première réponse, AGREE
+     *                    compris, et de la réponse à un CANCEL (défaut : 10 s)
+     * @param result_timeout_ms  Timeout du résultat, compté depuis l'AGREE ;
+     *                    négatif (défaut) : timeout_ms
      */
     RequestInitiator(Agent* ag,
                      const std::string& my_name,
                      const std::string& target,
                      const std::string& content,
                      const std::string& ontology  = "",
-                     int                timeout_ms = 10000)
+                     int                timeout_ms = 10000,
+                     int                result_timeout_ms = -1)
         : Behaviour(ag)
         , my_name_(my_name)
         , target_(target)
         , content_(content)
         , ontology_(ontology)
         , timeout_ms_(timeout_ms)
+        , result_timeout_ms_(result_timeout_ms < 0 ? timeout_ms : result_timeout_ms)
     {
         conv_id_ = makeConversationId(this_agent, "req", my_name_);
         listen(my_name_);
@@ -147,11 +180,24 @@ public:
         // aiguillés ; les autres restent dans la boîte pour leur behaviour.
         while (auto opt = receive()) {
             const ACLMessage& msg = *opt;
+            if (cancel_sent_ && msg.getInReplyTo() == cancelTag()) {
+                // Réponse au CANCEL, et non à la REQUEST.
+                if (msg.getPerformative() == ACLMessage::Performative::INFORM) {
+                    handleCancelConfirmed(msg);
+                    finish();
+                    return;
+                }
+                cancel_sent_ = false;   // refusée : le résultat viendra
+                deadline_ = now() + std::chrono::milliseconds(result_timeout_ms_);
+                handleCancelRefused(msg);
+                continue;
+            }
             switch (msg.getPerformative()) {
             case ACLMessage::Performative::AGREE:
                 handleAgree(msg);
                 // attendre INFORM/FAILURE : le délai repart de l'AGREE
-                deadline_ = now() + std::chrono::milliseconds(timeout_ms_);
+                if (!cancel_sent_)
+                    deadline_ = now() + std::chrono::milliseconds(result_timeout_ms_);
                 break;
             case ACLMessage::Performative::INFORM:
                 handleInform(msg);         finish(); return;
@@ -166,6 +212,19 @@ public:
             }
         }
 
+        if (cancel_requested_.exchange(false) && !cancel_sent_) {
+            ACLMessage c(ACLMessage::Performative::CANCEL);
+            c.setSender(AgentIdentifier{my_name_});
+            c.addReceiver(AgentIdentifier{target_});
+            c.setConversationId(conv_id_);
+            c.setReplyWith(cancelTag());
+            c.setProtocol("fipa-request");
+            if (!ontology_.empty()) c.setOntology(ontology_);
+            this_agent->transport().send(target_, c);
+            cancel_sent_ = true;
+            deadline_ = now() + std::chrono::milliseconds(timeout_ms_);
+        }
+
         if (now() >= deadline_) {
             handleTimeout();
             finish();
@@ -175,6 +234,20 @@ public:
     }
 
     bool done() override { return done_; }
+
+    /**
+     * Demande l'annulation : CANCEL part au prochain tour. Thread-safe, tant
+     * que le behaviour existe.
+     * @return faux si la demande est finie ou déjà en cours d'annulation
+     */
+    bool cancel() {
+        if (done_ || cancel_sent_) return false;
+        cancel_requested_ = true;
+        restart();
+        return true;
+    }
+
+    const std::string& conversationId() const { return conv_id_; }
 
     // -- Callbacks à surcharger ----------------------------------------------
 
@@ -202,8 +275,14 @@ public:
     /** Appelé quand la requête n'est pas comprise. */
     virtual void handleNotUnderstood(const ACLMessage&) {}
 
-    /** Appelé en cas de timeout (pas de réponse). */
+    /** Appelé en cas de timeout (pas de réponse, à la REQUEST ou au CANCEL). */
     virtual void handleTimeout() {}
+
+    /** L'annulation est confirmée : il n'y aura pas de résultat. */
+    virtual void handleCancelConfirmed(const ACLMessage&) {}
+
+    /** L'annulation est refusée : la demande continue, le résultat viendra. */
+    virtual void handleCancelRefused(const ACLMessage&) {}
 
 protected:
     /**
@@ -230,12 +309,17 @@ protected:
     std::string ontology_;
     std::string conv_id_;
     int         timeout_ms_;
+    int         result_timeout_ms_;
 
 private:
+    std::string cancelTag() const { return "cancel-" + conv_id_; }
+
     enum State { SEND_REQUEST, WAIT_RESPONSE };
-    State           state_ = SEND_REQUEST;
-    bool            done_  = false;
-    bool            claimed_ = false;
+    State             state_ = SEND_REQUEST;
+    bool              claimed_ = false;
+    std::atomic<bool> done_{false};
+    std::atomic<bool> cancel_requested_{false};
+    std::atomic<bool> cancel_sent_{false};
     time::TimePoint deadline_{};
 };
 
@@ -247,12 +331,19 @@ private:
  * @brief Côté participant du protocole FIPA Request.
  *
  * Reçoit les REQUEST entrantes, appelle handleRequest() pour construire
- * la réponse, et la renvoie à l'initiateur.
+ * la réponse, et la renvoie à l'initiateur. Une demande longue peut être
+ * différée (decide()) : AGREE part tout de suite, la réponse viendra par
+ * respond(), et un CANCEL peut l'interrompre.
  *
  * Tourne indéfiniment (done() retourne toujours false).
  */
 class RequestParticipant : public Behaviour {
 public:
+    enum class Decision {
+        Reply,   ///< handleRequest() rend la réponse tout de suite
+        Defer,   ///< AGREE maintenant, réponse plus tard par respond()
+    };
+
     /**
      * @param ag          Agent propriétaire
      * @param my_name     Nom de cet agent (queue d'écoute)
@@ -274,6 +365,7 @@ public:
 
     void action() override {
         ensureClaimed();
+        sendReady();
         auto opt = receive();
         if (!opt) {
             if (tick_ms_ > 0) block(std::chrono::milliseconds(tick_ms_));
@@ -281,7 +373,37 @@ public:
             return;
         }
         const ACLMessage& msg = *opt;
+        if (msg.getPerformative() == ACLMessage::Performative::CANCEL) {
+            onCancel(msg);
+            return;
+        }
         if (msg.getPerformative() != ACLMessage::Performative::REQUEST) return;
+
+        // Ouverte avant decide() : le travail lancé par decide() ou
+        // handleDeferred() peut finir avant leur retour.
+        const std::string conv = msg.getConversationId();
+        const bool opened = !conv.empty() && deferred_.open(msg);
+        if (!conv.empty() && !opened) {
+            LOG_JSON("request_duplicate", {"agent", my_name_}, {"conv", conv});
+            return;   // déjà en cours : sa réponse viendra
+        }
+        if (decide(msg) == Decision::Defer) {
+            if (!opened) {   // sans conversation-id, rien ne relierait la réponse
+                ACLMessage refuse = msg.createReply(ACLMessage::Performative::REFUSE);
+                refuse.setSender(AgentIdentifier{my_name_});
+                refuse.setContent("conversation-id manquant");
+                this_agent->transport().send(msg.getSender().name, refuse);
+                return;
+            }
+            // Le CANCEL nous revient, même avec plusieurs participants.
+            claim(messaging::MessageTemplate::conversation(conv));
+            ACLMessage agree = msg.createReply(ACLMessage::Performative::AGREE);
+            agree.setSender(AgentIdentifier{my_name_});
+            this_agent->transport().send(msg.getSender().name, agree);
+            handleDeferred(msg);
+            return;
+        }
+        if (opened) deferred_.forget(conv);
 
         const std::string dest = msg.getSender().name;
 
@@ -311,10 +433,56 @@ public:
 
     bool done() override { return false; }
 
-    // -- Callbacks à surcharger ----------------------------------------------
+    // -- Réponse différée ----------------------------------------------------
 
     /**
-     * Appelé avant handleRequest().
+     * Réponse finale d'une demande différée (INFORM, REFUSE ou FAILURE).
+     * Thread-safe, tant que le behaviour existe. En simulation, une tâche de
+     * runAsync() s'exécute sur place : appeler respond() quand son résultat
+     * est prêt (AsyncResult::ready()), pas depuis la tâche.
+     * @return faux si la demande n'attend pas (ou plus) de réponse
+     */
+    bool respond(const std::string& conversation_id, ACLMessage reply) {
+        if (!deferred_.respond(conversation_id, std::move(reply))) return false;
+        restart();
+        return true;
+    }
+
+    /**
+     * Confirme une annulation demandée par CANCEL : le travail est arrêté.
+     * Thread-safe. Remplace respond() pour cette demande.
+     * @return faux si aucun CANCEL n'attend de réponse
+     */
+    bool confirmCancel(const std::string& conversation_id,
+                       const std::string& content = "cancelled") {
+        if (!deferred_.confirmCancel(conversation_id, content)) return false;
+        restart();
+        return true;
+    }
+
+    /** Demandes différées dont la réponse n'est pas encore partie. */
+    std::size_t pendingCount() const { return deferred_.size(); }
+
+    // -- Callbacks à surcharger ----------------------------------------------
+
+    /** Répondre tout de suite (défaut) ou plus tard ; appelé à chaque REQUEST. */
+    virtual Decision decide(const ACLMessage& /*req*/) { return Decision::Reply; }
+
+    /** Demande différée, AGREE envoyé : lancer le travail sans bloquer. */
+    virtual void handleDeferred(const ACLMessage& /*req*/) {}
+
+    /**
+     * CANCEL d'une demande différée encore en attente.
+     * @return vrai si le travail va s'arrêter : confirmCancel() doit suivre,
+     *         ici ou plus tard (ou respond() s'il a fini entre-temps) ;
+     *         faux (défaut) : annulation refusée (FAILURE), le travail
+     *         continue et sa réponse viendra par respond().
+     */
+    virtual bool handleCancel(const ACLMessage& /*cancel*/) { return false; }
+
+    /**
+     * Appelé avant handleRequest() (pas pour une demande différée, qui
+     * envoie toujours AGREE).
      *
      * Retourner true pour envoyer AGREE immédiatement (traitement long) :
      * l'initiateur sera notifié que la requête est acceptée et attend INFORM.
@@ -325,8 +493,7 @@ public:
     /**
      * Traite la requête et retourne la réponse finale (INFORM, REFUSE ou
      * FAILURE). S'exécute sur le thread de l'agent : un traitement long doit
-     * passer par runAsync() dans un behaviour dédié, ou dans un
-     * ThreadedBehaviour.
+     * être différé (voir decide()).
      */
     virtual ACLMessage handleRequest(const ACLMessage& req) {
         ACLMessage reply = req.createReply(ACLMessage::Performative::INFORM);
@@ -343,7 +510,8 @@ protected:
         if (claimed_) return;
         claimed_ = true;
         claim(messaging::MessageTemplate::forProtocol(
-            "fipa-request", {ACLMessage::Performative::REQUEST}));
+            "fipa-request", {ACLMessage::Performative::REQUEST,
+                             ACLMessage::Performative::CANCEL}));
         claim(messaging::MessageTemplate::forPerformatives(
             {ACLMessage::Performative::REQUEST}));
     }
@@ -351,6 +519,32 @@ protected:
     std::string my_name_;
     int         tick_ms_;
     bool        claimed_ = false;
+
+private:
+    /** Envoie les réponses différées déposées par respond(), confirmCancel(). */
+    void sendReady() {
+        for (auto& r : deferred_.takeReady()) {
+            const std::string conv = r.request.getConversationId();
+            unclaim(messaging::MessageTemplate::conversation(conv));
+            if (r.reply.getReceivers().empty()) r.reply.addReceiver(r.request.getSender());
+            if (r.reply.getProtocol().empty())  r.reply.setProtocol(r.request.getProtocol());
+            r.reply.setSender(AgentIdentifier{my_name_});
+            r.reply.setConversationId(conv);
+            this_agent->transport().send(r.request.getSender().name, r.reply);
+        }
+    }
+
+    void onCancel(const ACLMessage& msg) {
+        const std::string conv = msg.getConversationId();
+        // Inconnue ou déjà répondue : la réponse a croisé le CANCEL et suffit.
+        if (!deferred_.noteCancel(msg)) return;
+        if (handleCancel(msg) || !deferred_.waiting(conv)) return;
+        ACLMessage r = msg.createReply(ACLMessage::Performative::FAILURE);
+        r.setSender(AgentIdentifier{my_name_});
+        this_agent->transport().send(msg.getSender().name, r);
+    }
+
+    DeferredReplies deferred_;
 };
 
 } // namespace protocols

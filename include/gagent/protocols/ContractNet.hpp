@@ -26,6 +26,11 @@
  *      |<-- INFORM ---------|   résultat de l'exécution
  *      |<-- FAILURE --------|   (si la tâche a échoué)
  *
+ *  Annulation par l'initiateur (cancel()), avant le résultat :
+ *      |-- CANCEL --------->|
+ *      |<-- INFORM ---------|   confirmée (:in-reply-to du CANCEL)
+ *      |<-- FAILURE --------|   refusée : le résultat viendra
+ *
  * -- Usage ------------------------------------------------------------------
  *
  *  // Initiateur
@@ -64,6 +69,11 @@
  *      }
  *  };
  *
+ *  Tâche longue : decide() rend Decision::Defer, handleDeferred() lance le
+ *  travail, respond() donne le résultat depuis n'importe quel thread ;
+ *  handleCancel() et confirmCancel() traitent l'annulation. Même contrat que
+ *  RequestParticipant (voir Request.hpp).
+ *
  * -- Exécution --------------------------------------------------------------
  *
  *  Behaviours coopératifs : les délais (offres, résultats, CFP) sont des
@@ -80,7 +90,10 @@
 #include <gagent/messaging/AgentIdentifier.hpp>
 #include <gagent/messaging/Mailbox.hpp>
 #include <gagent/protocols/ConversationId.hpp>
+#include <gagent/protocols/DeferredReplies.hpp>
 
+#include <algorithm>
+#include <atomic>
 #include <string>
 #include <vector>
 #include <set>
@@ -132,6 +145,25 @@ public:
     virtual void handleFailure(const ACLMessage& /*msg*/) {}
     virtual void handleRefuse (const ACLMessage& /*msg*/) {}
 
+    /** Un participant confirme l'annulation : pas de résultat de sa part. */
+    virtual void handleCancelConfirmed(const ACLMessage& /*msg*/) {}
+    /** Un participant refuse l'annulation : son résultat viendra. */
+    virtual void handleCancelRefused  (const ACLMessage& /*msg*/) {}
+
+    /**
+     * Demande l'annulation : CANCEL part au prochain tour, vers tous les
+     * participants qui n'ont pas refusé si les offres sont encore attendues,
+     * sinon vers les gagnants dont le résultat manque. Thread-safe, tant que
+     * le behaviour existe.
+     * @return faux si le protocole est fini
+     */
+    bool cancel() {
+        if (done_) return false;
+        cancel_requested_ = true;
+        restart();
+        return true;
+    }
+
     // -- Behaviour interface ---------------------------------------------------
 
     void action() override
@@ -140,6 +172,7 @@ public:
             switch (state_) {
 
             case State::SEND_CFP: {
+                if (cancel_requested_) { state_ = State::DONE; continue; }   // rien n'est parti
                 conv_id_ = makeConversationId(this_agent, "cnp", my_name_);
                 cfp_.setConversationId(conv_id_);
                 cfp_.setSender(AgentIdentifier{my_name_});
@@ -169,12 +202,45 @@ public:
                         ++responded_;
                     } else if (p == ACLMessage::Performative::REFUSE ||
                                p == ACLMessage::Performative::NOT_UNDERSTOOD) {
+                        refused_.insert(opt->getSender().name);
                         handleRefuse(*opt);
                         ++responded_;
                     }
                 }
+                if (cancel_requested_.exchange(false)) {
+                    for (auto& p : participants_)
+                        if (!refused_.count(p.name)) sendCancel(p.name);
+                    deadline_ = now() + std::chrono::milliseconds(proposal_timeout_ms_);
+                    state_ = State::WAIT_CANCEL;
+                    continue;
+                }
                 if (responded_ >= (int)participants_.size() || now() >= deadline_) {
                     state_ = State::HANDLE_PROPOSALS;
+                    continue;
+                }
+                blockUntil(deadline_);
+                return;
+            }
+
+            case State::WAIT_CANCEL: {   // annulé avant le choix d'une offre
+                while (!cancelling_.empty()) {
+                    auto opt = receive();
+                    if (!opt) break;
+                    const std::string who = opt->getSender().name;
+                    const auto p = opt->getPerformative();
+                    if (opt->getInReplyTo() == cancelTag()) {
+                        if (!cancelling_.erase(who)) continue;
+                        if (p == ACLMessage::Performative::INFORM) handleCancelConfirmed(*opt);
+                        else                                       handleCancelRefused(*opt);
+                    } else if (p == ACLMessage::Performative::REFUSE ||
+                               p == ACLMessage::Performative::NOT_UNDERSTOOD) {
+                        cancelling_.erase(who);
+                        handleRefuse(*opt);
+                    }
+                    // une offre qui a croisé le CANCEL est ignorée
+                }
+                if (cancelling_.empty() || now() >= deadline_) {
+                    state_ = State::DONE;
                     continue;
                 }
                 blockUntil(deadline_);
@@ -193,6 +259,7 @@ public:
                         acc.setSender(AgentIdentifier{my_name_});
                         this_agent->transport().send(pname, acc);
                         accepted_.push_back(pname);
+                        running_.insert(pname);
                     } else {
                         ACLMessage rej = prop.createReply(ACLMessage::Performative::REJECT_PROPOSAL);
                         rej.setSender(AgentIdentifier{my_name_});
@@ -215,13 +282,33 @@ public:
                     auto opt = receive();
                     if (!opt) break;
                     auto p = opt->getPerformative();
-                    if (p == ACLMessage::Performative::INFORM) {
-                        handleInform(*opt);
-                        --results_pending_;
-                    } else if (p == ACLMessage::Performative::FAILURE) {
-                        handleFailure(*opt);
+                    const std::string who = opt->getSender().name;
+                    if (cancelling_.count(who) && opt->getInReplyTo() == cancelTag()) {
+                        cancelling_.erase(who);
+                        if (p == ACLMessage::Performative::INFORM) {
+                            running_.erase(who);
+                            handleCancelConfirmed(*opt);
+                            --results_pending_;
+                        } else {   // refusée : le résultat viendra
+                            result_deadline_ = now() + std::chrono::milliseconds(result_timeout_ms_);
+                            handleCancelRefused(*opt);
+                        }
+                        continue;
+                    }
+                    if (p == ACLMessage::Performative::INFORM ||
+                        p == ACLMessage::Performative::FAILURE) {
+                        running_.erase(who);
+                        cancelling_.erase(who);   // résultat qui a croisé le CANCEL
+                        if (p == ACLMessage::Performative::INFORM) handleInform(*opt);
+                        else                                       handleFailure(*opt);
                         --results_pending_;
                     }
+                }
+                if (cancel_requested_.exchange(false) && results_pending_ > 0) {
+                    for (const auto& who : running_)
+                        if (!cancelling_.count(who)) sendCancel(who);
+                    result_deadline_ = std::max(
+                        result_deadline_, now() + std::chrono::milliseconds(proposal_timeout_ms_));
                 }
                 if (results_pending_ <= 0 || now() >= result_deadline_) {
                     state_ = State::DONE;
@@ -241,8 +328,24 @@ public:
 
     bool done() override { return done_; }
 
+    /** Vide avant l'envoi du CFP. */
+    const std::string& conversationId() const { return conv_id_; }
+
 private:
-    enum class State { SEND_CFP, WAIT_PROPOSALS, HANDLE_PROPOSALS, WAIT_RESULTS, DONE };
+    std::string cancelTag() const { return "cancel-" + conv_id_; }
+
+    void sendCancel(const std::string& who) {
+        ACLMessage c(ACLMessage::Performative::CANCEL);
+        c.setSender(AgentIdentifier{my_name_});
+        c.addReceiver(AgentIdentifier{who});
+        c.setConversationId(conv_id_);
+        c.setReplyWith(cancelTag());
+        c.setProtocol("fipa-contract-net");
+        this_agent->transport().send(who, c);
+        cancelling_.insert(who);
+    }
+
+    enum class State { SEND_CFP, WAIT_PROPOSALS, WAIT_CANCEL, HANDLE_PROPOSALS, WAIT_RESULTS, DONE };
 
     std::string                  my_name_;
     ACLMessage                   cfp_;
@@ -250,12 +353,16 @@ private:
     int                          proposal_timeout_ms_;
     int                          result_timeout_ms_;
 
-    State       state_    = State::SEND_CFP;
-    bool        done_     = false;
-    std::string conv_id_;
+    State             state_ = State::SEND_CFP;
+    std::atomic<bool> done_{false};
+    std::atomic<bool> cancel_requested_{false};
+    std::string       conv_id_;
 
     std::vector<ACLMessage> proposals_;
     std::vector<std::string> accepted_;
+    std::set<std::string>    refused_;      // participants qui ont refusé le CFP
+    std::set<std::string>    running_;      // gagnants dont le résultat manque
+    std::set<std::string>    cancelling_;   // CANCEL envoyé, réponse attendue
     int  responded_       = 0;
     int  results_pending_ = 0;
 
@@ -268,6 +375,11 @@ private:
 
 class ContractNetParticipant : public Behaviour {
 public:
+    enum class Decision {
+        Reply,   ///< executeTask() rend le résultat tout de suite
+        Defer,   ///< résultat plus tard, par respond()
+    };
+
     /**
      * @param ag          pointeur vers l'agent
      * @param my_name     nom du participant (= nom de sa file)
@@ -298,8 +410,45 @@ public:
      * @param accept  message ACCEPT_PROPOSAL reçu
      * @return ACLMessage avec performatif INFORM (content = résultat)
      *         ou FAILURE (content = raison de l'échec)
+     * S'exécute sur le thread de l'agent : une tâche longue doit être
+     * différée (voir decide()) ; executeTask() n'est alors pas appelée.
      */
     virtual ACLMessage executeTask(const ACLMessage& accept) = 0;
+
+    /** Offre acceptée : exécuter tout de suite (défaut) ou différer. */
+    virtual Decision decide(const ACLMessage& /*accept*/) { return Decision::Reply; }
+
+    /** Tâche différée : lancer le travail sans bloquer. */
+    virtual void handleDeferred(const ACLMessage& /*accept*/) {}
+
+    /**
+     * CANCEL pendant une tâche différée. Vrai : le travail va s'arrêter,
+     * confirmCancel() doit suivre (ou respond() s'il a fini entre-temps) ;
+     * faux (défaut) : refusé (FAILURE), le travail continue.
+     * Un CANCEL reçu avant l'attribution est confirmé sans appeler ceci.
+     */
+    virtual bool handleCancel(const ACLMessage& /*cancel*/) { return false; }
+
+    // -- Résultat différé ------------------------------------------------------
+
+    /**
+     * Résultat d'une tâche différée (INFORM ou FAILURE) ; thread-safe, tant
+     * que le behaviour existe. Voir RequestParticipant::respond().
+     * @return faux si la tâche n'attend pas (ou plus) de résultat
+     */
+    bool respond(const std::string& conversation_id, ACLMessage result) {
+        if (!deferred_.respond(conversation_id, std::move(result))) return false;
+        restart();
+        return true;
+    }
+
+    /** Confirme l'annulation demandée : le travail est arrêté ; thread-safe. */
+    bool confirmCancel(const std::string& conversation_id,
+                       const std::string& content = "cancelled") {
+        if (!deferred_.confirmCancel(conversation_id, content)) return false;
+        restart();
+        return true;
+    }
 
     // -- Behaviour interface ---------------------------------------------------
 
@@ -354,7 +503,23 @@ public:
             while (auto opt = receive()) {
                 const ACLMessage& msg = *opt;
                 auto p = msg.getPerformative();
+                if (p == ACLMessage::Performative::CANCEL) {   // rien n'est commencé
+                    ACLMessage ok = msg.createReply(ACLMessage::Performative::INFORM);
+                    ok.setSender(AgentIdentifier{my_name_});
+                    ok.setContent("cancelled");
+                    this_agent->transport().send(initiator_, ok);
+                    finish();
+                    return;
+                }
                 if (p == ACLMessage::Performative::ACCEPT_PROPOSAL) {
+                    // Ouverte avant decide() : le travail peut finir avant son retour.
+                    deferred_.open(msg);
+                    if (decide(msg) == Decision::Defer) {
+                        state_ = State::EXECUTING;
+                        handleDeferred(msg);
+                        return;   // pas de block() : résultat peut-être déjà prêt
+                    }
+                    deferred_.forget(conv_id_);
                     ACLMessage result = executeTask(msg);
                     result.setSender(AgentIdentifier{my_name_});
                     result.setConversationId(conv_id_);
@@ -370,6 +535,30 @@ public:
             }
             if (now() >= *deadline_) { finish(); return; }   // pas de décision
             blockUntil(*deadline_);
+            return;
+        }
+
+        case State::EXECUTING: {
+            auto ready = deferred_.takeReady();
+            if (!ready.empty()) {
+                ACLMessage& result = ready.front().reply;
+                result.setSender(AgentIdentifier{my_name_});
+                result.setConversationId(conv_id_);
+                if (result.getInReplyTo().empty())
+                    result.setInReplyTo(ready.front().request.getReplyWith());
+                this_agent->transport().send(initiator_, result);
+                finish();
+                return;
+            }
+            while (auto opt = receive()) {
+                if (opt->getPerformative() != ACLMessage::Performative::CANCEL) continue;
+                if (!deferred_.noteCancel(*opt)) continue;   // résultat déjà déposé
+                if (handleCancel(*opt) || !deferred_.waiting(conv_id_)) continue;
+                ACLMessage no = opt->createReply(ACLMessage::Performative::FAILURE);
+                no.setSender(AgentIdentifier{my_name_});
+                this_agent->transport().send(initiator_, no);
+            }
+            block();   // respond() et confirmCancel() réveillent
             return;
         }
         }
@@ -400,7 +589,7 @@ private:
         releaseInbox();
     }
 
-    enum class State { WAIT_CFP, WAIT_DECISION };
+    enum class State { WAIT_CFP, WAIT_DECISION, EXECUTING };
 
     std::string my_name_;
     int         timeout_ms_;
@@ -410,6 +599,7 @@ private:
     std::string conv_id_;
     std::string initiator_;
     std::optional<time::TimePoint> deadline_;
+    DeferredReplies deferred_;
 };
 
 } // namespace protocols
