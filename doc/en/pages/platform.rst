@@ -109,6 +109,11 @@ Protocol (Unix socket ``/tmp/gagent_ams.sock``)
    <- <name> <pid> <mq_address> <state>
    <- ...
 
+   -> SUBSCRIBE <name>|*
+   <- OK
+   <- EVENT <kind> <name> <pid> <mq_address> <state> <slave_ip>|-
+   <- PING            # every 5 s without an event
+
 A dead local agent (its process no longer exists, or its pid was taken by
 another process) is removed by ``LOOKUP`` and ``LIST``, and its name can be
 taken again by ``REGISTER``: an agent killed and restarted under the same
@@ -173,7 +178,23 @@ Protocol (Unix socket ``/tmp/gagent_df.sock``)
    <- OK <n>          # wildcard: returns every registered service
    <- ...
 
+   -> SEARCH_PROP <type>|* <properties>
+   <- OK <n>
+   <- ...
+
+   -> DEREGISTER_SERVICE <agent> <type> <svc_name>
+   <- OK  |  ERROR not_found
+
+   -> SUBSCRIBE <type>|*
+   <- OK
+   <- EVENT <kind> <service>
+   <- PING            # every 5 s without an event
+
 Use ``-`` for empty optional fields (ownership, protocol...).
+
+``REGISTER`` then accepts three optional fields: ``<slave_ip>``,
+``<properties>`` (``key=value&key=value``, special bytes as ``%XX``) and
+``<lifetime_ms>``. Every service returned ends with its properties.
 
 C++ integration (agent side)
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -195,6 +216,82 @@ C++ integration (agent side)
    // From any agent, look for a planner:
    auto services = df.search("planning");
    auto services = df.search("planning", "logistics");  // + ontology filter
+
+Properties and lifetime
+~~~~~~~~~~~~~~~~~~~~~~~
+
+.. code-block:: cpp
+
+   gagent::platform::ServiceInfo s;
+   s.agentName = "r2d2"; s.type = "skill"; s.serviceName = "go-near";
+   s.properties = {{"effect", "(near ?r ?obj)"}, {"room", "kitchen"}};
+   df.registerService(s);            // until withdrawn or agent death
+   df.registerService(s, 5000);      // expires after 5 s unless renewed
+
+   auto r = df.searchByProperties("skill", {{"room", "kitchen"}});
+   df.deregisterService("r2d2", "skill", "go-near");
+
+Keys and values can be anything, spaces included. A filter requires exactly the
+same value; ``"*"`` searches every type. Registering the same service again
+(same fields, properties aside) replaces its properties and restarts its
+lifetime.
+
+
+Being notified: AMSWatchBehaviour and DFWatchBehaviour
+------------------------------------------------------
+
+Two behaviours avoid polling the platform. The callback runs on the agent's
+thread, in the order of the events.
+
+.. code-block:: cpp
+
+   #include <gagent/platform/PlatformWatch.hpp>
+   using namespace gagent::platform;
+
+   class Guard : public AMSWatchBehaviour {
+   public:
+       using AMSWatchBehaviour::AMSWatchBehaviour;
+       void onAgentEvent(const AgentEvent& ev) override {
+           if (ev.kind == "dead") std::cout << ev.agent.name << "\n";
+       }
+   };
+
+   class Skills : public DFWatchBehaviour {
+   public:
+       explicit Skills(gagent::Agent* a) : DFWatchBehaviour(a, "skill") {}
+       void onServiceEvent(const ServiceEvent& ev) override {
+           std::cout << ev.kind << " " << ev.service.serviceName << "\n";
+       }
+   };
+
+.. list-table::
+   :header-rows: 1
+   :widths: 20 80
+
+   * - Event
+     - Meaning
+   * - ``present``
+     - Already registered when the subscription starts
+   * - ``born`` / ``added``
+     - Agent / service registered
+   * - ``state`` / ``updated``
+     - Agent suspended, waiting or woken / properties changed
+   * - ``gone``
+     - Agent deregistered, normal end
+   * - ``dead``
+     - Process died without deregistering, or slave machine lost
+   * - ``removed``
+     - Service withdrawn, expired, or whose agent died
+   * - ``reset``
+     - Connection lost: forget what is known, the present state will follow
+
+The platform checks processes four times a second: a death is announced in less
+than a second, and the agent's services leave the DF. In a cluster, the platform
+of each machine watches its own agents (twice a second) and tells the master; the
+loss of a whole machine is detected when its heartbeats stop (15 s).
+
+These behaviours need a platform and a thread: they are refused under
+``SimExecutor`` (``std::logic_error``).
 
 
 agentmanager - management CLI

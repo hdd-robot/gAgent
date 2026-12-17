@@ -152,6 +152,30 @@ visible qu'à **t + delta** : l'agent continue de répondre aux messages
 entre-temps. En temps réel, le même code confie le calcul à un pool de
 workers.
 
+Programmer une panne
+--------------------
+
+``kill()``, ``suspend()`` et ``resume()`` frappent un agent à un instant virtuel.
+Le même scénario donne la même trace à chaque lancement.
+
+.. code-block:: cpp
+
+   using namespace std::chrono_literals;
+   const auto t0 = sim.now();
+   sim.suspend(client, t0 + 150ms);
+   sim.resume(client, t0 + 320ms);
+   sim.kill(server, t0 + 400ms);
+   sim.schedule(t0 + 700ms, [&] { sim.add(server2); });   // relance
+
+- ``kill()`` imite un processus tué : ni ``takeDown()`` ni ``onEnd()``, et les
+  messages qui lui arrivent ensuite sont perdus (``acl_drop``,
+  ``no_such_agent``). Un agent du même nom peut être ajouté après.
+- ``suspend()`` garde les messages et les échéances ; ils sont traités au
+  ``resume()``.
+
+La trace note ``agent_lifecycle`` avec l'état ``killed``, ``suspended`` ou
+``waking``.
+
 La trace
 --------
 

@@ -110,6 +110,11 @@ Protocole (socket Unix ``/tmp/gagent_ams.sock``)
    <- <nom> <pid> <adresse_mq> <état>
    <- ...
 
+   -> SUBSCRIBE <nom>|*
+   <- OK
+   <- EVENT <genre> <nom> <pid> <adresse_mq> <état> <ip_esclave>|-
+   <- PING            # toutes les 5 s sans événement
+
 Un agent local mort (son processus n'existe plus, ou son pid a été repris
 par un autre processus) est retiré par ``LOOKUP`` et ``LIST``, et son nom
 peut être repris par ``REGISTER`` : un agent tué puis relancé sous le même
@@ -175,7 +180,23 @@ Protocole (socket Unix ``/tmp/gagent_df.sock``)
    <- OK <n>          # joker : retourne tous les services enregistrés
    <- ...
 
+   -> SEARCH_PROP <type>|* <propriétés>
+   <- OK <n>
+   <- ...
+
+   -> DEREGISTER_SERVICE <agent> <type> <nom_svc>
+   <- OK  |  ERROR not_found
+
+   -> SUBSCRIBE <type>|*
+   <- OK
+   <- EVENT <genre> <service>
+   <- PING            # toutes les 5 s sans événement
+
 Utiliser ``-`` pour les champs optionnels vides (ownership, protocole...).
+
+``REGISTER`` accepte ensuite trois champs facultatifs : ``<ip_esclave>``,
+``<propriétés>`` (``clé=valeur&clé=valeur``, octets spéciaux en ``%XX``) et
+``<durée_ms>``. Chaque service rendu se termine par ses propriétés.
 
 Intégration C++ (côté agent)
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -197,6 +218,83 @@ Intégration C++ (côté agent)
    // Depuis n'importe quel agent, chercher un planificateur :
    auto services = df.search("planning");
    auto services = df.search("planning", "logistics");  // + filtre ontologie
+
+Propriétés et durée de vie
+~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. code-block:: cpp
+
+   gagent::platform::ServiceInfo s;
+   s.agentName = "r2d2"; s.type = "skill"; s.serviceName = "go-near";
+   s.properties = {{"effect", "(near ?r ?obj)"}, {"room", "kitchen"}};
+   df.registerService(s);            // jusqu'au retrait ou à la mort
+   df.registerService(s, 5000);      // expire après 5 s, sauf renouvellement
+
+   auto r = df.searchByProperties("skill", {{"room", "kitchen"}});
+   df.deregisterService("r2d2", "skill", "go-near");
+
+Clés et valeurs sont quelconques, espaces compris. Un filtre exige la même
+valeur exacte ; ``"*"`` cherche dans tous les types. Réenregistrer le même
+service (mêmes champs, propriétés à part) remplace ses propriétés et relance
+sa durée de vie.
+
+
+Être prévenu : AMSWatchBehaviour et DFWatchBehaviour
+----------------------------------------------------
+
+Deux behaviours évitent d'interroger la plateforme en boucle. Le rappel
+s'exécute sur le thread de l'agent, dans l'ordre des événements.
+
+.. code-block:: cpp
+
+   #include <gagent/platform/PlatformWatch.hpp>
+   using namespace gagent::platform;
+
+   class Guard : public AMSWatchBehaviour {
+   public:
+       using AMSWatchBehaviour::AMSWatchBehaviour;
+       void onAgentEvent(const AgentEvent& ev) override {
+           if (ev.kind == "dead") std::cout << ev.agent.name << "\n";
+       }
+   };
+
+   class Skills : public DFWatchBehaviour {
+   public:
+       explicit Skills(gagent::Agent* a) : DFWatchBehaviour(a, "skill") {}
+       void onServiceEvent(const ServiceEvent& ev) override {
+           std::cout << ev.kind << " " << ev.service.serviceName << "\n";
+       }
+   };
+
+.. list-table::
+   :header-rows: 1
+   :widths: 20 80
+
+   * - Événement
+     - Sens
+   * - ``present``
+     - Déjà enregistré au moment de l'abonnement
+   * - ``born`` / ``added``
+     - Agent / service enregistré
+   * - ``state`` / ``updated``
+     - Agent suspendu, en attente ou réveillé / propriétés changées
+   * - ``gone``
+     - Agent désenregistré, fin normale
+   * - ``dead``
+     - Processus mort sans se désenregistrer, ou machine esclave perdue
+   * - ``removed``
+     - Service retiré, expiré, ou dont l'agent est mort
+   * - ``reset``
+     - Connexion perdue : oublier ce qu'on sait, l'état présent suivra
+
+La plateforme vérifie les processus quatre fois par seconde : une mort est
+annoncée en moins d'une seconde, et les services de l'agent quittent le DF.
+Dans un cluster, la plateforme de chaque machine surveille ses propres agents
+(deux fois par seconde) et prévient le master ; une machine entière perdue est
+détectée par l'arrêt de ses signes de vie (15 s).
+
+Ces behaviours ont besoin d'une plateforme et d'un thread : ils sont refusés
+sous ``SimExecutor`` (``std::logic_error``).
 
 
 agentmanager - CLI de gestion

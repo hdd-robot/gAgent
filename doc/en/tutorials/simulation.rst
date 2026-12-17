@@ -156,6 +156,29 @@ becomes visible at **t + delta**: the agent keeps answering messages in
 the meantime. In real time, the same code hands the computation to a
 worker pool.
 
+Scheduling a failure
+--------------------
+
+``kill()``, ``suspend()`` and ``resume()`` hit an agent at a virtual instant. The
+same scenario gives the same trace on every run.
+
+.. code-block:: cpp
+
+   using namespace std::chrono_literals;
+   const auto t0 = sim.now();
+   sim.suspend(client, t0 + 150ms);
+   sim.resume(client, t0 + 320ms);
+   sim.kill(server, t0 + 400ms);
+   sim.schedule(t0 + 700ms, [&] { sim.add(server2); });   // restart
+
+- ``kill()`` mimics a killed process: no ``takeDown()``, no ``onEnd()``, and the
+  messages that reach it afterwards are lost (``acl_drop``, ``no_such_agent``).
+  An agent with the same name can be added later.
+- ``suspend()`` keeps messages and deadlines; they are handled on ``resume()``.
+
+The trace records ``agent_lifecycle`` with the state ``killed``, ``suspended`` or
+``waking``.
+
 The trace
 ---------
 

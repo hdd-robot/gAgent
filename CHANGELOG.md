@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Ajouté
+- DF : propriétés libres sur un service (`ServiceInfo::properties`), recherche par propriétés (`searchByProperties`), durée de vie facultative, retrait d'un seul service (`deregisterService`).
+- `AMSWatchBehaviour` et `DFWatchBehaviour` : un agent est prévenu des agents nés, suspendus ou morts, et des services ajoutés, modifiés ou retirés.
+- `SimExecutor::kill`, `suspend`, `resume` : pannes programmées à un instant virtuel.
+
+### Modifié
+- La plateforme détecte seule, en moins d'une seconde, la mort d'un agent, et retire ses services du DF, aussi dans un cluster.
+- `doSuspend()`, `doWait()` et `doWake()` annoncent l'état de l'agent à l'AMS.
+- Réenregistrer un service identique le met à jour au lieu de créer un doublon.
+
+### Corrigé
+- Un agent suspendu dont une échéance était passée faisait tourner l'exécuteur à vide.
+- Le retrait d'un esclave laissait ses services dans le DF.
+
 ## [3.3.0] - 2026-12-17
 
 ### Ajouté
