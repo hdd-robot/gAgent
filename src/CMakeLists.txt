@@ -57,6 +57,7 @@ set(SRCS
     platform/DFClient.cpp
     platform/PlatformConfig.cpp
     platform/PlatformSocket.cpp
+    platform/PlatformWatch.cpp
     platform/EnvClient.cpp
     python/PythonBehaviour.cpp
     python/LlmAgent.cpp
