@@ -31,8 +31,8 @@
 (define %source-dir (dirname (current-filename)))
 
 (define s-planner
-  (let ((commit "215468649e78d908249f2bb8bc1ebf0c311c47d4")
-        (revision "0"))
+  (let ((commit "2b8bc67a7c76361f94140ac8ec5e1633b8bd3a4d")
+        (revision "1"))
     (package
       (name "s-planner")
       (version (git-version "0.1.0" revision commit))
@@ -44,7 +44,7 @@
                 (file-name (git-file-name name version))
                 (sha256
                  (base32
-                  "151anx6j5i6r5x001vwpfwhmsyzacgxi30n1wyqfdx5wps47cypl"))))
+                  "1k97r1jd4clwhs2l6gprzpn9zpk4qmp5h64wdvmks7323d9329bq"))))
       (build-system cmake-build-system)
       (native-inputs
        (list bison catch2-3 flex python))
@@ -140,7 +140,7 @@ epistemic formulas from any state.")
 
 (package
   (name "gagent")
-  (version "3.3.0")
+  (version "3.4.0")
   (source (local-file %source-dir "gagent-checkout"
                       #:recursive? #t
                       #:select? (git-predicate %source-dir)))

@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.4.0] - 2026-12-17
+
 ### Ajouté
 - DF : propriétés libres sur un service (`ServiceInfo::properties`), recherche par propriétés (`searchByProperties`), durée de vie facultative, retrait d'un seul service (`deregisterService`).
 - `AMSWatchBehaviour` et `DFWatchBehaviour` : un agent est prévenu des agents nés, suspendus ou morts, et des services ajoutés, modifiés ou retirés.
