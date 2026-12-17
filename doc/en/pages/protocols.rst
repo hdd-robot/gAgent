@@ -476,6 +476,54 @@ call ``respond()`` when its result is ready, not from the task.
 
 Examples: ``tests/test_deferred_reply.cpp``.
 
+Subcontracting: child conversations
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+To keep its promise, an agent often calls on others. Linked to the original
+request, these conversations are cancelled with it: their identifier starts with
+their parent's (``cnp-client-1/req-a-4``).
+
+.. code-block:: cpp
+
+   class Contractor : public ContractNetParticipant {
+       // prepareProposal(), executeTask()...
+       Decision decide(const ACLMessage&) override { return Decision::Defer; }
+
+       void handleDeferred(const ACLMessage& accept) override {
+           auto* sub = new MyRequest(this_agent, "a", "b", "open the door");
+           sub->setParentConversation(accept.getConversationId());
+           this_agent->addBehaviour(sub);          // its result will call respond()
+       }
+       bool handleCancel(const ACLMessage& c) override { return cascadeCancel(c); }
+   };
+
+``setParentConversation()`` exists on the four initiators (Request, Contract Net,
+Propose, Subscribe); call it once, before ``addBehaviour()``.
+``cascadeCancel()``, on ``RequestParticipant`` and ``ContractNetParticipant``,
+cancels the child conversations and confirms when all of them have ended. If
+``b`` also subcontracts, the cancellation keeps going down.
+
+- A subcontractor that refuses the cancellation finishes its work: if its result
+  is given to ``respond()``, that is what is sent, not the confirmation.
+- A silent subcontractor does not block: the confirmation is sent when the
+  sub-request times out. The initiator's delay must therefore be longer than that
+  of its sub-requests.
+
+For a goal the agent sets itself, create the root:
+
+.. code-block:: cpp
+
+   const std::string goal = makeConversationId(this, "goal", "a");
+   request->setParentConversation(goal);
+   subscription->setParentConversation(goal);
+   // stop everything
+   subConversations()->cancel(goal, [this] { /* all ended */ });
+
+``MessageTemplate::conversationTree(goal)`` claims all the messages of a goal,
+except those of a conversation already claimed or of a participant.
+
+Examples: ``tests/test_sub_conversations.cpp``.
+
 Complete example
 ~~~~~~~~~~~~~~~~
 

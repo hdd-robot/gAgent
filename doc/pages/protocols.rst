@@ -473,6 +473,54 @@ place : appeler ``respond()`` quand son résultat est prêt, pas depuis la tâch
 
 Exemples : ``tests/test_deferred_reply.cpp``.
 
+Sous-traiter : conversations filles
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Pour tenir sa promesse, un agent en sollicite souvent d'autres. Reliées à la
+demande d'origine, ces conversations sont annulées avec elle : leur identifiant
+commence par celui de leur mère (``cnp-client-1/req-a-4``).
+
+.. code-block:: cpp
+
+   class Contractant : public ContractNetParticipant {
+       // prepareProposal(), executeTask()...
+       Decision decide(const ACLMessage&) override { return Decision::Defer; }
+
+       void handleDeferred(const ACLMessage& accept) override {
+           auto* sub = new MaDemande(this_agent, "a", "b", "ouvre la porte");
+           sub->setParentConversation(accept.getConversationId());
+           this_agent->addBehaviour(sub);          // son résultat appellera respond()
+       }
+       bool handleCancel(const ACLMessage& c) override { return cascadeCancel(c); }
+   };
+
+``setParentConversation()`` existe sur les quatre initiateurs (Request, Contract
+Net, Propose, Subscribe) ; l'appeler une fois, avant ``addBehaviour()``.
+``cascadeCancel()``, sur ``RequestParticipant`` et ``ContractNetParticipant``,
+annule les conversations filles et confirme quand elles sont toutes finies. Si
+``b`` sous-traite aussi, l'annulation continue de descendre.
+
+- Un sous-traitant qui refuse l'annulation finit son travail : si son résultat
+  est passé à ``respond()``, c'est lui qui part, pas la confirmation.
+- Un sous-traitant muet ne bloque pas : la confirmation part à l'échéance de la
+  sous-demande. Le délai de l'initiateur doit donc être plus long que celui de
+  ses sous-demandes.
+
+Pour un but que l'agent se donne lui-même, créer la racine :
+
+.. code-block:: cpp
+
+   const std::string goal = makeConversationId(this, "goal", "a");
+   request->setParentConversation(goal);
+   subscription->setParentConversation(goal);
+   // tout arrêter
+   subConversations()->cancel(goal, [this] { /* toutes finies */ });
+
+``MessageTemplate::conversationTree(but)`` réclame tous les messages d'un but,
+sauf ceux d'une conversation déjà réclamée ou d'un participant.
+
+Exemples : ``tests/test_sub_conversations.cpp``.
+
 Exemple complet
 ~~~~~~~~~~~~~~~
 

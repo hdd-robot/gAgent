@@ -14,6 +14,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `planning::deorder()` : ordre partiel d'un plan classique (étapes à finir avant chacune).
 - `PlannerBehaviour` : étapes simultanées (`PlannerOptions::max_concurrent`, `resources()`, `cancelStep()`, `stepFinished(étape, ok)`), avec `ClassicalPlanBehaviour` ; par défaut, toujours une à la fois.
 - `PlannerBehaviour` : observation qui dure (`observationPending()`, puis `worldObserved(faits)`).
+- Conversations filles : `setParentConversation()` sur les quatre initiateurs, `cascadeCancel()` chez les participants, `Agent::subConversations()`. Un contractant peut sous-traiter, et l'annulation descend jusqu'au dernier.
+- `MessageTemplate::conversationTree()` : tous les messages d'un but.
 
 ### Modifié
 - La plateforme détecte seule, en moins d'une seconde, la mort d'un agent, et retire ses services du DF, aussi dans un cluster.
