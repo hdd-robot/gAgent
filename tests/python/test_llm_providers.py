@@ -217,5 +217,35 @@ class Boucle(unittest.TestCase):
             connect("nope")
 
 
+
+class TestComplete(unittest.TestCase):
+    """gagent_py.complete : une question, une réponse, sans agent."""
+
+    def test_anthropic(self):
+        from gagent_py.complete import complete
+        fake = FakeAnthropic([a_text("Trois étapes.")])
+        self.assertEqual(complete("anthropic", "Résume.", system="Concis.", max_tokens=50,
+                                  client=fake), "Trois étapes.")
+        req = fake.requests[0]
+        self.assertEqual((req["system"], req["max_tokens"]), ("Concis.", 50))
+        self.assertEqual(req["messages"][-1]["content"], "Résume.")
+        self.assertNotIn("tools", req)
+
+    def test_openai(self):
+        from gagent_py.complete import complete
+        fake = FakeOpenAI([o_text("oui")])
+        self.assertEqual(complete("openai", "Vrai ?", model="m", client=fake), "oui")
+
+    def test_ligne_de_commande(self):
+        import subprocess
+        env = dict(os.environ, PYTHONPATH=os.path.join(os.path.dirname(__file__), "..", "..", "python"))
+        run = lambda req: json.loads(subprocess.run(
+            [sys.executable, "-m", "gagent_py.complete"], input=json.dumps(req), env=env,
+            capture_output=True, text=True, check=True).stdout)
+        self.assertEqual(run({"provider": "echo", "prompt": "bonjour"}), {"text": "[echo] bonjour"})
+        self.assertIn("fournisseur inconnu", run({"provider": "nope", "prompt": "x"})["error"])
+        self.assertIn("KeyError", run({"prompt": "x"})["error"])
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

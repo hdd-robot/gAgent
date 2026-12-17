@@ -61,6 +61,7 @@ set(SRCS
     platform/EnvClient.cpp
     python/PythonBehaviour.cpp
     python/LlmAgent.cpp
+    llm/TextModel.cpp
     tools/ToolRegistry.cpp
     ${BISON_FipaAclParser_OUTPUTS}
     ${FLEX_FipaAclLexer_OUTPUTS}
