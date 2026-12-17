@@ -9,8 +9,8 @@ import subprocess
 project   = 'gAgent'
 copyright = '2025-2026, Halim Djerroud - LISV, UVSQ, Université Paris-Saclay'
 author    = 'Halim Djerroud'
-release   = '3.2.0'
-version   = '3.2'
+release   = '3.3.0'
+version   = '3.3'
 
 extensions = [
     'sphinx.ext.autodoc',
