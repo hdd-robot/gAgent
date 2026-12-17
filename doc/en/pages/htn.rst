@@ -143,6 +143,7 @@ Using it in a project
    #include <gagent/planning/HtnPlanner.hpp>
 
    auto htn = gagent::planning::HtnPlanner::fromFiles("domain.hddl", "problem.hddl");
+   // problem built in memory: HtnPlanner::fromStrings(domain_text, problem_text)
 
    auto r = htn->solve();                        // the tasks of the problem
    if (r.solved())
@@ -233,6 +234,11 @@ Reference
        HDDL is invalid. ``HtnLoadOptions``: ``time_limit_ms``,
        ``memory_limit_bytes``. Immutable afterwards: every method may be
        called from several threads.
+   * - ``HtnPlanner::fromStrings(domain, problem, loading)``
+     - The same from two HDDL texts, without any file; errors name the sources
+       ``domain`` and ``problem``. With an H-Planner that does not have
+       ``fromStrings`` yet, the texts go through a temporary folder, removed
+       at once.
    * - ``solve(query, options)``
      - Computes a plan. Result: ``status`` (``solved``, ``unsolvable``,
        ``limit-reached``, ``cancelled``), ``stop`` (``time``, ``memory``,

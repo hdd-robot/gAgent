@@ -147,6 +147,7 @@ Utiliser dans son projet
    #include <gagent/planning/HtnPlanner.hpp>
 
    auto htn = gagent::planning::HtnPlanner::fromFiles("domaine.hddl", "probleme.hddl");
+   // problème fabriqué en mémoire : HtnPlanner::fromStrings(texte_domaine, texte_probleme)
 
    auto r = htn->solve();                        // les tâches du problème
    if (r.solved())
@@ -238,6 +239,11 @@ Référence
        le HDDL est invalide. ``HtnLoadOptions`` : ``time_limit_ms``,
        ``memory_limit_bytes``. Immuable ensuite : toutes les méthodes peuvent
        être appelées depuis plusieurs threads.
+   * - ``HtnPlanner::fromStrings(domaine, problème, chargement)``
+     - Idem depuis deux textes HDDL, sans fichier ; les erreurs nomment les
+       sources ``domain`` et ``problem``. Avec un H-Planner qui n'a pas encore
+       ``fromStrings``, les textes passent par un dossier temporaire, effacé
+       aussitôt.
    * - ``solve(requête, options)``
      - Calcule un plan. Résultat : ``status`` (``solved``, ``unsolvable``,
        ``limit-reached``, ``cancelled``), ``stop`` (``time``, ``memory``,

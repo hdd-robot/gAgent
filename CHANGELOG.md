@@ -19,6 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `FSMBehaviour::registerTimeout()` : limite de temps d'un état, avec un état de repli.
 - Protocole Query (`QueryInitiator`, `QueryParticipant`) et performative `query-if`.
 - Langues de contenu : `Agent::languages()`. Une demande dans une langue inconnue ou au contenu invalide reçoit `not-understood`, sans appel au code de l'application.
+- `HtnPlanner::fromStrings()` : un problème HTN fabriqué en mémoire, sans fichier.
 - DF : `commonLanguage()` (langue comprise par un autre agent) et `searchIf()` (recherche par un test libre).
 
 ### Modifié
