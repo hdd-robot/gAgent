@@ -36,6 +36,16 @@ static std::string escapeString(const std::string& s)
     return out;
 }
 
+/** Une date sans caractère spécial reste un mot ; sinon, chaîne entre guillemets. */
+static std::string wordOrString(const std::string& s)
+{
+    static const char* const word =
+        "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-.@:/";
+    const bool plain = !s.empty() && s[0] >= '0' && s[0] <= '9'
+                    && s.find_first_not_of(word) == std::string::npos;
+    return plain ? s : escapeString(s);
+}
+
 static std::string agentIdToString(const AgentIdentifier& aid)
 {
     std::ostringstream os;
@@ -77,6 +87,8 @@ std::string ACLMessage::toString() const
         os << " :reply-with "    << replyWith_              << "\n";
     if (!inReplyTo_.empty())
         os << " :in-reply-to "   << inReplyTo_              << "\n";
+    if (!replyBy_.empty())
+        os << " :reply-by "      << wordOrString(replyBy_)  << "\n";
 
     os << ")";
     return os.str();

@@ -145,6 +145,27 @@ static void test_champs_optionnels()
     CHECK(parsed->getConversationId().empty() || true, "conv-id vide OK");
 }
 
+static void test_reply_by()
+{
+    std::cout << "\n-- reply-by\n";
+
+    // Date ISO 8601, forme FIPA, forme relative (signe +), texte avec espaces.
+    for (const std::string date : {"2026-03-24T10:00:00.000Z", "20260324T100000000Z",
+                                   "+00000000T000100000", "demain \"midi\""}) {
+        ACLMessage msg(ACLMessage::Performative::REQUEST);
+        msg.setSender  (AgentIdentifier{"alice"});
+        msg.addReceiver(AgentIdentifier{"bob"});
+        msg.setContent ("x");
+        msg.setReplyBy (date);
+        auto parsed = ACLMessage::parse(msg.toString());
+        CHECK(parsed && parsed->getReplyBy() == date, "reply-by conservé : " + date);
+        CHECK(parsed && parsed->createReply(ACLMessage::Performative::INFORM).getReplyBy().empty(),
+              "la réponse n'hérite pas de l'échéance");
+    }
+    ACLMessage none(ACLMessage::Performative::INFORM);
+    CHECK(none.toString().find("reply-by") == std::string::npos, "absent : rien n'est écrit");
+}
+
 static void test_message_malform()
 {
     std::cout << "\n-- message malformé\n";
@@ -170,6 +191,7 @@ int main()
     test_performatifs();
     test_create_reply();
     test_champs_optionnels();
+    test_reply_by();
     test_message_malform();
 
     std::cout << "\n-----------------------------\n";

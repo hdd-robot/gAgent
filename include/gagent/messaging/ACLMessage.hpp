@@ -65,6 +65,12 @@ public:
     void setConversationId(std::string id)     { conversationId_ = std::move(id); }
     void setReplyWith(std::string rw)          { replyWith_ = std::move(rw); }
     void setInReplyTo(std::string irt)         { inReplyTo_ = std::move(irt); }
+    /**
+     * Date limite de la réponse (:reply-by), transportée telle quelle. Forme
+     * conseillée : date UTC ISO 8601, "2026-03-24T10:00:00.000Z". createReply()
+     * ne la reprend pas, et les protocoles ne l'appliquent pas d'eux-mêmes.
+     */
+    void setReplyBy(std::string date)          { replyBy_ = std::move(date); }
 
     // Getters
     Performative                         getPerformative()   const { return performative_; }
@@ -78,6 +84,7 @@ public:
     const std::string&                   getConversationId() const { return conversationId_; }
     const std::string&                   getReplyWith()      const { return replyWith_; }
     const std::string&                   getInReplyTo()      const { return inReplyTo_; }
+    const std::string&                   getReplyBy()        const { return replyBy_; }
 
     // Utilitaires
     static std::string    performativeToString(Performative p);
@@ -95,6 +102,7 @@ private:
     std::string                conversationId_;
     std::string                replyWith_;
     std::string                inReplyTo_;
+    std::string                replyBy_;
 };
 
 } // namespace gagent

@@ -155,7 +155,7 @@ param
     | PARAM_IN_REPLY_TO expression
       { driver.result.setInReplyTo($2); }
     | PARAM_REPLY_BY expression
-      { /* datetime - extensible plus tard */ }
+      { driver.result.setReplyBy($2); }
     ;
 
 receiver_spec
