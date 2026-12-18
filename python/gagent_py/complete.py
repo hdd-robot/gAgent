@@ -13,6 +13,7 @@ Utilisé par llm::PythonModel (gAgent C++) en ligne de commande :
 
 Entrée (une ligne JSON) : provider, prompt, et au choix system, model,
 max_tokens. Sortie (une ligne JSON) : {"text": ...} ou {"error": ...}.
+Entrée et sortie sont en UTF-8, quelle que soit la locale.
 Fournisseurs : ceux de gagent_py.llm (anthropic, openai, ollama, echo).
 """
 
@@ -45,13 +46,17 @@ def complete(provider: str, prompt: str, system: str = "", model: Optional[str] 
 
 
 def main() -> int:
+    # Entrée et sortie en UTF-8, quelle que soit la locale.
     try:
-        req = json.loads(sys.stdin.read())
+        req = json.loads(sys.stdin.buffer.read().decode("utf-8"))
         out = {"text": complete(req["provider"], req["prompt"], req.get("system", ""),
                                 req.get("model"), req.get("max_tokens"))}
+        line = json.dumps(out, ensure_ascii=False).encode("utf-8")
     except Exception as e:  # toute panne devient une réponse d'erreur
         out = {"error": f"{type(e).__name__}: {e}"}
-    sys.stdout.write(json.dumps(out, ensure_ascii=False) + "\n")
+        line = json.dumps(out).encode("ascii")
+    sys.stdout.buffer.write(line + b"\n")
+    sys.stdout.buffer.flush()
     return 0
 
 

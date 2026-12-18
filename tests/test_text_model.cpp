@@ -1,8 +1,10 @@
 /*
  * test_text_model.cpp - Un texte au LLM, et la cassette (sans réseau)
  *
- *   1. PythonModel : fournisseur echo de gagent_py ; erreurs ; délai
- *   2. Cassette : enregistrer, rejouer à l'identique sans LLM, compléter
+ *   1. PythonModel : fournisseur echo de gagent_py ; erreurs ; délai ;
+ *      textes hors UTF-8, PATH du fils, entrée standard fermée
+ *   2. Cassette : enregistrer, rejouer à l'identique sans LLM, compléter ;
+ *      fichier impossible à écrire
  *   3. Plusieurs threads ; rejeu en simulation
  */
 
@@ -21,6 +23,7 @@
 #include <memory>
 #include <stdexcept>
 #include <string>
+#include <sys/wait.h>
 #include <thread>
 #include <unistd.h>
 #include <vector>
@@ -72,9 +75,44 @@ static PythonModelConfig echo()
     return c;
 }
 
+/** Faux interpréteur : un script exécutable. */
+static std::string script(const fs::path& file, const std::string& body)
+{
+    { std::ofstream s(file); s << "#!/bin/sh\n" << body << "\n"; }
+    fs::permissions(file, fs::perms::owner_all);
+    return file.string();
+}
+
+static int openFds()
+{
+    int n = 0;
+    for (auto it = fs::directory_iterator("/proc/self/fd"); it != fs::directory_iterator(); ++it) ++n;
+    return n;
+}
+
+/** Dans un processus fils qui a fermé ses descripteurs <closed> : echo répond-il ? */
+static bool echoWithout(std::initializer_list<int> closed)
+{
+    std::cout << std::flush;
+    const pid_t pid = ::fork();
+    if (pid == 0) {
+        for (int fd : closed) ::close(fd);
+        bool ok = false;
+        try { ok = PythonModel(echo()).complete(ask("a", "bonjour")) == "[echo] bonjour"; } catch (...) {}
+        ::_exit(ok ? 0 : 1);
+    }
+    int status = -1;
+    while (::waitpid(pid, &status, 0) < 0 && errno == EINTR) {}
+    return pid > 0 && WIFEXITED(status) && WEXITSTATUS(status) == 0;
+}
+
 static void test_python(const fs::path& dir)
 {
     std::cout << "\n1. PythonModel\n";
+    // Avant tout thread : ces essais passent par fork().
+    check(echoWithout({STDIN_FILENO}), "entrée standard fermée : réponse quand même");
+    check(echoWithout({STDIN_FILENO, STDOUT_FILENO}), "entrée et sortie standard fermées : réponse quand même");
+
     PythonModel m(echo());
     check(m.complete(ask("a", "bonjour")) == "[echo] bonjour", "fournisseur echo : réponse en texte");
     check(m.complete(ask("b", "accents « é » et \"guillemets\"\nsur deux lignes")) ==
@@ -105,6 +143,50 @@ static void test_python(const fs::path& dir)
 
     check(!fails<std::invalid_argument>([] { PythonModel(PythonModelConfig{}); }).empty(),
           "sans fournisseur : refusé");
+
+    // Le délai couvre l'envoi : interpréteur qui ne lit jamais une longue question.
+    const auto t1 = std::chrono::steady_clock::now();
+    e = fails([&] { PythonModel(cfg).complete(ask("a", std::string(300 * 1024, 'x'))); });
+    const auto took1 = std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::steady_clock::now() - t1).count();
+    check(e.find("300 ms") != std::string::npos && took1 < 3000,
+          "longue question jamais lue : abandon en " + std::to_string(took1) + " ms");
+
+    // Texte qui n'est pas de l'UTF-8 : refusé avant de lancer quoi que ce soit.
+    const int fds = openFds();
+    e = fails([&] { PythonModel(echo()).complete(ask("a", "octets \xff\xfe")); });
+    check(e.find("UTF-8") != std::string::npos, "question hors UTF-8 : LlmError");
+    auto bad_system = ask("a", "x");
+    bad_system.system = "\xc3";
+    check(!fails([&] { PythonModel(echo()).complete(bad_system); }).empty(), "prompt système hors UTF-8 : LlmError");
+    check(openFds() == fds && ::waitpid(-1, nullptr, WNOHANG) < 0 && errno == ECHILD,
+          "ni descripteur ni processus laissé derrière");
+
+    cfg = echo();
+    cfg.python = script(dir / "nombre", "cat > /dev/null\necho '{\"text\": 3}'");
+    check(fails([&] { PythonModel(cfg).complete(ask("a", "x")); }).find("illisible") != std::string::npos,
+          "réponse qui n'est pas un texte : LlmError");
+    cfg.python = script(dir / "objet", "cat > /dev/null\necho '{\"error\": {\"code\": 1}}'");
+    check(fails([&] { PythonModel(cfg).complete(ask("a", "x")); }).find("illisible") != std::string::npos,
+          "erreur qui n'est pas un texte : LlmError");
+
+    // L'interpréteur est cherché dans le PATH donné au fils.
+    fs::create_directories(dir / "bin");
+    script(dir / "bin" / "python-a-moi", "exec python3 \"$@\"");
+    cfg = echo();
+    cfg.python = "python-a-moi";
+    check(fails([&] { PythonModel(cfg).complete(ask("a", "x")); }).find("introuvable") != std::string::npos,
+          "interpréteur absent du PATH : LlmError");
+    const char* path = std::getenv("PATH");
+    cfg.env["PATH"] = (dir / "bin").string() + ":" + (path ? path : "/usr/bin:/bin");
+    check(fails([&] { e = PythonModel(cfg).complete(ask("a", "x")); }).empty() && e == "[echo] x",
+          "interpréteur trouvé dans le PATH de la configuration");
+
+    // UTF-8 quelle que soit la locale de l'interpréteur.
+    cfg = echo();
+    cfg.env["PYTHONIOENCODING"] = "ascii";
+    check(fails([&] { e = PythonModel(cfg).complete(ask("a", "é « € »")); }).empty() && e == "[echo] é « € »",
+          "accents intacts avec une locale sans UTF-8");
 }
 
 static void test_cassette(const fs::path& dir)
@@ -138,6 +220,8 @@ static void test_cassette(const fs::path& dir)
     other.system = "Tu es bavard.";
     check(fails([&] { changed.complete(other); }).find("a changé") != std::string::npos,
           "question changée depuis l'enregistrement : refusée");
+    check(changed.remaining("plan") == 2 && changed.complete(ask("plan", "le plan")) == r1,
+          "ce refus ne consomme rien : la question d'origine a encore sa réponse");
 
     {
         Cassette auto1(tape, Cassette::Mode::Auto, live);
@@ -159,6 +243,27 @@ static void test_cassette(const fs::path& dir)
     check(fails([&] { Cassette((dir / "bad.cassette").string(), Cassette::Mode::Replay); }).find("bad.cassette:2") !=
               std::string::npos,
           "ligne illisible : LlmError avec sa position");
+
+    // Fichier impossible à écrire : su tout de suite, avant de payer le LLM.
+    const std::string nowhere = (dir / "pas-de-dossier" / "x.cassette").string();
+    check(fails([&] { Cassette(nowhere, Cassette::Mode::Auto, live); }).find("écriture impossible") != std::string::npos &&
+              fails([&] { Cassette(nowhere, Cassette::Mode::Record, live); }).find("écriture impossible") != std::string::npos,
+          "auto, enregistrement : fichier impossible à écrire refusé à la construction");
+
+    // Texte hors UTF-8 : jamais enregistré, et la question n'est pas payée.
+    {
+        const std::string u = (dir / "u.cassette").string();
+        Cassette c(u, Cassette::Mode::Auto, live);
+        const int before = live->calls;
+        check(fails([&] { c.complete(ask("u", "\xff")); }).find("UTF-8") != std::string::npos && live->calls == before,
+              "question hors UTF-8 : LlmError, sans appel au LLM");
+        struct Raw : TextModel {
+            std::string complete(const TextRequest&) override { return "\xff"; }
+        };
+        Cassette r(u, Cassette::Mode::Auto, std::make_shared<Raw>());
+        check(fails([&] { r.complete(ask("u", "x")); }).find("UTF-8") != std::string::npos && fs::file_size(u) == 0,
+              "réponse hors UTF-8 : LlmError, rien d'enregistré");
+    }
 
     // De bout en bout : enregistré par gagent_py, rejoué sans lui.
     const std::string e2e = (dir / "e2e.cassette").string();

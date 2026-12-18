@@ -680,8 +680,21 @@ with no network and no cost:
   added.
 
 A label called several times returns its answers in order. If the question
-has changed since it was recorded, replay refuses it: the answer would no
-longer match it.
+has changed since it was recorded, replay refuses it (``LlmError``): the
+answer would no longer match it. This refusal consumes nothing: the answer
+stays there for the original question.
+
+Good to know:
+
+- in ``Record`` and ``Auto``, a file that cannot be written is refused as soon
+  as the cassette is built (``LlmError``), before any call to the LLM; in
+  ``Auto``, a missing file is created, empty;
+- the question and the answer are UTF-8, whatever the locale; a text that is
+  not UTF-8 is refused (``LlmError``), never altered;
+- ``cfg.python`` without a ``/`` is looked up in the ``PATH`` given to the
+  interpreter: the one of the process, or the one of ``cfg.env`` if it sets
+  one;
+- ``cfg.timeout_ms`` covers the whole call, sending the question included.
 
 ``complete()`` waits for the answer: in a behaviour, call it through
 ``runAsync()``. In simulation, a cassette in ``Replay`` answers with no thread

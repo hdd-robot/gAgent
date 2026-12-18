@@ -73,7 +73,10 @@ struct PythonModelConfig {
     std::string provider;
     /** Modèle par défaut (TextRequest::model l'emporte). */
     std::string model;
-    /** Interpréteur : nom cherché dans le PATH, ou chemin (venv, conda). */
+    /**
+     * Interpréteur : chemin (venv, conda), ou nom cherché dans le PATH donné
+     * au fils (celui du processus, ou celui de <env> s'il en fixe un).
+     */
     std::string python = "python3";
     /**
      * Dossier qui contient gagent_py (par exemple <dist>/python), ajouté au
@@ -82,7 +85,7 @@ struct PythonModelConfig {
     std::string module_dir;
     /** Variables ajoutées à l'environnement (clé d'API...). */
     std::map<std::string, std::string> env;
-    /** Au-delà, l'appel est abandonné (LlmError). */
+    /** Au-delà, envoi de la question compris, l'appel est abandonné (LlmError). */
     int timeout_ms = 120000;
 };
 
@@ -90,6 +93,9 @@ struct PythonModelConfig {
  * Chaque appel lance « python -m gagent_py.complete », qui interroge le
  * fournisseur et rend la réponse. Le SDK du fournisseur doit être installé
  * pour cet interpréteur.
+ *
+ * La question et la réponse sont de l'UTF-8 ; une question qui n'en est pas
+ * est refusée (LlmError), jamais modifiée.
  */
 class PythonModel : public TextModel {
 public:
@@ -108,6 +114,9 @@ private:
  *
  * Au rejeu, une question différente de celle enregistrée sous la même
  * étiquette est refusée (LlmError) : la réponse ne lui correspondrait plus.
+ * Ce refus ne consomme rien : la réponse reste pour la question d'origine.
+ *
+ * Un texte qui n'est pas de l'UTF-8 valide n'est pas enregistré (LlmError).
  */
 class Cassette : public TextModel {
 public:
@@ -119,7 +128,9 @@ public:
 
     /**
      * @param live  le vrai LLM ; inutile en Replay
-     * Lève LlmError si le fichier ne peut être lu (Replay, Auto) ou écrit.
+     * Lève LlmError si le fichier ne peut être lu (Replay ; Auto s'il existe)
+     * ou écrit (Record, Auto). En Auto, un fichier absent est créé, vide :
+     * le défaut d'écriture se voit ici, avant tout appel au LLM.
      */
     Cassette(std::string path, Mode mode, std::shared_ptr<TextModel> live = nullptr);
 

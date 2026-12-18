@@ -246,6 +246,25 @@ class TestComplete(unittest.TestCase):
         self.assertIn("fournisseur inconnu", run({"provider": "nope", "prompt": "x"})["error"])
         self.assertIn("KeyError", run({"prompt": "x"})["error"])
 
+    def test_ligne_de_commande_utf8(self):
+        """Entrée et sortie en UTF-8, quelle que soit la locale."""
+        import subprocess
+        base = dict(os.environ, PYTHONPATH=os.path.join(os.path.dirname(__file__), "..", "..", "python"))
+        text = "é « € » 日本"
+        for extra in ({"PYTHONIOENCODING": "ascii"}, {"PYTHONIOENCODING": "latin-1"},
+                      {"LC_ALL": "C", "PYTHONUTF8": "0", "PYTHONCOERCECLOCALE": "0"}):
+            env = {k: v for k, v in base.items() if k not in ("PYTHONIOENCODING", "PYTHONUTF8")}
+            env.update(extra)
+            out = subprocess.run(
+                [sys.executable, "-m", "gagent_py.complete"],
+                input=json.dumps({"provider": "echo", "prompt": text}, ensure_ascii=False).encode("utf-8"),
+                env=env, capture_output=True, check=True).stdout
+            self.assertEqual(json.loads(out.decode("utf-8")), {"text": "[echo] " + text}, extra)
+        # Entrée illisible : une réponse d'erreur, toujours en JSON.
+        out = subprocess.run([sys.executable, "-m", "gagent_py.complete"], input=b'{"prompt": "\xff"}',
+                             env=base, capture_output=True, check=True).stdout
+        self.assertIn("UnicodeDecodeError", json.loads(out.decode("utf-8"))["error"])
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

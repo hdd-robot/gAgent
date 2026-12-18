@@ -11,6 +11,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `llm::TextModel` : un texte au LLM, un texte en retour, sans agent ni script (`llm::PythonModel`, par les fournisseurs de `gagent_py`). La cassette (`llm::Cassette`) enregistre les réponses par étiquette et les rejoue à l'identique, sans réseau.
 - `gagent_py.complete` : la même question simple, en Python.
 
+### Corrigé
+- `llm::PythonModel` et `llm::Cassette` : un texte qui n'est pas de l'UTF-8 valide, ou une réponse dont le champ n'est pas un texte, lève `LlmError` au lieu d'une exception JSON, sans descripteur ni processus laissé derrière.
+- `llm::Cassette` en `Auto` : un fichier impossible à écrire est refusé à la construction, au lieu de perdre chaque réponse après avoir payé l'appel.
+- `ThreadedBehaviour` : repris comme état d'un `FSMBehaviour` après un arrêt, il relance son thread au lieu de finir aussitôt.
+- `llm::PythonModel` : le délai couvre aussi l'envoi de la question ; une longue question jamais lue ne bloque plus sans fin.
+- `llm::PythonModel` : l'appel fonctionne aussi quand l'entrée ou la sortie standard du processus est fermée.
+- `PlannerBehaviour` arrêté avant sa fin par un composite : les étapes en cours reçoivent `cancelStep()` et `onPlanEnd()` est appelé (plan annulé).
+- `llm::Cassette` : au rejeu, une question changée est refusée sans consommer la réponse enregistrée.
+- `gagent_py.complete` : entrée et sortie en UTF-8 quelle que soit la locale, et toujours une ligne JSON en sortie.
+- `llm::PythonModel` : l'interpréteur est cherché dans le `PATH` donné par la configuration, pas dans celui du processus.
+
 ## [3.4.0] - 2026-12-17
 
 ### Ajouté

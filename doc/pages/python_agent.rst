@@ -677,8 +677,21 @@ l'identique, sans réseau et sans coût :
   s'ajoute.
 
 Une étiquette appelée plusieurs fois rend ses réponses dans l'ordre. Si la
-question a changé depuis l'enregistrement, le rejeu la refuse : la réponse ne
-lui correspondrait plus.
+question a changé depuis l'enregistrement, le rejeu la refuse
+(``LlmError``) : la réponse ne lui correspondrait plus. Ce refus ne consomme
+rien : la réponse reste là pour la question d'origine.
+
+À savoir :
+
+- en ``Record`` et en ``Auto``, un fichier impossible à écrire est refusé dès
+  la construction de la cassette (``LlmError``), avant tout appel au LLM ; en
+  ``Auto``, un fichier absent est créé, vide ;
+- la question et la réponse sont de l'UTF-8, quelle que soit la locale ; un
+  texte qui n'en est pas est refusé (``LlmError``), jamais modifié ;
+- ``cfg.python`` sans ``/`` est cherché dans le ``PATH`` donné à
+  l'interpréteur : celui du processus, ou celui de ``cfg.env`` s'il en fixe
+  un ;
+- ``cfg.timeout_ms`` couvre tout l'appel, envoi de la question compris.
 
 ``complete()`` attend la réponse : dans un behaviour, l'appeler par
 ``runAsync()``. En simulation, une cassette en ``Replay`` répond sans thread
