@@ -7,10 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.5.0] - 2026-12-18
+
 ### Ajouté
 - `llm::TextModel` : un texte au LLM, un texte en retour, sans agent ni script (`llm::PythonModel`, par les fournisseurs de `gagent_py`). La cassette (`llm::Cassette`) enregistre les réponses par étiquette et les rejoue à l'identique, sans réseau.
 - `gagent_py.complete` : la même question simple, en Python.
 - `RequestInitiator::setCancelTimeout()` : un délai à part pour la réponse à un `CANCEL`, compté depuis son envoi. Par défaut, `timeout_ms`, comme avant.
+
+### Modifié
+- Paquet Guix : S-Planner au commit `6215ed0` et H-Planner au commit `967d011`, avec leurs corrections ; `HtnPlanner::fromStrings` y passe par `HtnTask::fromStrings` de H-Planner.
 
 ### Corrigé
 - `llm::PythonModel` et `llm::Cassette` : un texte qui n'est pas de l'UTF-8 valide, ou une réponse dont le champ n'est pas un texte, lève `LlmError` au lieu d'une exception JSON, sans descripteur ni processus laissé derrière.

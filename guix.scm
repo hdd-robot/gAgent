@@ -6,10 +6,10 @@
 ;;;   guix package -f guix.scm          installer dans son profil
 ;;;
 ;;; Seuls les fichiers suivis par git sont pris (build/ et dist/ exclus).
-;;; S-Planner (planificateur PDDL du module gagent_splanner) est pris sur
-;;; Codeberg à un commit fixé, H-Planner (planificateur HTN du module
-;;; gagent_hplanner) et E-Planner (planificateur épistémique du module
-;;; gagent_eplanner) à leur version publiée ; tous trois sont copiés dans
+;;; S-Planner (planificateur PDDL du module gagent_splanner) et H-Planner
+;;; (planificateur HTN du module gagent_hplanner) sont pris sur Codeberg à
+;;; un commit fixé, E-Planner (planificateur épistémique du module
+;;; gagent_eplanner) à sa version publiée ; tous trois sont copiés dans
 ;;; les modules et ne sont nécessaires qu'à la compilation.
 
 (use-modules (guix packages)
@@ -31,7 +31,7 @@
 (define %source-dir (dirname (current-filename)))
 
 (define s-planner
-  (let ((commit "2b8bc67a7c76361f94140ac8ec5e1633b8bd3a4d")
+  (let ((commit "6215ed03087384507066601679618062aa349741")
         (revision "1"))
     (package
       (name "s-planner")
@@ -44,7 +44,7 @@
                 (file-name (git-file-name name version))
                 (sha256
                  (base32
-                  "1k97r1jd4clwhs2l6gprzpn9zpk4qmp5h64wdvmks7323d9329bq"))))
+                  "187nvjwcdlp969vraf8ly6rcap32wdzfv1y63hn5xz8s9sn32kl5"))))
       (build-system cmake-build-system)
       (native-inputs
        (list bison catch2-3 flex python))
@@ -62,18 +62,20 @@ links.  It provides the @command{s-planner} command and a C++ library.")
       (license license:gpl3+))))
 
 (define h-planner
+  (let ((commit "967d011d9e21c98c129b02afb47b3822806a6515")
+        (revision "1"))
   (package
     (name "h-planner")
-    (version "1.0.1")
+    (version (git-version "1.0.1" revision commit))
     (source (origin
               (method git-fetch)
               (uri (git-reference
                     (url "https://codeberg.org/hdd-robot/H-Planner")
-                    (commit (string-append "v" version))))
+                    (commit commit)))
               (file-name (git-file-name name version))
               (sha256
                (base32
-                "0xznbpmh4c5pjcyjl1zw9j5w0g4v7c209j5ij84f8wln8bhi7yby"))))
+                "1xs1d986mwxm382hzwycrabdci98hmsny820h0gxnjw8nbqf3sdg"))))
     (build-system cmake-build-system)
     (arguments
      (list
@@ -104,7 +106,7 @@ grounds the problem, then searches by progression in total or partial order,
 with heuristics from the task decomposition graph and from relaxed
 composition; it checks the plans it finds.  It comes as a command,
 @command{h-planner}, and as a C++ library with an online interface.")
-    (license license:gpl3)))
+    (license license:gpl3))))
 
 (define e-planner
   (package
@@ -140,7 +142,7 @@ epistemic formulas from any state.")
 
 (package
   (name "gagent")
-  (version "3.4.0")
+  (version "3.5.0")
   (source (local-file %source-dir "gagent-checkout"
                       #:recursive? #t
                       #:select? (git-predicate %source-dir)))
