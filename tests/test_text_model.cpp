@@ -76,9 +76,25 @@ static PythonModelConfig echo()
 }
 
 /** Faux interpréteur : un script exécutable. */
+/** Le chemin de sh, cherché dans le PATH : /bin/sh manque dans certains
+ *  environnements de construction (Guix). */
+static std::string shell()
+{
+    const char* path = std::getenv("PATH");
+    std::string rest = path ? path : "";
+    for (std::size_t start = 0; start <= rest.size();) {
+        std::size_t end = rest.find(':', start);
+        if (end == std::string::npos) end = rest.size();
+        const fs::path sh = fs::path(rest.substr(start, end - start)) / "sh";
+        if (end > start && ::access(sh.c_str(), X_OK) == 0) return sh.string();
+        start = end + 1;
+    }
+    return "/bin/sh";
+}
+
 static std::string script(const fs::path& file, const std::string& body)
 {
-    { std::ofstream s(file); s << "#!/bin/sh\n" << body << "\n"; }
+    { std::ofstream s(file); s << "#!" << shell() << "\n" << body << "\n"; }
     fs::permissions(file, fs::perms::owner_all);
     return file.string();
 }
@@ -129,7 +145,7 @@ static void test_python(const fs::path& dir)
     check(!fails([&] { PythonModel(cfg).complete(ask("a", "x")); }).empty(), "interpréteur absent : LlmError");
 
     const fs::path slow = dir / "slow-python";
-    { std::ofstream s(slow); s << "#!/bin/sh\nexec sleep 30\n"; }
+    { std::ofstream s(slow); s << "#!" << shell() << "\nexec sleep 30\n"; }
     fs::permissions(slow, fs::perms::owner_all);
     cfg = echo();
     cfg.python = slow.string();
