@@ -471,6 +471,12 @@ reprend le ``:reply-with`` du ``CANCEL`` dans une confirmation.
 le behaviour existe. En simulation, une tâche de ``runAsync()`` s'exécute sur
 place : appeler ``respond()`` quand son résultat est prêt, pas depuis la tâche.
 
+Arrêter un travail peut prendre plus longtemps que l'accepter (stopper un
+bras, par exemple). ``setCancelTimeout(ms)``, avant ``cancel()``, donne à la
+réponse au ``CANCEL`` son propre délai, compté depuis son envoi. Sans lui,
+c'est ``timeout_ms`` : un délai court repère vite un agent muet, sans prendre
+pour muet un agent qui s'arrête proprement.
+
 Exemples : ``tests/test_deferred_reply.cpp``.
 
 Sous-traiter : conversations filles

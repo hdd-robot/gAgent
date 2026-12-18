@@ -5,7 +5,8 @@
  *   Request :
  *     1. une demande de 60 s est différée, une autre est servie entre-temps,
  *        l'annulation à 10 s est confirmée, aucune réponse tardive
- *     2. délais séparés : pas d'AGREE ; AGREE puis pas de résultat
+ *     2. délais séparés : pas d'AGREE ; AGREE puis pas de résultat ;
+ *        réponse au CANCEL
  *     3. annulation refusée (défaut) : le résultat arrive quand même
  *     4. le résultat croise le CANCEL, ou finit malgré lui : handleInform()
  *     5. réponse déposée avant le retour de decide() ; REQUEST en double ;
@@ -137,12 +138,13 @@ struct RequestRun { std::string log; int cancels = 0, late = 0, started = 0; std
 
 static RequestRun ask(const std::string& content, OnCancel mode, int cancel_at = -1,
                       int agree_ms = 5000, int result_ms = 120000,
-                      const std::string& target = "worker")
+                      const std::string& target = "worker", int cancel_ms = -1)
 {
     Worker* w = nullptr; Asker* q = nullptr;
     SimExecutor* simp = nullptr;
     Node nw("worker", [&](Agent* a) { w = new Worker(a, *simp, mode); a->addBehaviour(w); });
-    Node nb("boss",   [&](Agent* a) { q = new Asker(a, content, agree_ms, result_ms, target); a->addBehaviour(q); });
+    Node nb("boss",   [&](Agent* a) { q = new Asker(a, content, agree_ms, result_ms, target);
+                                       q->setCancelTimeout(cancel_ms); a->addBehaviour(q); });
     SimExecutor sim(options());
     simp = &sim;
     sim.add(nw); sim.add(nb);
@@ -191,6 +193,14 @@ static void test_request()
     check(mute.pending == 1, "la demande sans réponse reste en attente chez le participant");
     same(ask("x", OnCancel::Refuse, 100, 400, 9000, "ghost").log, "timeout@500 ",
          "CANCEL sans réponse : échéance 400 ms après son envoi");
+    same(ask("never", OnCancel::ConfirmLater, 100, 400, 9000).log, "agree@20 timeout@500 ",
+         "arrêt en 500 ms, délai d'accord de 400 ms : jugé muet");
+    same(ask("never", OnCancel::ConfirmLater, 100, 400, 9000, "worker", 2000).log,
+         "agree@20 cancelled:arrêté@620 ", "délai d'annulation de 2 s : l'arrêt est confirmé");
+    same(ask("x", OnCancel::Refuse, 100, 400, 9000, "ghost", 2000).log, "timeout@2100 ",
+         "agent muet : échéance 2 s après le CANCEL");
+    same(ask("x", OnCancel::Refuse, -1, 400, 9000, "ghost", 2000).log, "timeout@400 ",
+         "le délai d'accord reste celui de timeout_ms");
 
     std::cout << "\n--- 3. Annulation refusée ---\n";
     auto no = ask("long 1000", OnCancel::Refuse, 100);

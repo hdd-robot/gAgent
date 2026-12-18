@@ -124,7 +124,8 @@ namespace protocols {
  * Envoie une REQUEST à un agent cible et attend sa réponse.
  * Termine après réception d'une réponse (INFORM, REFUSE, FAILURE,
  * NOT_UNDERSTOOD), après une annulation confirmée, ou après timeout (compté
- * depuis l'envoi, relancé par un AGREE).
+ * depuis l'envoi, relancé par un AGREE ; depuis l'envoi du CANCEL pendant
+ * une annulation, voir setCancelTimeout()).
  */
 class RequestInitiator : public Behaviour {
 public:
@@ -135,7 +136,8 @@ public:
      * @param content     Contenu de la requête
      * @param ontology    Ontologie (optionnel)
      * @param timeout_ms  Timeout d'attente de la première réponse, AGREE
-     *                    compris, et de la réponse à un CANCEL (défaut : 10 s)
+     *                    compris (défaut : 10 s) ; aussi celui de la réponse
+     *                    à un CANCEL, sauf setCancelTimeout()
      * @param result_timeout_ms  Timeout du résultat, compté depuis l'AGREE ;
      *                    négatif (défaut) : timeout_ms
      */
@@ -250,7 +252,8 @@ public:
             if (!ontology_.empty()) c.setOntology(ontology_);
             this_agent->transport().send(target_, c);
             cancel_sent_ = true;
-            deadline_ = now() + std::chrono::milliseconds(timeout_ms_);
+            deadline_ = now() + std::chrono::milliseconds(
+                cancel_timeout_ms_ < 0 ? timeout_ms_ : cancel_timeout_ms_);
         }
 
         if (now() >= deadline_) {
@@ -276,6 +279,14 @@ public:
     }
 
     const std::string& conversationId() const { return conv_id_; }
+
+    /**
+     * Délai de réponse à un CANCEL, compté depuis son envoi. Arrêter un
+     * travail peut prendre plus longtemps que l'accepter : ce délai peut
+     * être plus long que timeout_ms, qui continue de repérer vite un agent
+     * muet. Négatif (défaut) : timeout_ms. Avant l'envoi du CANCEL.
+     */
+    void setCancelTimeout(int ms) { cancel_timeout_ms_ = ms; }
 
     /**
      * Ouvre cette conversation au sein de 'parent' : elle sera annulée avec
@@ -348,6 +359,7 @@ protected:
     std::string conv_id_;
     int         timeout_ms_;
     int         result_timeout_ms_;
+    int         cancel_timeout_ms_ = -1;
 
 private:
     Exchange    exchange_;

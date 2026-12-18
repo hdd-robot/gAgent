@@ -474,6 +474,12 @@ repeats the ``:reply-with`` of the ``CANCEL`` in a confirmation.
 as the behaviour exists. In simulation, a ``runAsync()`` task runs in place:
 call ``respond()`` when its result is ready, not from the task.
 
+Stopping a task can take longer than accepting it (stopping an arm, for
+example). ``setCancelTimeout(ms)``, before ``cancel()``, gives the reply to the
+``CANCEL`` its own timeout, counted from when it is sent. Without it, the
+timeout is ``timeout_ms``: a short timeout spots a silent agent quickly
+without taking an agent that is stopping cleanly for a silent one.
+
 Examples: ``tests/test_deferred_reply.cpp``.
 
 Subcontracting: child conversations
