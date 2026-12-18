@@ -374,6 +374,10 @@ void ThreadedBehaviour::onStart() {
 		throw std::logic_error(
 			"ThreadedBehaviour refusé : l'exécuteur (simulation) n'autorise pas de thread");
 	if (!inner_->this_agent) inner_->this_agent = this_agent;
+	// Nouvelle entrée (état d'un FSMBehaviour repris) : repartir de zéro.
+	if (thread_.joinable()) { requestStop(); thread_.join(); }
+	stop_.store(false);
+	finished_.store(false);
 	thread_ = std::thread(&ThreadedBehaviour::run, this);
 }
 

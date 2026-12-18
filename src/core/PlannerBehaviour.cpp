@@ -195,10 +195,11 @@ void PlannerBehaviour::onStart()
 
 void PlannerBehaviour::onEnd()
 {
-    // Retiré avant la fin (agent arrêté) : le calcul éventuel est abandonné.
+    // Arrêté avant la fin (par un composite) : le plan finit annulé, le calcul
+    // éventuel est abandonné et les étapes en cours reçoivent cancelStep().
     if (impl_->phase != Impl::Phase::Done) {
         impl_->cancel_requested.store(true);
-        cancelPlanning();
+        finishPlan(PlanOutcome::Cancelled, "arrêté avant la fin");
     }
 }
 

@@ -207,7 +207,9 @@ exécutés une étape à la fois, et refusent une valeur supérieure à 1.
   plan est refait depuis le monde observé (ou échoue, avec ``Never``). Avec
   ``CancelAll``, ``cancelStep()`` est appelé pour chacune ; le plan attend quand
   même leur ``stepFinished()``.
-- ``cancel()`` appelle aussi ``cancelStep()``, sans attendre.
+- ``cancel()`` appelle aussi ``cancelStep()``, sans attendre. De même quand un
+  composite arrête le plan avant sa fin (échéance d'un état de
+  ``FSMBehaviour``...) : le plan finit annulé, et ``onPlanEnd()`` est appelé.
 - Sans effet en mode ``Online``, qui n'exécute qu'une action par plan.
 
 Observation qui dure

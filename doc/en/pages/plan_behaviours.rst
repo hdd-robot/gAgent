@@ -202,7 +202,10 @@ at a time, and refuse a value above 1.
   computed again from the observed world (or fails, with ``Never``). With
   ``CancelAll``, ``cancelStep()`` is called for each of them; the plan still waits
   for their ``stepFinished()``.
-- ``cancel()`` also calls ``cancelStep()``, without waiting.
+- ``cancel()`` also calls ``cancelStep()``, without waiting. The same happens
+  when a composite stops the plan before its end (timeout of an
+  ``FSMBehaviour`` state...): the plan ends cancelled, and ``onPlanEnd()`` is
+  called.
 - No effect in ``Online`` mode, which runs a single action per plan.
 
 Observation that lasts

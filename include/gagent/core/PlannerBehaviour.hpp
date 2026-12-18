@@ -264,7 +264,8 @@ protected:
 
     /**
      * Demande d'arrêt d'une étape en cours : échec d'une autre étape
-     * (CancelAll) ou fin du plan (cancel(), erreur). Dans le premier cas, le
+     * (CancelAll) ou fin du plan (cancel(), erreur, arrêt par un composite
+     * comme l'échéance d'un état de FSMBehaviour). Dans le premier cas, le
      * plan attend encore stepFinished() pour cette étape.
      */
     virtual void cancelStep(std::size_t step) { (void)step; }

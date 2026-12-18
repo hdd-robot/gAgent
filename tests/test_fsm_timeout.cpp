@@ -178,6 +178,46 @@ static void test_thread()
     if (!stopped) { std::cout << std::flush; std::_Exit(1); }
     loop.join();
     check(ended == 1 && reached == 1, "thread arrêté, état de repli atteint");
+
+    // A (thread, 100 ms) -> B -> A -> B -> fin : la seconde entrée dans A travaille aussi.
+    struct Work : Behaviour {
+        std::atomic<int>& starts; std::atomic<int>& second;
+        Work(Agent* a, std::atomic<int>& s, std::atomic<int>& w) : Behaviour(a), starts(s), second(w) {}
+        void onStart() override { ++starts; }
+        void action() override { if (starts >= 2) ++second; std::this_thread::sleep_for(5ms); }
+        bool done() override { return false; }
+    };
+    struct Back : OneShotBehaviour {
+        int n = 0;
+        explicit Back(Agent* a) : OneShotBehaviour(a) {}
+        void action() override { ++n; }
+        int exitValue() override { return n; }
+    };
+    std::atomic<int> starts{0}, second{0}, end{0};
+    std::atomic<bool> stopped2{false};
+    Node n2("t2", [&](Agent* a) {
+        auto* f = new FSMBehaviour(a);
+        f->registerFirstState(new ThreadedBehaviour(new Work(a, starts, second)), "A");
+        f->registerState(new Back(a), "B");
+        f->registerLastState(new Last(a, end), "fin");
+        f->registerTimeout("A", 100ms, "B");
+        f->registerDefaultTransition("B", "A");
+        f->registerTransition("B", "fin", 2);
+        a->addBehaviour(f);
+    });
+    n2.setTransport(std::make_shared<messaging::MockTransport>(std::make_shared<messaging::MockBus>()));
+    RealExecutor ex2;
+    ex2.add(n2);
+    n2.setup();
+    const auto t1 = std::chrono::steady_clock::now();
+    std::thread loop2([&] { ex2.run(); stopped2 = true; });
+    while (!stopped2 && std::chrono::steady_clock::now() - t1 < 10s) std::this_thread::sleep_for(5ms);
+    if (!stopped2) { check(false, "l'agent n'attend pas sans fin"); std::cout << std::flush; std::_Exit(1); }
+    loop2.join();
+    const auto took = std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::steady_clock::now() - t1).count();
+    check(starts == 2 && second > 0 && end == 1 && took >= 190,
+          "état repris : son thread repart et travaille (" + std::to_string(second.load()) + " tours)");
 }
 
 int main()

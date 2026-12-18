@@ -40,7 +40,7 @@ struct Diamond : PlannerBehaviour {
     bool never_answer = false;
     std::string log;                              // "a+0 a-10 ..." : départs et fins
     std::string end;
-    int observations = 0;
+    int observations = 0, ends = 0;
     std::int64_t ended = -1;
     std::vector<std::thread> workers;
 
@@ -116,6 +116,7 @@ struct Diamond : PlannerBehaviour {
     }
     void onPlanEnd(PlanOutcome, const std::string& r) override {
         ended = ms(now());
+        ++ends;
         end = std::to_string(exitValue()) + (r.empty() ? "" : " " + r);
     }
 };
@@ -209,6 +210,41 @@ int main()
          "| 1 aucune étape ne peut partir : ordre du plan impossible", "ordre circulaire");
     same(run(conc(4), {}, [](Diamond& d) { d.stepFinished(0, false); d.stepFinished(3, true); d.stepFinished(99, true); }),
          "a+0 a-10 b+10 c+10 c-30 b-40 d+40 d-50 | 0", "fin d'une étape qui n'est pas en cours : ignorée");
+
+    {
+        // État d'un FSMBehaviour arrêté par son échéance, pendant b et c.
+        Diamond* d = nullptr;
+        bool fallback = false;
+        FnAgent agent("agent", {[&](Agent* a) {
+            auto* f = new FSMBehaviour(a);
+            d = new Diamond(a, conc(4));
+            f->registerFirstState(d, "plan");
+            f->registerLastState(new Lambda(a, [&](Lambda& l) { fallback = true; l.finish(); }), "repli");
+            f->registerTimeout("plan", 15ms, "repli");
+            return f;
+        }});
+        SimExecutor sim(SimExecutor::Options{3});
+        sim.add(agent);
+        sim.runUntil(time::fromMicros(2'000'000));
+        same(d->log + "| " + d->end, "a+0 a-10 b+10 c+10 stop:b@15 stop:c@15 | 2 arrêté avant la fin",
+             "arrêté par un composite : arrêt demandé aux étapes en cours, plan annulé");
+        check(fallback && d->ends == 1 && d->ended == 15, "onPlanEnd() appelé une seule fois, à l'arrêt");
+    }
+    {
+        // Le même, fini avant l'échéance : rien de plus à sa sortie de l'état.
+        Diamond* d = nullptr;
+        FnAgent agent("agent", {[&](Agent* a) {
+            auto* f = new FSMBehaviour(a);
+            d = new Diamond(a, conc(4));
+            f->registerFirstState(d, "plan");
+            f->registerTimeout("plan", 500ms, "repli");
+            return f;
+        }});
+        SimExecutor sim(SimExecutor::Options{3});
+        sim.add(agent);
+        sim.runUntil(time::fromMicros(2'000'000));
+        check(d->end == "0" && d->ends == 1, "plan fini avant l'arrêt : onPlanEnd() une seule fois");
+    }
 
     std::cout << "\n--- 5. Observation qui dure ---\n";
     auto slow = [](Diamond& d) { d.observe_ms = 5; };
