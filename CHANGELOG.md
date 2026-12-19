@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.6.0] - 2026-12-19
+
+### Ajouté
+- Langue de contenu FIPA-SL (`gagent/content/SL.hpp`, espace de noms `sl`) : `sl::parse` lit un contenu et rend un arbre, avec la ligne et la colonne en cas d'erreur ; `sl::print` le réécrit sous une forme canonique. Sous-ensemble lu : SL0 en entier, `not`, `and`, `or`, les expressions `iota`, `all`, `any`, l'égalité `=` et les variables `?x`. C'est la syntaxe de FIPA-SL qui est suivie, pas sa sémantique.
+- `languages().add(sl::language())` : l'agent comprend `fipa-sl`, et répond de lui-même `NOT_UNDERSTOOD` à un contenu hors du sous-ensemble. `forall`, `exists`, `implies`, `equiv`, `feasible`, les suites d'actions `;` et `|` et les opérateurs modaux `B`, `U`, `I`, `PG` sont refusés en étant nommés. Rien n'est enregistré par défaut.
+- Taille et profondeur d'un contenu SL bornées (`sl::Limits` : 65536 octets et 64 parenthèses imbriquées par défaut).
+- Pour le protocole Query en FIPA-SL : `sl::queryIf`, `sl::answerIf`, `sl::readAnswerIf`, `sl::queryRef`, `sl::answerRef`, `sl::readAnswerRef`.
+- `tests/data/fipa-sl/examples.txt` : plus de deux cents contenus acceptés et refusés, dans un format texte simple, joués par `test_fipa_sl`. Un autre programme peut reprendre ce fichier pour vérifier ses propres contenus.
+
 ## [3.5.0] - 2026-12-18
 
 ### Ajouté
