@@ -27,6 +27,10 @@ Start the platform **before** the agents:
 
 Stop it cleanly with ``Ctrl+C`` or ``kill <pid>``.
 
+``./agentplatform --fipa`` also starts the reception agents ``df`` and
+``ams``: the DF and the AMS then also answer ACL messages, as FIPA requires.
+See :doc:`fipa_management`.
+
 Network configuration
 ~~~~~~~~~~~~~~~~~~~~~
 

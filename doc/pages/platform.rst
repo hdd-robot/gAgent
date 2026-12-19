@@ -27,6 +27,10 @@ Lancer la plateforme **avant** les agents :
 
 Arrêt propre avec ``Ctrl+C`` ou ``kill <pid>``.
 
+``./agentplatform --fipa`` lance en plus les agents d'accueil ``df`` et
+``ams`` : le DF et l'AMS répondent alors aussi à des messages ACL, comme le
+demande FIPA. Voir :doc:`fipa_management`.
+
 Configuration réseau
 ~~~~~~~~~~~~~~~~~~~~
 

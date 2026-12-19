@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Ajouté
+- DF et AMS par messages FIPA (SC00023K), en plus du protocole texte qui ne change pas : deux agents d'accueil, `df` et `ams`, reçoivent des demandes en protocole `fipa-request`, langue `fipa-sl`, ontologie `fipa-agent-management`, et répondent `AGREE` puis `INFORM` ou `FAILURE`, ou bien `REFUSE` ou `NOT_UNDERSTOOD`, avec les erreurs de la norme. `agentplatform --fipa` les lance ; sans cette option, rien ne change.
+- Ontologie `fipa-agent-management` (`gagent/fipa/AgentManagement.hpp`, espace de noms `fipa`) : `DfAgentDescription`, `ServiceDescription`, `Property`, `AmsAgentDescription`, `SearchConstraints`, `ApDescription`, chacun avec sa lecture et son écriture en FIPA-SL. Une description d'agent porte des listes de langues, d'ontologies et de protocoles, pour l'agent et pour chaque service.
+- DF : `register`, `deregister`, `modify`, `search`, avec durée de vie (`lease-time`) et `max-results`. Une seule recherche rend les agents qui correspondent à un modèle, avec toutes leurs compétences (leurs services) et leurs propriétés. Abonnement par `fipa-subscribe` : l'abonné est prévenu quand un agent qui correspond arrive, change ou part.
+- AMS : `register`, `deregister`, `modify`, `search`, `get-description`. `modify` avec un état suspend, met en attente ou réveille réellement l'agent, par le chemin de `agentmanager suspend` et `wake` ; un changement non pris en charge est refusé. Seuls l'agent lui-même et la plateforme changent une entrée (`unauthorised` sinon).
+- Côté agent : `fipa::FipaDF` et `fipa::FipaAMS` (`gagent/fipa/Client.hpp`) envoient ces demandes et rendent la réponse lue à une fonction. `DfAgentDescription::of("alice").skill("aller-vers", {...})` déclare les compétences d'un agent.
+- Un seul annuaire pour les deux portes : un service inscrit par un message FIPA est trouvé par `DFClient`, et l'inverse. Les listes entières sont gardées dans des propriétés `fipa:...` et dans une ligne de type `fipa-agent-description`.
+- Nom de plateforme FIPA : celui de l'instance (`GAGENT_INSTANCE`), sinon le nom de la machine. Dans les contenus du `df` et de l'`ams`, les agents portent leur nom global `nom@plateforme` ; le nom court et le nom global de la plateforme sont acceptés en entrée, un nom d'une autre plateforme est refusé. `fipa::platformName`, `globalName`, `localName`, `platformOf`. Le nom court reste celui de l'ACL, de `DFClient` et de `AMSClient`.
+- En simulation : `fipa::DfAgent` et `fipa::AmsAgent` avec les annuaires en mémoire `MemoryDfDirectory` et `MemoryAmsDirectory` (`gagent/fipa/Agents.hpp`, `Directory.hpp`).
+- `SubscribeInitiator::prepareSubscribe()` : complète le `SUBSCRIBE` avant l'envoi, comme `RequestInitiator::prepareRequest()`.
+- `tests/data/fipa-agent-management/examples.txt` : un scénario de plus de cinquante demandes au DF et à l'AMS avec leurs réponses attendues, joué par `test_fipa_management`. `test_fipa_platform` joue les mêmes échanges sur une vraie plateforme.
+
 ## [3.6.0] - 2026-12-19
 
 ### Ajouté

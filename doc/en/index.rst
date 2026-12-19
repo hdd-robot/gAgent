@@ -31,6 +31,7 @@ translation where it helps.
    pages/fipa_acl
    pages/protocols
    pages/fipa_sl
+   pages/fipa_management
    pages/python_agent
    pages/planning
    pages/htn
