@@ -38,33 +38,33 @@ namespace gagent {
 %token RPAREN ")"
 
 /* Performatives */
-%token KW_ACCEPT_PROPOSAL   "accept-proposal"
-%token KW_AGREE             "agree"
-%token KW_CANCEL            "cancel"
-%token KW_CFP               "cfp"
-%token KW_CONFIRM           "confirm"
-%token KW_DISCONFIRM        "disconfirm"
-%token KW_FAILURE           "failure"
-%token KW_INFORM            "inform"
-%token KW_INFORM_IF         "inform-if"
-%token KW_INFORM_REF        "inform-ref"
-%token KW_NOT_UNDERSTOOD    "not-understood"
-%token KW_PROPAGATE         "propagate"
-%token KW_PROPOSE           "propose"
-%token KW_PROXY             "proxy"
-%token KW_QUERY_IF          "query-if"
-%token KW_QUERY_REF         "query-ref"
-%token KW_REFUSE            "refuse"
-%token KW_REJECT_PROPOSAL   "reject-proposal"
-%token KW_REQUEST           "request"
-%token KW_REQUEST_WHEN      "request-when"
-%token KW_REQUEST_WHENEVER  "request-whenever"
-%token KW_SUBSCRIBE         "subscribe"
+%token <std::string> KW_ACCEPT_PROPOSAL   "accept-proposal"
+%token <std::string> KW_AGREE             "agree"
+%token <std::string> KW_CANCEL            "cancel"
+%token <std::string> KW_CFP               "cfp"
+%token <std::string> KW_CONFIRM           "confirm"
+%token <std::string> KW_DISCONFIRM        "disconfirm"
+%token <std::string> KW_FAILURE           "failure"
+%token <std::string> KW_INFORM            "inform"
+%token <std::string> KW_INFORM_IF         "inform-if"
+%token <std::string> KW_INFORM_REF        "inform-ref"
+%token <std::string> KW_NOT_UNDERSTOOD    "not-understood"
+%token <std::string> KW_PROPAGATE         "propagate"
+%token <std::string> KW_PROPOSE           "propose"
+%token <std::string> KW_PROXY             "proxy"
+%token <std::string> KW_QUERY_IF          "query-if"
+%token <std::string> KW_QUERY_REF         "query-ref"
+%token <std::string> KW_REFUSE            "refuse"
+%token <std::string> KW_REJECT_PROPOSAL   "reject-proposal"
+%token <std::string> KW_REQUEST           "request"
+%token <std::string> KW_REQUEST_WHEN      "request-when"
+%token <std::string> KW_REQUEST_WHENEVER  "request-whenever"
+%token <std::string> KW_SUBSCRIBE         "subscribe"
 
 /* Mots-clés structurels */
-%token KW_AGENT_IDENTIFIER  "agent-identifier"
-%token KW_SET               "set"
-%token KW_SEQUENCE          "sequence"
+%token <std::string> KW_AGENT_IDENTIFIER  "agent-identifier"
+%token <std::string> KW_SET               "set"
+%token <std::string> KW_SEQUENCE          "sequence"
 
 /* Paramètres de message */
 %token PARAM_SENDER         ":sender"
@@ -94,9 +94,11 @@ namespace gagent {
 /* -- Types des non-terminaux ------------------------------- */
 
 %type <ACLMessage::Performative>       performative
-%type <AgentIdentifier>                agent_identifier
+%type <AgentIdentifier>                agent_identifier agent_id_params
 %type <std::vector<AgentIdentifier>>   agent_list receiver_spec reply_to_spec
-%type <std::string>                    expression nested_exprs word
+%type <std::string>                    expression nested_exprs nested word keyword value
+%type <std::vector<std::string>>       url_list
+%type <std::vector<AgentIdentifier>>   resolver_list
 
 %%
 
@@ -154,7 +156,7 @@ param
       { driver.result.setEncoding($2); }
     | PARAM_ONTOLOGY expression
       { driver.result.setOntology($2); }
-    | PARAM_PROTOCOL word
+    | PARAM_PROTOCOL value
       { driver.result.setProtocol($2); }
     | PARAM_CONVERSATION_ID expression
       { driver.result.setConversationId($2); }
@@ -171,10 +173,46 @@ param
       { driver.result.setUserParameter($1, std::move($2)); }
     ;
 
-/* Un mot ; une date en a aussi la forme. */
+/* Un mot ; une date en a aussi la forme, et un mot réservé (un nom d'acte,
+ * "set"...) est un mot comme un autre là où une valeur est attendue. */
 word
     : WORD                              { $$ = std::move($1); }
     | DATETIME                          { $$ = std::move($1); }
+    | keyword                           { $$ = std::move($1); }
+    ;
+
+keyword
+    : KW_ACCEPT_PROPOSAL   { $$ = std::move($1); }
+    | KW_AGREE             { $$ = std::move($1); }
+    | KW_CANCEL            { $$ = std::move($1); }
+    | KW_CFP               { $$ = std::move($1); }
+    | KW_CONFIRM           { $$ = std::move($1); }
+    | KW_DISCONFIRM        { $$ = std::move($1); }
+    | KW_FAILURE           { $$ = std::move($1); }
+    | KW_INFORM            { $$ = std::move($1); }
+    | KW_INFORM_IF         { $$ = std::move($1); }
+    | KW_INFORM_REF        { $$ = std::move($1); }
+    | KW_NOT_UNDERSTOOD    { $$ = std::move($1); }
+    | KW_PROPAGATE         { $$ = std::move($1); }
+    | KW_PROPOSE           { $$ = std::move($1); }
+    | KW_PROXY             { $$ = std::move($1); }
+    | KW_QUERY_IF          { $$ = std::move($1); }
+    | KW_QUERY_REF         { $$ = std::move($1); }
+    | KW_REFUSE            { $$ = std::move($1); }
+    | KW_REJECT_PROPOSAL   { $$ = std::move($1); }
+    | KW_REQUEST           { $$ = std::move($1); }
+    | KW_REQUEST_WHEN      { $$ = std::move($1); }
+    | KW_REQUEST_WHENEVER  { $$ = std::move($1); }
+    | KW_SUBSCRIBE         { $$ = std::move($1); }
+    | KW_AGENT_IDENTIFIER  { $$ = std::move($1); }
+    | KW_SET               { $$ = std::move($1); }
+    | KW_SEQUENCE          { $$ = std::move($1); }
+    ;
+
+/* Un nom d'agent, de protocole : un mot, ou une chaîne s'il a des caractères spéciaux. */
+value
+    : word                              { $$ = std::move($1); }
+    | STRING                            { $$ = std::move($1); }
     ;
 
 reply_to_spec
@@ -199,40 +237,48 @@ agent_list
     ;
 
 agent_identifier
-    : LPAREN KW_AGENT_IDENTIFIER PARAM_NAME word agent_id_params RPAREN
-      { $$ = AgentIdentifier(std::move($4)); }
+    : LPAREN KW_AGENT_IDENTIFIER PARAM_NAME value agent_id_params RPAREN
+      { $$ = std::move($5); $$.name = std::move($4); }
     ;
 
 agent_id_params
     : %empty
-    | agent_id_params agent_id_param
-    ;
-
-agent_id_param
-    : PARAM_ADDRESSES LPAREN KW_SEQUENCE url_list RPAREN
-    | PARAM_RESOLVERS LPAREN KW_SEQUENCE resolver_list RPAREN
+      { $$ = AgentIdentifier{}; }
+    | agent_id_params PARAM_ADDRESSES LPAREN KW_SEQUENCE url_list RPAREN
+      { $$ = std::move($1); $$.addresses = std::move($5); }
+    | agent_id_params PARAM_RESOLVERS LPAREN KW_SEQUENCE resolver_list RPAREN
+      { $$ = std::move($1); $$.resolvers = std::move($5); }
     ;
 
 url_list
-    : %empty
-    | url_list word
-    | url_list STRING
+    : %empty                            { $$ = std::vector<std::string>{}; }
+    | url_list value                    { $1.push_back(std::move($2)); $$ = std::move($1); }
     ;
 
 resolver_list
-    : %empty
-    | resolver_list agent_identifier
+    : %empty                            { $$ = std::vector<AgentIdentifier>{}; }
+    | resolver_list agent_identifier    { $1.push_back(std::move($2)); $$ = std::move($1); }
     ;
 
 expression
-    : word                              { $$ = $1; }
-    | STRING                            { $$ = $1; }
-    | LPAREN nested_exprs RPAREN        { $$ = "(" + $2 + ")"; }
+    : word                              { $$ = std::move($1); }
+    | STRING                            { $$ = std::move($1); }
+    | LPAREN nested_exprs RPAREN        { $$ = std::move($2); $$ += ')'; }
     ;
 
+/* Le texte entre parenthèses, parenthèse ouvrante comprise : chaque élément
+ * est ajouté à la suite, sans recopier ce qui précède. */
 nested_exprs
-    : %empty                            { $$ = ""; }
-    | nested_exprs expression           { $$ = $1.empty() ? $2 : $1 + " " + $2; }
+    : %empty                            { $$ = "("; }
+    | nested_exprs nested
+      { $$ = std::move($1); if ($$.size() > 1) $$ += ' '; $$ += $2; }
+    ;
+
+/* Dans un contenu écrit sans guillemets, une chaîne reste une chaîne. */
+nested
+    : word                              { $$ = std::move($1); }
+    | STRING                            { $$ = FipaAclDriver::quote($1); }
+    | LPAREN nested_exprs RPAREN        { $$ = std::move($2); $$ += ')'; }
     ;
 
 %%

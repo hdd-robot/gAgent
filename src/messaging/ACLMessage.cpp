@@ -4,8 +4,10 @@
 
 #include <gagent/messaging/ACLMessage.hpp>
 #include "FipaAclDriver.hpp"
+#include <cctype>
 #include <cstdint>
 #include <cstdio>
+#include <cstring>
 #include <ctime>
 #include <sstream>
 #include <stdexcept>
@@ -16,28 +18,26 @@ namespace gagent {
 
 std::optional<ACLMessage> ACLMessage::parse(const std::string& input)
 {
+    return parse(input, nullptr);
+}
+
+std::optional<ACLMessage> ACLMessage::parse(const std::string& input, std::string* error)
+{
+    if (input.size() > MAX_TEXT_SIZE) {
+        if (error) *error = "message trop long : " + std::to_string(input.size()) + " octets";
+        return std::nullopt;
+    }
     FipaAclDriver driver;
-    return driver.parse(input);
+    auto result = driver.parse(input);
+    if (!result && error) *error = driver.parseError;
+    return result;
 }
 
 /* -- toString ---------------------------------------------- */
 
 static std::string escapeString(const std::string& s)
 {
-    std::string out;
-    out.reserve(s.size() + 2);
-    out += '"';
-    for (char c : s) {
-        switch (c) {
-            case '"':  out += "\\\""; break;
-            case '\\': out += "\\\\"; break;
-            case '\n': out += "\\n";  break;
-            case '\t': out += "\\t";  break;
-            default:   out += c;      break;
-        }
-    }
-    out += '"';
-    return out;
+    return FipaAclDriver::quote(s);
 }
 
 /**
@@ -55,32 +55,53 @@ static std::string wordOrString(const std::string& s)
     return plain ? s : escapeString(s);
 }
 
-/** Valeur d'un paramètre X- : un mot s'il se relit comme tel, sinon une chaîne. */
+/**
+ * Une valeur simple (nom d'agent, de protocole, de langue, identifiant de
+ * conversation, valeur d'un paramètre X-...) : un mot s'il se relit comme
+ * tel, sinon une chaîne. Rien de ce que l'utilisateur donne ne peut ainsi
+ * rendre le message illisible.
+ */
 static std::string userValue(const std::string& s)
 {
     static const char* const word =
         "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-.@:/";
-    const bool plain = !s.empty() && s[0] != '_' && s[0] != '-' && s[0] != '.' && s[0] != '@'
-                    && s[0] != ':' && s[0] != '/'
-                    && s.find_first_not_of(word) == std::string::npos
-                    // un mot réservé du lexeur ne se relirait pas comme une valeur
-                    && ACLMessage::stringToPerformative(s) == ACLMessage::Performative::UNKNOWN
-                    && s != "agent-identifier" && s != "set" && s != "sequence";
+    static const char* const first =
+        "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+    bool plain = !s.empty() && std::strchr(first, s[0]) != nullptr
+              && s.find_first_not_of(word) == std::string::npos;
+    if (plain) {
+        // un mot réservé du lexeur, quelle que soit sa casse : entre guillemets,
+        // un lecteur plus ancien ne le prend pas pour une valeur
+        std::string low(s);
+        for (char& c : low) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        plain = ACLMessage::stringToPerformative(low) == ACLMessage::Performative::UNKNOWN
+             && low != "agent-identifier" && low != "set" && low != "sequence";
+    }
     return plain ? s : escapeString(s);
+}
+
+static void writeAgentId(std::string& out, const AgentIdentifier& aid)
+{
+    out += "(agent-identifier :name ";
+    out += userValue(aid.name);
+    if (!aid.addresses.empty()) {
+        out += " :addresses (sequence";
+        for (const auto& a : aid.addresses) { out += ' '; out += userValue(a); }
+        out += ')';
+    }
+    if (!aid.resolvers.empty()) {
+        out += " :resolvers (sequence";
+        for (const auto& r : aid.resolvers) { out += ' '; writeAgentId(out, r); }
+        out += ')';
+    }
+    out += ')';
 }
 
 static std::string agentIdToString(const AgentIdentifier& aid)
 {
-    std::ostringstream os;
-    os << "(agent-identifier :name " << aid.name;
-    if (!aid.addresses.empty()) {
-        os << " :addresses (sequence";
-        for (const auto& a : aid.addresses)
-            os << " " << a;
-        os << ")";
-    }
-    os << ")";
-    return os.str();
+    std::string out;
+    writeAgentId(out, aid);
+    return out;
 }
 
 std::string ACLMessage::toString() const
@@ -91,30 +112,40 @@ std::string ACLMessage::toString() const
     if (!sender_.name.empty())
         os << " :sender "   << agentIdToString(sender_) << "\n";
 
+    // Un destinataire sans nom n'en est pas un. Plusieurs : un ensemble (SC00061).
+    std::vector<const AgentIdentifier*> to;
     for (const auto& r : receivers_)
-        os << " :receiver " << agentIdToString(r) << "\n";
+        if (!r.name.empty()) to.push_back(&r);
+    if (to.size() == 1) {
+        os << " :receiver " << agentIdToString(*to.front()) << "\n";
+    } else if (!to.empty()) {
+        os << " :receiver (set";
+        for (const auto* r : to) os << " " << agentIdToString(*r);
+        os << ")\n";
+    }
 
     if (!content_.empty())
         os << " :content "       << escapeString(content_)  << "\n";
     if (!language_.empty())
-        os << " :language "      << language_               << "\n";
+        os << " :language "      << userValue(language_)    << "\n";
     if (!encoding_.empty())
-        os << " :encoding "      << encoding_               << "\n";
+        os << " :encoding "      << userValue(encoding_)    << "\n";
     if (!ontology_.empty())
-        os << " :ontology "      << ontology_               << "\n";
+        os << " :ontology "      << userValue(ontology_)    << "\n";
     if (!protocol_.empty())
-        os << " :protocol "      << protocol_               << "\n";
+        os << " :protocol "      << userValue(protocol_)    << "\n";
     if (!conversationId_.empty())
-        os << " :conversation-id " << conversationId_       << "\n";
+        os << " :conversation-id " << userValue(conversationId_) << "\n";
     if (!replyWith_.empty())
-        os << " :reply-with "    << replyWith_              << "\n";
+        os << " :reply-with "    << userValue(replyWith_)   << "\n";
     if (!inReplyTo_.empty())
-        os << " :in-reply-to "   << inReplyTo_              << "\n";
+        os << " :in-reply-to "   << userValue(inReplyTo_)   << "\n";
     if (!replyBy_.empty())
         os << " :reply-by "      << wordOrString(replyBy_)  << "\n";
     if (!replyTo_.empty()) {
         os << " :reply-to (set";
-        for (const auto& a : replyTo_) os << " " << agentIdToString(a);
+        for (const auto& a : replyTo_)
+            if (!a.name.empty()) os << " " << agentIdToString(a);
         os << ")\n";
     }
     for (const auto& [name, value] : userParameters_)
@@ -144,6 +175,8 @@ ACLMessage ACLMessage::createReply(Performative p) const
 std::vector<AgentIdentifier> ACLMessage::replyDestinations() const
 {
     if (!replyTo_.empty()) return replyTo_;
+    // Sans expéditeur, personne à qui répondre : pas de destinataire sans nom
+    if (sender_.name.empty()) return {};
     return {sender_};
 }
 

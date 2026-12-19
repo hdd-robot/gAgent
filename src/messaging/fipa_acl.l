@@ -42,56 +42,61 @@ static int fipa_acl_digits(const char* p, int n)
 [ \t\r]+        { driver.loc.step(); }
 "\n"+           { driver.loc.lines(yyleng); driver.loc.step(); }
 
-"("             { return tok::make_LPAREN(driver.loc); }
-")"             { return tok::make_RPAREN(driver.loc); }
+"("             {
+    /* Profondeur bornée : le temps de lecture reste proportionnel à la taille. */
+    if (++driver.depth > gagent::FipaAclDriver::MAX_DEPTH)
+        throw gagent::FipaAclParser::syntax_error(driver.loc, "parenthèses trop profondes");
+    return tok::make_LPAREN(driver.loc);
+}
+")"             { --driver.depth; return tok::make_RPAREN(driver.loc); }
 
-":sender"           { return tok::make_PARAM_SENDER(driver.loc); }
-":receiver"         { return tok::make_PARAM_RECEIVER(driver.loc); }
-":content"          { return tok::make_PARAM_CONTENT(driver.loc); }
-":reply-with"       { return tok::make_PARAM_REPLY_WITH(driver.loc); }
-":in-reply-to"      { return tok::make_PARAM_IN_REPLY_TO(driver.loc); }
-":reply-by"         { return tok::make_PARAM_REPLY_BY(driver.loc); }
-":reply-to"         { return tok::make_PARAM_REPLY_TO(driver.loc); }
-":language"         { return tok::make_PARAM_LANGUAGE(driver.loc); }
-":encoding"         { return tok::make_PARAM_ENCODING(driver.loc); }
-":ontology"         { return tok::make_PARAM_ONTOLOGY(driver.loc); }
-":protocol"         { return tok::make_PARAM_PROTOCOL(driver.loc); }
-":conversation-id"  { return tok::make_PARAM_CONVERSATION_ID(driver.loc); }
-":name"             { return tok::make_PARAM_NAME(driver.loc); }
-":addresses"        { return tok::make_PARAM_ADDRESSES(driver.loc); }
-":resolvers"        { return tok::make_PARAM_RESOLVERS(driver.loc); }
+(?i::sender)           { return tok::make_PARAM_SENDER(driver.loc); }
+(?i::receiver)         { return tok::make_PARAM_RECEIVER(driver.loc); }
+(?i::content)          { return tok::make_PARAM_CONTENT(driver.loc); }
+(?i::reply-with)       { return tok::make_PARAM_REPLY_WITH(driver.loc); }
+(?i::in-reply-to)      { return tok::make_PARAM_IN_REPLY_TO(driver.loc); }
+(?i::reply-by)         { return tok::make_PARAM_REPLY_BY(driver.loc); }
+(?i::reply-to)         { return tok::make_PARAM_REPLY_TO(driver.loc); }
+(?i::language)         { return tok::make_PARAM_LANGUAGE(driver.loc); }
+(?i::encoding)         { return tok::make_PARAM_ENCODING(driver.loc); }
+(?i::ontology)         { return tok::make_PARAM_ONTOLOGY(driver.loc); }
+(?i::protocol)         { return tok::make_PARAM_PROTOCOL(driver.loc); }
+(?i::conversation-id)  { return tok::make_PARAM_CONVERSATION_ID(driver.loc); }
+(?i::name)             { return tok::make_PARAM_NAME(driver.loc); }
+(?i::addresses)        { return tok::make_PARAM_ADDRESSES(driver.loc); }
+(?i::resolvers)        { return tok::make_PARAM_RESOLVERS(driver.loc); }
 
     /* Paramètre défini par l'utilisateur (SC00061) : le nom, sans le ':'. */
 ":X-"[a-zA-Z0-9_\-\.]+ { return tok::make_USER_PARAM(std::string(yytext + 1), driver.loc); }
 
-"accept-proposal"   { return tok::make_KW_ACCEPT_PROPOSAL(driver.loc); }
-"agree"             { return tok::make_KW_AGREE(driver.loc); }
-"cancel"            { return tok::make_KW_CANCEL(driver.loc); }
-"cfp"               { return tok::make_KW_CFP(driver.loc); }
-"confirm"           { return tok::make_KW_CONFIRM(driver.loc); }
-"disconfirm"        { return tok::make_KW_DISCONFIRM(driver.loc); }
-"failure"           { return tok::make_KW_FAILURE(driver.loc); }
-"inform-if"         { return tok::make_KW_INFORM_IF(driver.loc); }
-"inform-ref"        { return tok::make_KW_INFORM_REF(driver.loc); }
-"inform"            { return tok::make_KW_INFORM(driver.loc); }
-"not-understood"    { return tok::make_KW_NOT_UNDERSTOOD(driver.loc); }
-"propagate"         { return tok::make_KW_PROPAGATE(driver.loc); }
-"propose"           { return tok::make_KW_PROPOSE(driver.loc); }
-"proxy"             { return tok::make_KW_PROXY(driver.loc); }
-"query-if"          { return tok::make_KW_QUERY_IF(driver.loc); }
-"query-ref"         { return tok::make_KW_QUERY_REF(driver.loc); }
-"refuse"            { return tok::make_KW_REFUSE(driver.loc); }
-"reject-proposal"   { return tok::make_KW_REJECT_PROPOSAL(driver.loc); }
-"request-when"      { return tok::make_KW_REQUEST_WHEN(driver.loc); }
-"request-whenever"  { return tok::make_KW_REQUEST_WHENEVER(driver.loc); }
-"request"           { return tok::make_KW_REQUEST(driver.loc); }
-"subscribe"         { return tok::make_KW_SUBSCRIBE(driver.loc); }
+(?i:accept-proposal)   { return tok::make_KW_ACCEPT_PROPOSAL(std::string(yytext), driver.loc); }
+(?i:agree)             { return tok::make_KW_AGREE(std::string(yytext), driver.loc); }
+(?i:cancel)            { return tok::make_KW_CANCEL(std::string(yytext), driver.loc); }
+(?i:cfp)               { return tok::make_KW_CFP(std::string(yytext), driver.loc); }
+(?i:confirm)           { return tok::make_KW_CONFIRM(std::string(yytext), driver.loc); }
+(?i:disconfirm)        { return tok::make_KW_DISCONFIRM(std::string(yytext), driver.loc); }
+(?i:failure)           { return tok::make_KW_FAILURE(std::string(yytext), driver.loc); }
+(?i:inform-if)         { return tok::make_KW_INFORM_IF(std::string(yytext), driver.loc); }
+(?i:inform-ref)        { return tok::make_KW_INFORM_REF(std::string(yytext), driver.loc); }
+(?i:inform)            { return tok::make_KW_INFORM(std::string(yytext), driver.loc); }
+(?i:not-understood)    { return tok::make_KW_NOT_UNDERSTOOD(std::string(yytext), driver.loc); }
+(?i:propagate)         { return tok::make_KW_PROPAGATE(std::string(yytext), driver.loc); }
+(?i:propose)           { return tok::make_KW_PROPOSE(std::string(yytext), driver.loc); }
+(?i:proxy)             { return tok::make_KW_PROXY(std::string(yytext), driver.loc); }
+(?i:query-if)          { return tok::make_KW_QUERY_IF(std::string(yytext), driver.loc); }
+(?i:query-ref)         { return tok::make_KW_QUERY_REF(std::string(yytext), driver.loc); }
+(?i:refuse)            { return tok::make_KW_REFUSE(std::string(yytext), driver.loc); }
+(?i:reject-proposal)   { return tok::make_KW_REJECT_PROPOSAL(std::string(yytext), driver.loc); }
+(?i:request-when)      { return tok::make_KW_REQUEST_WHEN(std::string(yytext), driver.loc); }
+(?i:request-whenever)  { return tok::make_KW_REQUEST_WHENEVER(std::string(yytext), driver.loc); }
+(?i:request)           { return tok::make_KW_REQUEST(std::string(yytext), driver.loc); }
+(?i:subscribe)         { return tok::make_KW_SUBSCRIBE(std::string(yytext), driver.loc); }
 
-"agent-identifier"  { return tok::make_KW_AGENT_IDENTIFIER(driver.loc); }
-"set"               { return tok::make_KW_SET(driver.loc); }
-"sequence"          { return tok::make_KW_SEQUENCE(driver.loc); }
+(?i:agent-identifier)  { return tok::make_KW_AGENT_IDENTIFIER(std::string(yytext), driver.loc); }
+(?i:set)               { return tok::make_KW_SET(std::string(yytext), driver.loc); }
+(?i:sequence)          { return tok::make_KW_SEQUENCE(std::string(yytext), driver.loc); }
 
-\"(\\.|[^"\\])*\" {
+\"(\\(.|\n)|[^"\\])*\" {
     std::string raw(yytext + 1, yyleng - 2);
     std::string result;
     result.reserve(raw.size());
@@ -130,11 +135,13 @@ static int fipa_acl_digits(const char* p, int n)
     return tok::make_DATETIME(std::string(yytext), driver.loc);
 }
 
-[a-zA-Z0-9][a-zA-Z0-9_\-\.@:/]* {
-    return tok::make_WORD(std::string(yytext), driver.loc);
+    /* Mot FIPA (SC00070) : tout sauf blanc, parenthèse et guillemet ; il ne
+     * commence pas par ':' (un paramètre) ni par '#'. */
+[^\x00-\x20()":#][^\x00-\x20()"]* {
+    return tok::make_WORD(std::string(yytext, yyleng), driver.loc);
 }
 
-. {
+.|\n {
     throw gagent::FipaAclParser::syntax_error(
         driver.loc,
         std::string("unexpected character: '") + yytext + "'");
@@ -151,7 +158,8 @@ struct Scanner {
     yyscan_t handle = nullptr;
     explicit Scanner(const std::string& input) {
         if (yylex_init(&handle) != 0) { handle = nullptr; return; }
-        yy_scan_string(input.c_str(), handle);
+        // yy_scan_bytes : un octet nul dans le texte ne le coupe pas
+        yy_scan_bytes(input.data(), static_cast<int>(input.size()), handle);
     }
     ~Scanner() { if (handle) yylex_destroy(handle); }
     Scanner(const Scanner&)            = delete;

@@ -15,7 +15,10 @@ namespace gagent {
 // Identifiant FIPA d'un agent dans un message ACL
 struct AgentIdentifier {
     std::string name;
+    /** Adresses de transport (:addresses), telles que reçues. */
     std::vector<std::string> addresses;
+    /** Agents qui savent résoudre ce nom (:resolvers), tels que reçus. */
+    std::vector<AgentIdentifier> resolvers;
 
     AgentIdentifier() = default;
     explicit AgentIdentifier(std::string n) : name(std::move(n)) {}

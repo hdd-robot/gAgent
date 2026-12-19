@@ -44,6 +44,13 @@ public:
     // Position courante (mise à jour par le lexer)
     FipaAclParser::location_type loc;
 
+    // Parenthèses ouvertes à l'endroit lu, et le plus qu'un message en imbrique
+    int depth = 0;
+    static constexpr int MAX_DEPTH = 512;
+
+    // `s` entre guillemets, caractères spéciaux protégés : il se relit tel quel
+    static std::string quote(const std::string& s);
+
     // Point d'entrée public
     std::optional<ACLMessage> parse(const std::string& input);
 

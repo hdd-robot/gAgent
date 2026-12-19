@@ -392,6 +392,167 @@ static void test_message_malform()
           "performatif inconnu -> nullopt ou NOT_UNDERSTOOD");
 }
 
+// -- Valeurs quelconques, mots réservés, octet nul, taille ---------------------
+
+static void test_valeurs_quelconques()
+{
+    std::cout << "\n-- valeurs quelconques --\n";
+
+    // Rien de ce que l'utilisateur met dans un champ ne rend le message illisible.
+    const std::vector<std::string> values = {
+        "simple", "deux mots", "a(b)c", "gui\"llemet", "anti\\slash", "inform", "Set",
+        "sequence", "agent-identifier", ":deux-points", "-tiret", "été", "ligne\nsuivante",
+        "request-when", "#diese"};
+    bool all = true;
+    for (const auto& v : values) {
+        ACLMessage m(ACLMessage::Performative::INFORM);
+        m.setSender(AgentIdentifier{v});
+        m.addReceiver(AgentIdentifier{v});
+        m.addReplyTo(AgentIdentifier{v});
+        m.setLanguage(v);
+        m.setEncoding(v);
+        m.setOntology(v);
+        m.setProtocol(v);
+        m.setConversationId(v);
+        m.setReplyWith(v);
+        m.setInReplyTo(v);
+        m.setReplyBy(v);
+        m.setContent(v);
+        m.setUserParameter("X-v", v);
+        auto r = ACLMessage::parse(m.toString());
+        const bool ok = r && r->getSender().name == v && r->getReceivers().size() == 1
+                     && r->getReceivers()[0].name == v && r->getReplyTo().size() == 1
+                     && r->getReplyTo()[0].name == v && r->getLanguage() == v
+                     && r->getEncoding() == v && r->getOntology() == v && r->getProtocol() == v
+                     && r->getConversationId() == v && r->getReplyWith() == v
+                     && r->getInReplyTo() == v && r->getReplyBy() == v && r->getContent() == v
+                     && r->getUserParameter("X-v") == v;
+        if (!ok) { all = false; std::cerr << "    valeur non relue : [" << v << "]\n"; }
+    }
+    CHECK(all, "tous les champs se relisent, quelle que soit la valeur");
+
+    // Les mots réservés sont des valeurs comme les autres à la lecture.
+    auto kw = ACLMessage::parse(
+        "(inform :sender (agent-identifier :name request) :protocol cancel"
+        " :conversation-id set :content (agree (sequence inform) set))");
+    CHECK(kw && kw->getSender().name == "request" && kw->getProtocol() == "cancel"
+          && kw->getConversationId() == "set" && kw->getContent() == "(agree (sequence inform) set)",
+          "mots réservés lus comme des valeurs");
+
+    // La casse des mots-clés ne compte pas ; celle des valeurs est gardée.
+    auto up = ACLMessage::parse(
+        "(INFORM :Sender (Agent-Identifier :NAME Alice) :RECEIVER (SET (agent-identifier :name Bob))"
+        " :Content (Inform x) :X-note Salut)");
+    CHECK(up && up->getPerformative() == ACLMessage::Performative::INFORM
+          && up->getSender().name == "Alice" && up->getReceivers().size() == 1
+          && up->getReceivers()[0].name == "Bob" && up->getContent() == "(Inform x)"
+          && up->getUserParameter("X-note") == std::string("Salut"),
+          "mots-clés lus sans tenir compte de la casse");
+
+    // Mots FIPA plus larges : signes, ponctuation, lettres accentuées.
+    auto wide = ACLMessage::parse(
+        "(inform :content (prix -5 +3.2 a=b c,d été ?x <y> 'z') :ontology météo)");
+    CHECK(wide && wide->getContent() == "(prix -5 +3.2 a=b c,d été ?x <y> 'z')"
+          && wide->getOntology() == "météo", "mots FIPA larges lus");
+
+    // Une chaîne dans un contenu sans guillemets reste une chaîne.
+    auto str = ACLMessage::parse("(inform :content (titre \"deux mots\" \"a\\\"b\" fin))");
+    CHECK(str && str->getContent() == "(titre \"deux mots\" \"a\\\"b\" fin)",
+          "chaîne gardée entre guillemets dans un contenu nu ("
+          + (str ? str->getContent() : std::string("-")) + ")");
+
+    // Un octet nul dans le contenu ne perd pas le message.
+    ACLMessage nul(ACLMessage::Performative::INFORM);
+    nul.setSender(AgentIdentifier{"a"});
+    nul.setContent(std::string("avant\0après", 12));
+    nul.setConversationId("c-nul");
+    auto rn = ACLMessage::parse(nul.toString());
+    CHECK(rn && rn->getContent() == std::string("avant\0après", 12)
+          && rn->getConversationId() == "c-nul", "octet nul dans le contenu : message relu entier");
+
+    // Antislash devant un saut de ligne, dans une chaîne.
+    auto bs = ACLMessage::parse("(inform :content \"a\\\nb\")");
+    CHECK(bs && bs->getContent() == "a\nb", "antislash suivi d'un saut de ligne");
+
+    // Plusieurs destinataires : un ensemble ; un destinataire sans nom n'est pas écrit.
+    ACLMessage multi(ACLMessage::Performative::INFORM);
+    multi.addReceiver(AgentIdentifier{"a"});
+    multi.addReceiver(AgentIdentifier{""});
+    multi.addReceiver(AgentIdentifier{"b"});
+    const std::string mt = multi.toString();
+    auto rm = ACLMessage::parse(mt);
+    CHECK(mt.find(":receiver (set (agent-identifier :name a) (agent-identifier :name b))")
+              != std::string::npos
+          && rm && rm->getReceivers().size() == 2, ":receiver (set ...) pour plusieurs destinataires");
+
+    // createReply() d'un message sans expéditeur : pas de destinataire vide.
+    ACLMessage anon(ACLMessage::Performative::REQUEST);
+    anon.addReceiver(AgentIdentifier{"bob"});
+    anon.setConversationId("c-anon");
+    ACLMessage rep = anon.createReply(ACLMessage::Performative::INFORM);
+    auto rr = ACLMessage::parse(rep.toString());
+    CHECK(anon.replyDestinations().empty() && rep.getReceivers().empty()
+          && rr && rr->getReceivers().empty() && rr->getSender().name == "bob",
+          "réponse à un message sans expéditeur : aucun destinataire, message lisible");
+
+    // :addresses et :resolvers sont gardés.
+    auto ad = ACLMessage::parse(
+        "(inform :sender (agent-identifier :name a@p :addresses (sequence tcp://h:1 \"iiop://x y\")"
+        " :resolvers (sequence (agent-identifier :name ams@p :addresses (sequence tcp://h:2)))))");
+    bool kept = ad && ad->getSender().addresses.size() == 2
+             && ad->getSender().addresses[1] == "iiop://x y"
+             && ad->getSender().resolvers.size() == 1
+             && ad->getSender().resolvers[0].name == "ams@p"
+             && ad->getSender().resolvers[0].addresses.size() == 1;
+    if (kept) {
+        auto again = ACLMessage::parse(ad->toString());
+        kept = again && again->getSender().addresses == ad->getSender().addresses
+            && again->getSender().resolvers.size() == 1
+            && again->getSender().resolvers[0].addresses[0] == "tcp://h:2";
+    }
+    CHECK(kept, ":addresses et :resolvers gardés et réécrits");
+
+    // La cause d'un échec de lecture est donnée.
+    std::string why;
+    CHECK(!ACLMessage::parse("(inform :content (a b)", &why) && !why.empty(),
+          "échec de lecture : cause donnée (" + why + ")");
+}
+
+static void test_taille_et_temps()
+{
+    std::cout << "\n-- taille et temps de lecture --\n";
+
+    // Trop long : refusé sans être lu.
+    std::string why;
+    const std::string big = "(inform :content \"" + std::string(ACLMessage::MAX_TEXT_SIZE, 'a') + "\")";
+    CHECK(!ACLMessage::parse(big, &why) && why.find("trop long") != std::string::npos,
+          "message au-dessus de la taille maximale refusé");
+
+    // Trop profond : refusé.
+    const std::string deep = "(inform :content " + std::string(5000, '(') + std::string(5000, ')') + ")";
+    CHECK(!ACLMessage::parse(deep, &why) && why.find("profondes") != std::string::npos,
+          "parenthèses trop profondes refusées (" + why + ")");
+
+    // Un long contenu nu se lit en temps proportionnel à sa taille : le double
+    // d'éléments ne coûte pas quatre fois plus.
+    auto timed = [](int n) {
+        std::string text = "(inform :content (";
+        for (int i = 0; i < n; ++i) text += "mot ";
+        text += "))";
+        const auto t0 = std::chrono::steady_clock::now();
+        auto r = ACLMessage::parse(text);
+        const auto dt = std::chrono::steady_clock::now() - t0;
+        return std::make_pair(r.has_value() && r->getContent().size() == std::size_t(n) * 4 + 1,
+                              std::chrono::duration<double>(dt).count());
+    };
+    const auto a = timed(200000);
+    const auto b = timed(400000);
+    CHECK(a.first && b.first, "longs contenus nus relus en entier");
+    CHECK(b.second < a.second * 3.5 + 0.05,
+          "temps de lecture proportionnel à la taille (" + std::to_string(a.second) + " s, "
+          + std::to_string(b.second) + " s)");
+}
+
 // -- main ---------------------------------------------------------------------
 
 int main()
@@ -408,6 +569,8 @@ int main()
     test_reply_by_datetime();
     test_lectures_simultanees();
     test_message_malform();
+    test_valeurs_quelconques();
+    test_taille_et_temps();
 
     std::cout << "\n-----------------------------\n";
     std::cout << "Résultat : " << passed << " OK, " << failed << " FAIL\n";

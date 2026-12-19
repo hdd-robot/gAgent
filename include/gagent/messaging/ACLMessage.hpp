@@ -8,6 +8,7 @@
 #define GAGENT_ACLMESSAGE_HPP_
 
 #include <chrono>
+#include <cstddef>
 #include <map>
 #include <string>
 #include <vector>
@@ -49,6 +50,10 @@ public:
 
     // Parse depuis une chaîne FIPA ACL
     static std::optional<ACLMessage> parse(const std::string& input);
+    /** Comme parse() ; en cas d'échec, `*error` dit pourquoi. */
+    static std::optional<ACLMessage> parse(const std::string& input, std::string* error);
+    /** Taille maximale d'un message lu : au-delà, parse() le refuse sans le lire. */
+    static constexpr std::size_t MAX_TEXT_SIZE = 16u * 1024u * 1024u;
 
     // Sérialise vers une chaîne FIPA ACL
     std::string toString() const;

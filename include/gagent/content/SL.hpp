@@ -54,6 +54,14 @@ namespace sl {
 inline const char* const FIPA_SL = "fipa-sl";
 
 /**
+ * Vrai pour "fipa-sl" et pour les noms des profils de la norme, "fipa-sl0",
+ * "fipa-sl1" et "fipa-sl2" : la même langue, plus ou moins large.
+ */
+inline bool isLanguageName(const std::string& name) {
+    return name == FIPA_SL || name == "fipa-sl0" || name == "fipa-sl1" || name == "fipa-sl2";
+}
+
+/**
  * Niveau de la langue, du plus étroit au plus large. Un contenu qui emploie
  * une construction d'un niveau plus large est refusé ("unsupported").
  */
@@ -279,6 +287,13 @@ public:
     explicit Language(const Limits& limits = Limits()) : limits_(limits) {}
     explicit Language(Level level, const Limits& limits = Limits()) : limits_(limits), level_(level) {}
     std::string name() const override { return FIPA_SL; }
+    /** Les profils que ce niveau couvre : "fipa-sl0", puis "fipa-sl1" et "fipa-sl2". */
+    std::vector<std::string> aliases() const override {
+        std::vector<std::string> out{"fipa-sl0"};
+        if (level_ >= Level::SL1) out.push_back("fipa-sl1");
+        if (level_ >= Level::SL2) out.push_back("fipa-sl2");
+        return out;
+    }
     std::string validate(const std::string& text, const std::string& ontology) const override;
 
 private:

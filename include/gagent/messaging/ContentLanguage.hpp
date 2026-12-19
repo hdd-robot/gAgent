@@ -27,6 +27,7 @@
 
 #include <exception>
 #include <functional>
+#include <iterator>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -46,6 +47,12 @@ public:
     /** Nom, tel qu'il figure dans :language. */
     virtual std::string name() const = 0;
 
+    /**
+     * Autres noms sous lesquels la langue est reconnue dans :language (par
+     * exemple "fipa-sl0" pour "fipa-sl"). Ils ne sont pas publiés au DF.
+     */
+    virtual std::vector<std::string> aliases() const { return {}; }
+
     /** Vide si <text> est valide, sinon la raison. Une exception vaut refus. */
     virtual std::string validate(const std::string& /*text*/,
                                  const std::string& /*ontology*/) const { return ""; }
@@ -64,7 +71,11 @@ public:
         // Le nom est un mot de l'ACL et du protocole du DF.
         if (name.empty() || name.find_first_of(" \t\r\n()\"") != std::string::npos)
             throw std::invalid_argument("ContentLanguages : nom invalide '" + name + "'");
+        const std::vector<std::string> others = language->aliases();
         std::lock_guard<std::mutex> lk(m_);
+        for (auto it = aliases_.begin(); it != aliases_.end();)
+            it = it->second == name ? aliases_.erase(it) : std::next(it);
+        for (const auto& a : others) aliases_[a] = name;
         languages_[name] = std::move(language);
     }
 
@@ -74,7 +85,7 @@ public:
 
     bool has(const std::string& name) const {
         std::lock_guard<std::mutex> lk(m_);
-        return languages_.count(name) != 0;
+        return languages_.count(name) != 0 || aliases_.count(name) != 0;
     }
 
     std::vector<std::string> names() const {
@@ -92,6 +103,10 @@ public:
             std::lock_guard<std::mutex> lk(m_);
             if (languages_.empty() || name.empty()) return std::nullopt;
             auto it = languages_.find(name);
+            if (it == languages_.end()) {
+                auto alias = aliases_.find(name);
+                if (alias != aliases_.end()) it = languages_.find(alias->second);
+            }
             if (it == languages_.end()) return "(unsupported-language " + name + ")";
             language = it->second;
         }
@@ -118,6 +133,7 @@ private:
 
     mutable std::mutex m_;
     std::map<std::string, std::shared_ptr<const ContentLanguage>> languages_;
+    std::map<std::string, std::string> aliases_;   // autre nom -> nom de la langue
 };
 
 } // namespace messaging

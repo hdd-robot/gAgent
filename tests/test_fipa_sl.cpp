@@ -637,6 +637,23 @@ static void test_acl_and_registry()
     m.setLanguage("");
     check(!r.problem(m), "sans :language : rien n'est vérifié");
 
+    // Les noms des profils de la norme désignent la même langue.
+    m.setContent("((p a))");
+    bool profiles = true;
+    for (const char* name : {"fipa-sl0", "fipa-sl1", "fipa-sl2"}) {
+        m.setLanguage(name);
+        profiles = profiles && !r.problem(m) && r.has(name);
+    }
+    check(profiles && r.names() == std::vector<std::string>({"fipa-sl"}),
+          "fipa-sl0, fipa-sl1 et fipa-sl2 reconnus, sans être publiés comme des langues à part");
+    m.setLanguage("fipa-sl0");
+    check(!sl0.problem(m), "registre SL0 : fipa-sl0 reconnu");
+    m.setLanguage("fipa-sl2");
+    same(sl0.problem(m).value_or(""), "(unsupported-language fipa-sl2)",
+         "registre SL0 : fipa-sl2 est au-dessus de son niveau");
+    m.setLanguage("fipa-sl3");
+    same(r.problem(m).value_or(""), "(unsupported-language fipa-sl3)", "autre nom : langue inconnue");
+
     sl::Limits small;
     small.max_bytes = 8;
     messaging::ContentLanguages tight;
