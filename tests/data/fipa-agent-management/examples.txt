@@ -1,0 +1,456 @@
+# Demandes au DF et à l'AMS par messages FIPA, et réponses attendues
+#
+# Ce fichier est le test de conformité des agents d'accueil df et ams de
+# gAgent (FIPA SC00023K, ontologie fipa-agent-management, contenus en
+# FIPA-SL). Il se lit ligne par ligne, depuis n'importe quel langage : un autre
+# programme peut le reprendre pour vérifier qu'il envoie et comprend les
+# mêmes contenus. tests/test_fipa_management.cpp le joue en entier.
+#
+# C'est un seul scénario : les cas se suivent dans l'ordre du fichier, et
+# chacun part de l'état laissé par les précédents.
+#
+# État de départ :
+#   plateforme   "essai1"
+#   DF           vide
+#   AMS          ams, df, alice et bob, actifs, aux adresses sim://<nom> ;
+#                alice et bob sont des agents de la simulation, les seuls
+#                dont l'état peut changer
+#   get-description rend un service de transport : acl, gagent.mts.sim,
+#                sim://plateforme
+#   Temps virtuel : un trajet dure 1 ms ; un cas part 100 ms après le
+#                précédent ; le DF relit l'annuaire pour ses abonnés toutes les
+#                250 ms
+#
+# Format (UTF-8, fins de ligne LF) :
+#
+#   # ...                 commentaire ; les lignes vides sont ignorées
+#   case <nom>            commence un cas ; le nom est unique, sans espace.
+#                         C'est aussi le conversation-id du message
+#   from <agent>          expéditeur : alice (défaut) ou bob
+#   to <agent>            destinataire : df (défaut) ou ams
+#   act <performatif>     défaut : request
+#   protocol <nom>        défaut : fipa-request ; "-" : champ absent
+#   language <nom>        défaut : fipa-sl ; "-" : champ absent
+#   ontology <nom>        défaut : fipa-agent-management ; "-" : champ absent
+#   wait <ms>             temps virtuel de plus à laisser passer avant l'envoi
+#   conversation <cas>    le message part dans la conversation d'un cas
+#                         précédent (CANCEL d'un abonnement) ; ce cas n'a
+#                         alors pas de réponse à lui
+#   | <texte>             le contenu du message : ce qui suit "| "
+#   reply <performatif>   une réponse attendue, dans l'ordre d'arrivée
+#   > <texte>             son contenu, octet pour octet
+#
+# Les réponses d'un cas sont tous les messages reçus dans sa conversation
+# jusqu'à la fin du scénario : pour un abonnement, toutes ses notifications,
+# puis la confirmation de son CANCEL. Un cas sans ligne "reply" ne reçoit
+# rien.
+#
+# Rappels :
+#   - AGREE précède INFORM et FAILURE ; REFUSE et NOT_UNDERSTOOD viennent
+#     seuls. Contenus : "((action ...) true)", "((done (action ...)))",
+#     "((result (action ...) (sequence ...)))", "((action ...) raison)".
+#   - Une raison sans argument s'écrit sans parenthèses, comme toute
+#     proposition de FIPA-SL : already-registered, not-registered,
+#     unauthorised, unexpected-argument-count.
+#   - Dans les réponses, l'action est reprise telle qu'elle a été reçue ; les
+#     agents rendus portent leur nom global, nom@plateforme.
+#   - max-results absent : un seul résultat ; négatif : tous.
+#   - Un contenu qui n'est pas du FIPA-SL, ou une autre langue, reçoit la
+#     réponse commune à tous les participants de gAgent (ContentLanguage.hpp),
+#     qui n'est pas écrite en SL.
+
+# -- DF : register ---------------------------------------------------------------
+
+case df-register
+| ((action (agent-identifier :name df) (register (df-agent-description :name (agent-identifier :name alice) :services (set (service-description :name aller-vers :type skill :properties (set (property :name effet :value "(pres ?x)") (property :name vitesse :value 3))) (service-description :name saisir :type skill :protocols (set fipa-request fipa-contract-net) :ontologies (set logistique) :languages (set fipa-sl kif) :ownership labo)) :protocols (set fipa-request) :ontologies (set logistique) :languages (set fipa-sl kif)))))
+reply agree
+> ((action (agent-identifier :name df) (register (df-agent-description :name (agent-identifier :name alice) :services (set (service-description :name aller-vers :type skill :properties (set (property :name effet :value "(pres ?x)") (property :name vitesse :value 3))) (service-description :name saisir :type skill :protocols (set fipa-request fipa-contract-net) :ontologies (set logistique) :languages (set fipa-sl kif) :ownership labo)) :protocols (set fipa-request) :ontologies (set logistique) :languages (set fipa-sl kif)))) true)
+reply inform
+> ((done (action (agent-identifier :name df) (register (df-agent-description :name (agent-identifier :name alice) :services (set (service-description :name aller-vers :type skill :properties (set (property :name effet :value "(pres ?x)") (property :name vitesse :value 3))) (service-description :name saisir :type skill :protocols (set fipa-request fipa-contract-net) :ontologies (set logistique) :languages (set fipa-sl kif) :ownership labo)) :protocols (set fipa-request) :ontologies (set logistique) :languages (set fipa-sl kif))))))
+
+case df-register-twice
+| ((action (agent-identifier :name df) (register (df-agent-description :name (agent-identifier :name alice)))))
+reply agree
+> ((action (agent-identifier :name df) (register (df-agent-description :name (agent-identifier :name alice)))) true)
+reply failure
+> ((action (agent-identifier :name df) (register (df-agent-description :name (agent-identifier :name alice)))) already-registered)
+
+case df-register-without-name
+| ((action (agent-identifier :name df) (register (df-agent-description :languages (set fipa-sl)))))
+reply refuse
+> ((action (agent-identifier :name df) (register (df-agent-description :languages (set fipa-sl)))) (missing-parameter df-agent-description name))
+
+case df-register-unknown-parameter
+| ((action (agent-identifier :name df) (register (df-agent-description :name (agent-identifier :name alice) :colour red))))
+reply refuse
+> ((action (agent-identifier :name df) (register (df-agent-description :name (agent-identifier :name alice) :colour red))) (unexpected-parameter df-agent-description colour))
+
+case df-register-bad-value
+| ((action (agent-identifier :name df) (register (df-agent-description :name (agent-identifier :name alice) :languages fipa-sl))))
+reply refuse
+> ((action (agent-identifier :name df) (register (df-agent-description :name (agent-identifier :name alice) :languages fipa-sl))) (unrecognised-parameter-value df-agent-description languages))
+
+case df-register-property-without-value
+| ((action (agent-identifier :name df) (register (df-agent-description :name (agent-identifier :name alice) :services (set (service-description :name s :properties (set (property :name k))))))))
+reply refuse
+> ((action (agent-identifier :name df) (register (df-agent-description :name (agent-identifier :name alice) :services (set (service-description :name s :properties (set (property :name k))))))) (missing-parameter property value))
+
+case df-register-reserved-property
+| ((action (agent-identifier :name df) (register (df-agent-description :name (agent-identifier :name alice) :services (set (service-description :name s :properties (set (property :name "fipa:languages" :value x))))))))
+reply refuse
+> ((action (agent-identifier :name df) (register (df-agent-description :name (agent-identifier :name alice) :services (set (service-description :name s :properties (set (property :name "fipa:languages" :value x))))))) (unrecognised-parameter-value property name))
+
+case df-register-no-argument
+| ((action (agent-identifier :name df) (register)))
+reply refuse
+> ((action (agent-identifier :name df) (register)) (missing-argument df-agent-description))
+
+case df-register-two-arguments
+| ((action (agent-identifier :name df) (register (df-agent-description :name (agent-identifier :name alice)) (df-agent-description :name (agent-identifier :name bob)))))
+reply refuse
+> ((action (agent-identifier :name df) (register (df-agent-description :name (agent-identifier :name alice)) (df-agent-description :name (agent-identifier :name bob)))) unexpected-argument-count)
+
+case df-register-other-object
+| ((action (agent-identifier :name df) (register (ams-agent-description :name (agent-identifier :name alice)))))
+reply refuse
+> ((action (agent-identifier :name df) (register (ams-agent-description :name (agent-identifier :name alice)))) (unexpected-argument ams-agent-description))
+
+case df-register-other-platform
+| ((action (agent-identifier :name df) (register (df-agent-description :name (agent-identifier :name alice@ailleurs)))))
+reply refuse
+> ((action (agent-identifier :name df) (register (df-agent-description :name (agent-identifier :name alice@ailleurs)))) (unrecognised-parameter-value df-agent-description name))
+
+case df-search-global-name
+| ((action (agent-identifier :name df@essai1) (search (df-agent-description :name (agent-identifier :name alice@essai1)) (search-constraints))))
+reply agree
+> ((action (agent-identifier :name df@essai1) (search (df-agent-description :name (agent-identifier :name alice@essai1)) (search-constraints))) true)
+reply inform
+> ((result (action (agent-identifier :name df@essai1) (search (df-agent-description :name (agent-identifier :name alice@essai1)) (search-constraints))) (sequence (df-agent-description :name (agent-identifier :name alice@essai1) :services (set (service-description :name aller-vers :type skill :properties (set (property :name effet :value "(pres ?x)") (property :name vitesse :value 3))) (service-description :name saisir :type skill :protocols (set fipa-request fipa-contract-net) :ontologies (set logistique) :languages (set fipa-sl kif) :ownership labo)) :protocols (set fipa-request) :ontologies (set logistique) :languages (set fipa-sl kif)))))
+
+# -- DF : demandes non comprises ou hors du DF -----------------------------------
+
+case df-unsupported-function
+| ((action (agent-identifier :name df) (get-description)))
+reply refuse
+> ((action (agent-identifier :name df) (get-description)) (unsupported-function get-description))
+
+case df-content-not-an-action
+| ((registered alice))
+reply not-understood
+> ((unrecognised-value content))
+
+case df-content-not-sl
+| ((action (agent-identifier :name df) (register
+reply not-understood
+> (invalid-content syntax, ligne 1, colonne 47 : parenthèse fermante manquante)
+
+case df-other-language
+language kif
+| (register alice)
+reply not-understood
+> (unsupported-language kif)
+
+case df-other-ontology
+ontology meteo
+| ((action (agent-identifier :name df) (search (df-agent-description) (search-constraints))))
+reply not-understood
+> ((unsupported-value ontology))
+
+case df-unsupported-act
+act propose
+protocol -
+| ((action (agent-identifier :name df) (search (df-agent-description) (search-constraints))))
+reply not-understood
+> ((unsupported-act propose))
+
+case df-unexpected-cancel
+act cancel
+protocol -
+| ((action (agent-identifier :name df) (search (df-agent-description) (search-constraints))))
+reply not-understood
+> ((unexpected-act cancel))
+
+# -- DF : durée de vie et recherche ----------------------------------------------
+
+case df-register-bob-lease
+from bob
+| ((action (agent-identifier :name df) (register (df-agent-description :name (agent-identifier :name bob) :services (set (service-description :name aller-vers :type skill)) :languages (set fipa-sl) :lease-time +00000000T000001000))))
+reply agree
+> ((action (agent-identifier :name df) (register (df-agent-description :name (agent-identifier :name bob) :services (set (service-description :name aller-vers :type skill)) :languages (set fipa-sl) :lease-time +00000000T000001000))) true)
+reply inform
+> ((done (action (agent-identifier :name df) (register (df-agent-description :name (agent-identifier :name bob) :services (set (service-description :name aller-vers :type skill)) :languages (set fipa-sl) :lease-time +00000000T000001000)))))
+
+case df-register-lease-in-the-past
+from bob
+| ((action (agent-identifier :name df) (register (df-agent-description :name (agent-identifier :name carol) :lease-time 19700101T000000001Z))))
+reply refuse
+> ((action (agent-identifier :name df) (register (df-agent-description :name (agent-identifier :name carol) :lease-time 19700101T000000001Z))) (unrecognised-parameter-value df-agent-description lease-time))
+
+case df-search-one-result
+from bob
+| ((action (agent-identifier :name df) (search (df-agent-description :services (set (service-description :name aller-vers))) (search-constraints))))
+reply agree
+> ((action (agent-identifier :name df) (search (df-agent-description :services (set (service-description :name aller-vers))) (search-constraints))) true)
+reply inform
+> ((result (action (agent-identifier :name df) (search (df-agent-description :services (set (service-description :name aller-vers))) (search-constraints))) (sequence (df-agent-description :name (agent-identifier :name alice@essai1) :services (set (service-description :name aller-vers :type skill :properties (set (property :name effet :value "(pres ?x)") (property :name vitesse :value 3))) (service-description :name saisir :type skill :protocols (set fipa-request fipa-contract-net) :ontologies (set logistique) :languages (set fipa-sl kif) :ownership labo)) :protocols (set fipa-request) :ontologies (set logistique) :languages (set fipa-sl kif)))))
+
+case df-search-all-results
+from bob
+| ((action (agent-identifier :name df) (search (df-agent-description :services (set (service-description :name aller-vers))) (search-constraints :max-results -1))))
+reply agree
+> ((action (agent-identifier :name df) (search (df-agent-description :services (set (service-description :name aller-vers))) (search-constraints :max-results -1))) true)
+reply inform
+> ((result (action (agent-identifier :name df) (search (df-agent-description :services (set (service-description :name aller-vers))) (search-constraints :max-results -1))) (sequence (df-agent-description :name (agent-identifier :name alice@essai1) :services (set (service-description :name aller-vers :type skill :properties (set (property :name effet :value "(pres ?x)") (property :name vitesse :value 3))) (service-description :name saisir :type skill :protocols (set fipa-request fipa-contract-net) :ontologies (set logistique) :languages (set fipa-sl kif) :ownership labo)) :protocols (set fipa-request) :ontologies (set logistique) :languages (set fipa-sl kif)) (df-agent-description :name (agent-identifier :name bob@essai1) :services (set (service-description :name aller-vers :type skill)) :languages (set fipa-sl) :lease-time 19700101T000003001Z))))
+
+case df-search-by-lists
+from bob
+| ((action (agent-identifier :name df) (search (df-agent-description :languages (set kif fipa-sl) :ontologies (set logistique)) (search-constraints :max-results 10 :max-depth 2 :search-id s1))))
+reply agree
+> ((action (agent-identifier :name df) (search (df-agent-description :languages (set kif fipa-sl) :ontologies (set logistique)) (search-constraints :max-results 10 :max-depth 2 :search-id s1))) true)
+reply inform
+> ((result (action (agent-identifier :name df) (search (df-agent-description :languages (set kif fipa-sl) :ontologies (set logistique)) (search-constraints :max-results 10 :max-depth 2 :search-id s1))) (sequence (df-agent-description :name (agent-identifier :name alice@essai1) :services (set (service-description :name aller-vers :type skill :properties (set (property :name effet :value "(pres ?x)") (property :name vitesse :value 3))) (service-description :name saisir :type skill :protocols (set fipa-request fipa-contract-net) :ontologies (set logistique) :languages (set fipa-sl kif) :ownership labo)) :protocols (set fipa-request) :ontologies (set logistique) :languages (set fipa-sl kif)))))
+
+case df-search-by-property
+from bob
+| ((action (agent-identifier :name df) (search (df-agent-description :services (set (service-description :type skill :properties (set (property :name vitesse :value 3))))) (search-constraints :max-results -1))))
+reply agree
+> ((action (agent-identifier :name df) (search (df-agent-description :services (set (service-description :type skill :properties (set (property :name vitesse :value 3))))) (search-constraints :max-results -1))) true)
+reply inform
+> ((result (action (agent-identifier :name df) (search (df-agent-description :services (set (service-description :type skill :properties (set (property :name vitesse :value 3))))) (search-constraints :max-results -1))) (sequence (df-agent-description :name (agent-identifier :name alice@essai1) :services (set (service-description :name aller-vers :type skill :properties (set (property :name effet :value "(pres ?x)") (property :name vitesse :value 3))) (service-description :name saisir :type skill :protocols (set fipa-request fipa-contract-net) :ontologies (set logistique) :languages (set fipa-sl kif) :ownership labo)) :protocols (set fipa-request) :ontologies (set logistique) :languages (set fipa-sl kif)))))
+
+case df-search-nothing
+from bob
+| ((action (agent-identifier :name df) (search (df-agent-description :services (set (service-description :name voler))) (search-constraints :max-results -1))))
+reply agree
+> ((action (agent-identifier :name df) (search (df-agent-description :services (set (service-description :name voler))) (search-constraints :max-results -1))) true)
+reply inform
+> ((result (action (agent-identifier :name df) (search (df-agent-description :services (set (service-description :name voler))) (search-constraints :max-results -1))) (sequence)))
+
+case df-search-without-constraints
+from bob
+| ((action (agent-identifier :name df) (search (df-agent-description))))
+reply refuse
+> ((action (agent-identifier :name df) (search (df-agent-description))) (missing-argument search-constraints))
+
+# -- DF : abonnement, modify, deregister -----------------------------------------
+
+case df-subscribe
+from bob
+act subscribe
+protocol fipa-subscribe
+| ((iota ?x (result (action (agent-identifier :name df) (search (df-agent-description :services (set (service-description :name saisir))) (search-constraints :max-results -1))) ?x)))
+reply agree
+> ((iota ?x (result (action (agent-identifier :name df) (search (df-agent-description :services (set (service-description :name saisir))) (search-constraints :max-results -1))) ?x)) true)
+reply inform
+> ((= (iota ?x (result (action (agent-identifier :name df) (search (df-agent-description :services (set (service-description :name saisir))) (search-constraints :max-results -1))) ?x)) (sequence (df-agent-description :name (agent-identifier :name alice@essai1) :services (set (service-description :name aller-vers :type skill :properties (set (property :name effet :value "(pres ?x)") (property :name vitesse :value 3))) (service-description :name saisir :type skill :protocols (set fipa-request fipa-contract-net) :ontologies (set logistique) :languages (set fipa-sl kif) :ownership labo)) :protocols (set fipa-request) :ontologies (set logistique) :languages (set fipa-sl kif)))))
+reply inform
+> ((= (iota ?x (result (action (agent-identifier :name df) (search (df-agent-description :services (set (service-description :name saisir))) (search-constraints :max-results -1))) ?x)) (sequence (df-agent-description :name (agent-identifier :name alice@essai1) :services (set (service-description :name saisir :type skill :properties (set (property :name charge :value 2.5)))) :languages (set fipa-sl)))))
+reply inform
+> ((= (iota ?x (result (action (agent-identifier :name df) (search (df-agent-description :services (set (service-description :name saisir))) (search-constraints :max-results -1))) ?x)) (sequence (df-agent-description :name (agent-identifier :name alice@essai1)))))
+reply inform
+> ((done (action (agent-identifier :name bob) (cancel))))
+
+case df-subscribe-not-a-search
+from bob
+act subscribe
+protocol fipa-subscribe
+| ((iota ?x (result (action (agent-identifier :name df) (register (df-agent-description :name (agent-identifier :name bob)))) ?x)))
+reply refuse
+> ((action (agent-identifier :name df) (register (df-agent-description :name (agent-identifier :name bob)))) (unsupported-function register))
+
+case df-subscribe-bad-content
+from bob
+act subscribe
+protocol fipa-subscribe
+| ((all ?x (registered ?x)))
+reply not-understood
+> ((unrecognised-value content))
+
+case df-modify
+| ((action (agent-identifier :name df) (modify (df-agent-description :name (agent-identifier :name alice) :services (set (service-description :name saisir :type skill :properties (set (property :name charge :value 2.5)))) :languages (set fipa-sl)))))
+reply agree
+> ((action (agent-identifier :name df) (modify (df-agent-description :name (agent-identifier :name alice) :services (set (service-description :name saisir :type skill :properties (set (property :name charge :value 2.5)))) :languages (set fipa-sl)))) true)
+reply inform
+> ((done (action (agent-identifier :name df) (modify (df-agent-description :name (agent-identifier :name alice) :services (set (service-description :name saisir :type skill :properties (set (property :name charge :value 2.5)))) :languages (set fipa-sl))))))
+
+case df-modify-not-registered
+| ((action (agent-identifier :name df) (modify (df-agent-description :name (agent-identifier :name zed)))))
+reply agree
+> ((action (agent-identifier :name df) (modify (df-agent-description :name (agent-identifier :name zed)))) true)
+reply failure
+> ((action (agent-identifier :name df) (modify (df-agent-description :name (agent-identifier :name zed)))) not-registered)
+
+case df-search-after-lease
+from bob
+wait 1000
+| ((action (agent-identifier :name df) (search (df-agent-description) (search-constraints :max-results -1))))
+reply agree
+> ((action (agent-identifier :name df) (search (df-agent-description) (search-constraints :max-results -1))) true)
+reply inform
+> ((result (action (agent-identifier :name df) (search (df-agent-description) (search-constraints :max-results -1))) (sequence (df-agent-description :name (agent-identifier :name alice@essai1) :services (set (service-description :name saisir :type skill :properties (set (property :name charge :value 2.5)))) :languages (set fipa-sl)))))
+
+case df-deregister
+| ((action (agent-identifier :name df) (deregister (df-agent-description :name (agent-identifier :name alice)))))
+reply agree
+> ((action (agent-identifier :name df) (deregister (df-agent-description :name (agent-identifier :name alice)))) true)
+reply inform
+> ((done (action (agent-identifier :name df) (deregister (df-agent-description :name (agent-identifier :name alice))))))
+
+case df-deregister-twice
+| ((action (agent-identifier :name df) (deregister (df-agent-description :name (agent-identifier :name alice)))))
+reply agree
+> ((action (agent-identifier :name df) (deregister (df-agent-description :name (agent-identifier :name alice)))) true)
+reply failure
+> ((action (agent-identifier :name df) (deregister (df-agent-description :name (agent-identifier :name alice)))) not-registered)
+
+case df-cancel-subscription
+from bob
+act cancel
+protocol fipa-subscribe
+conversation df-subscribe
+
+# -- AMS --------------------------------------------------------------------------
+
+case ams-search
+to ams
+| ((action (agent-identifier :name ams) (search (ams-agent-description) (search-constraints :max-results -1))))
+reply agree
+> ((action (agent-identifier :name ams) (search (ams-agent-description) (search-constraints :max-results -1))) true)
+reply inform
+> ((result (action (agent-identifier :name ams) (search (ams-agent-description) (search-constraints :max-results -1))) (sequence (ams-agent-description :name (agent-identifier :name alice@essai1 :addresses (sequence sim://alice)) :state active) (ams-agent-description :name (agent-identifier :name ams@essai1 :addresses (sequence sim://ams)) :state active) (ams-agent-description :name (agent-identifier :name bob@essai1 :addresses (sequence sim://bob)) :state active) (ams-agent-description :name (agent-identifier :name df@essai1 :addresses (sequence sim://df)) :state active))))
+
+case ams-search-by-name
+to ams
+| ((action (agent-identifier :name ams) (search (ams-agent-description :name (agent-identifier :name bob)) (search-constraints))))
+reply agree
+> ((action (agent-identifier :name ams) (search (ams-agent-description :name (agent-identifier :name bob)) (search-constraints))) true)
+reply inform
+> ((result (action (agent-identifier :name ams) (search (ams-agent-description :name (agent-identifier :name bob)) (search-constraints))) (sequence (ams-agent-description :name (agent-identifier :name bob@essai1 :addresses (sequence sim://bob)) :state active))))
+
+case ams-search-other-platform
+to ams
+| ((action (agent-identifier :name ams) (search (ams-agent-description :name (agent-identifier :name bob@ailleurs)) (search-constraints))))
+reply refuse
+> ((action (agent-identifier :name ams) (search (ams-agent-description :name (agent-identifier :name bob@ailleurs)) (search-constraints))) (unrecognised-parameter-value ams-agent-description name))
+
+case ams-get-description
+to ams
+| ((action (agent-identifier :name ams) (get-description)))
+reply agree
+> ((action (agent-identifier :name ams) (get-description)) true)
+reply inform
+> ((result (action (agent-identifier :name ams) (get-description)) (sequence (ap-description :name essai1 :ap-services (set (ap-service :name acl :type gagent.mts.sim :addresses (sequence sim://plateforme)))))))
+
+case ams-get-description-bare
+to ams
+| ((action (agent-identifier :name ams) get-description))
+reply agree
+> ((action (agent-identifier :name ams) get-description) true)
+reply inform
+> ((result (action (agent-identifier :name ams) get-description) (sequence (ap-description :name essai1 :ap-services (set (ap-service :name acl :type gagent.mts.sim :addresses (sequence sim://plateforme)))))))
+
+case ams-modify-unauthorised
+to ams
+from bob
+| ((action (agent-identifier :name ams) (modify (ams-agent-description :name (agent-identifier :name alice) :state suspended))))
+reply refuse
+> ((action (agent-identifier :name ams) (modify (ams-agent-description :name (agent-identifier :name alice) :state suspended))) unauthorised)
+
+case ams-modify-unknown-state
+to ams
+| ((action (agent-identifier :name ams) (modify (ams-agent-description :name (agent-identifier :name alice) :state asleep))))
+reply refuse
+> ((action (agent-identifier :name ams) (modify (ams-agent-description :name (agent-identifier :name alice) :state asleep))) (unrecognised-parameter-value ams-agent-description state))
+
+case ams-modify-transit
+to ams
+| ((action (agent-identifier :name ams) (modify (ams-agent-description :name (agent-identifier :name alice) :state transit))))
+reply refuse
+> ((action (agent-identifier :name ams) (modify (ams-agent-description :name (agent-identifier :name alice) :state transit))) (unrecognised-parameter-value ams-agent-description state))
+
+case ams-modify-without-name
+to ams
+| ((action (agent-identifier :name ams) (modify (ams-agent-description :state active))))
+reply refuse
+> ((action (agent-identifier :name ams) (modify (ams-agent-description :state active))) (missing-parameter ams-agent-description name))
+
+case ams-modify-ownership
+to ams
+| ((action (agent-identifier :name ams) (modify (ams-agent-description :name (agent-identifier :name alice) :ownership labo))))
+reply agree
+> ((action (agent-identifier :name ams) (modify (ams-agent-description :name (agent-identifier :name alice) :ownership labo))) true)
+reply inform
+> ((done (action (agent-identifier :name ams) (modify (ams-agent-description :name (agent-identifier :name alice) :ownership labo)))))
+
+case ams-search-by-ownership
+to ams
+from bob
+| ((action (agent-identifier :name ams) (search (ams-agent-description :ownership labo) (search-constraints :max-results -1))))
+reply agree
+> ((action (agent-identifier :name ams) (search (ams-agent-description :ownership labo) (search-constraints :max-results -1))) true)
+reply inform
+> ((result (action (agent-identifier :name ams) (search (ams-agent-description :ownership labo) (search-constraints :max-results -1))) (sequence (ams-agent-description :name (agent-identifier :name alice@essai1 :addresses (sequence sim://alice)) :ownership labo :state active))))
+
+case ams-register-without-address
+to ams
+from bob
+| ((action (agent-identifier :name ams) (register (ams-agent-description :name (agent-identifier :name bob)))))
+reply refuse
+> ((action (agent-identifier :name ams) (register (ams-agent-description :name (agent-identifier :name bob)))) (missing-parameter agent-identifier addresses))
+
+case ams-register-twice
+to ams
+from bob
+| ((action (agent-identifier :name ams) (register (ams-agent-description :name (agent-identifier :name bob :addresses (sequence "sim://bob")) :state active))))
+reply agree
+> ((action (agent-identifier :name ams) (register (ams-agent-description :name (agent-identifier :name bob :addresses (sequence "sim://bob")) :state active))) true)
+reply failure
+> ((action (agent-identifier :name ams) (register (ams-agent-description :name (agent-identifier :name bob :addresses (sequence "sim://bob")) :state active))) already-registered)
+
+case ams-deregister-unauthorised
+to ams
+from bob
+| ((action (agent-identifier :name ams) (deregister (ams-agent-description :name (agent-identifier :name alice)))))
+reply refuse
+> ((action (agent-identifier :name ams) (deregister (ams-agent-description :name (agent-identifier :name alice)))) unauthorised)
+
+case ams-deregister
+to ams
+from bob
+| ((action (agent-identifier :name ams) (deregister (ams-agent-description :name (agent-identifier :name bob)))))
+reply agree
+> ((action (agent-identifier :name ams) (deregister (ams-agent-description :name (agent-identifier :name bob)))) true)
+reply inform
+> ((done (action (agent-identifier :name ams) (deregister (ams-agent-description :name (agent-identifier :name bob))))))
+
+case ams-deregister-twice
+to ams
+from bob
+| ((action (agent-identifier :name ams) (deregister (ams-agent-description :name (agent-identifier :name bob)))))
+reply agree
+> ((action (agent-identifier :name ams) (deregister (ams-agent-description :name (agent-identifier :name bob)))) true)
+reply failure
+> ((action (agent-identifier :name ams) (deregister (ams-agent-description :name (agent-identifier :name bob)))) not-registered)
+
+case ams-register
+to ams
+from bob
+| ((action (agent-identifier :name ams) (register (ams-agent-description :name (agent-identifier :name bob :addresses (sequence "sim://bob")) :ownership atelier))))
+reply agree
+> ((action (agent-identifier :name ams) (register (ams-agent-description :name (agent-identifier :name bob :addresses (sequence "sim://bob")) :ownership atelier))) true)
+reply inform
+> ((done (action (agent-identifier :name ams) (register (ams-agent-description :name (agent-identifier :name bob :addresses (sequence "sim://bob")) :ownership atelier)))))
+
+case ams-unsupported-function
+to ams
+| ((action (agent-identifier :name ams) (quit)))
+reply refuse
+> ((action (agent-identifier :name ams) (quit)) (unsupported-function quit))
+
+case ams-unsupported-act
+to ams
+act query-ref
+protocol fipa-query
+| ((all ?x (agent ?x)))
+reply not-understood
+> ((unsupported-act query-ref))

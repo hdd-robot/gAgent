@@ -120,6 +120,13 @@ public:
     /** Appelé à chaque INFORM reçu du publisher. */
     virtual void handleNotify(const ACLMessage& msg) {}
 
+    /**
+     * Appelé juste avant l'envoi du SUBSCRIBE, déjà rempli : pour compléter
+     * ou changer un champ, par exemple sub.setLanguage("fipa-sl"). Le
+     * conversation-id est remis après l'appel.
+     */
+    virtual void prepareSubscribe(ACLMessage& /*sub*/) {}
+
     /** Appelé si le publisher refuse l'abonnement. */
     virtual void handleRefuse(const ACLMessage& msg) {}
 
@@ -166,6 +173,9 @@ public:
                 sub.setConversationId(conv_id_);
                 sub.setReplyWith("sub-" + conv_id_);
                 sub.setProtocol("fipa-subscribe");
+                prepareSubscribe(sub);
+                // Les notifications reviennent par ce conversation-id.
+                sub.setConversationId(conv_id_);
                 this_agent->transport().send(publisher_, sub);
 
                 deadline_ = now() + std::chrono::milliseconds(agree_timeout_);

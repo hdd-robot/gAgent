@@ -91,6 +91,17 @@ add_gagent_test(test_query_language    test_query_language.cpp)
 # Langue de contenu FIPA-SL : fichier d'exemples, arbre, Query
 add_gagent_test(test_fipa_sl           test_fipa_sl.cpp)
 target_compile_definitions(test_fipa_sl PRIVATE GAGENT_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+# DF et AMS par messages FIPA (SC00023K) : ontologie, agents d'accueil, fichier d'exemples
+add_gagent_test(test_fipa_management   test_fipa_management.cpp)
+target_compile_definitions(test_fipa_management PRIVATE GAGENT_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+# Les mêmes agents df et ams sur une vraie plateforme (agentplatform --fipa)
+if(BUILD_PLATFORM)
+    add_gagent_test(test_fipa_platform test_fipa_platform.cpp)
+    target_compile_definitions(test_fipa_platform PRIVATE
+        GAGENT_PLATFORM_BIN="$<TARGET_FILE:gAgentPlatform>")
+    add_dependencies(test_fipa_platform gAgentPlatform)
+    set_tests_properties(test_fipa_platform PROPERTIES TIMEOUT 120)
+endif()
 # Réponse différée et annulation : Request, Contract Net
 add_gagent_test(test_deferred_reply    test_deferred_reply.cpp)
 

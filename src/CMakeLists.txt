@@ -64,6 +64,10 @@ set(SRCS
     llm/TextModel.cpp
     tools/ToolRegistry.cpp
     content/SL.cpp
+    fipa/AgentManagement.cpp
+    fipa/Directory.cpp
+    fipa/Agents.cpp
+    fipa/Client.cpp
     ${BISON_FipaAclParser_OUTPUTS}
     ${FLEX_FipaAclLexer_OUTPUTS}
 )
