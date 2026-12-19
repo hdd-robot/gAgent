@@ -30,6 +30,7 @@ translation where it helps.
    pages/visualization
    pages/fipa_acl
    pages/protocols
+   pages/fipa_sl
    pages/python_agent
    pages/planning
    pages/htn

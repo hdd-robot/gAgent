@@ -566,7 +566,8 @@ proposition est-elle vraie ?) ou ``QUERY_REF`` (quelle est cette valeur ?).
    };
 
 Tout le reste est comme dans Request : mêmes méthodes à surcharger, annulation,
-réponse différée et conversations filles. La forme de la réponse est libre.
+réponse différée et conversations filles. La forme de la réponse est libre ;
+pour des questions et des réponses en FIPA-SL, voir :doc:`fipa_sl`.
 
 Langues de contenu
 ------------------
@@ -596,6 +597,9 @@ langue que l'autre agent comprend, par ordre de préférence :
 
    gagent::platform::DFClient df;
    auto lang = df.commonLanguage("bob", {"pddl", "scheme"});   // std::optional
+
+La langue ``fipa-sl`` est fournie, avec son lecteur et sa vérification :
+``languages().add(sl::language())``, voir :doc:`fipa_sl`.
 
 Exemples : ``tests/test_query_language.cpp``.
 

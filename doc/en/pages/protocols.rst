@@ -569,7 +569,8 @@ proposition true?) or ``QUERY_REF`` (what is this value?).
    };
 
 Everything else works as in Request: same methods to override, cancellation,
-deferred reply and child conversations. The form of the answer is up to you.
+deferred reply and child conversations. The form of the answer is up to you;
+for queries and answers in FIPA-SL, see :doc:`fipa_sl`.
 
 Content languages
 -----------------
@@ -598,6 +599,9 @@ other agent understands, in order of preference:
 
    gagent::platform::DFClient df;
    auto lang = df.commonLanguage("bob", {"pddl", "scheme"});   // std::optional
+
+The ``fipa-sl`` language is provided, with its reader and its check:
+``languages().add(sl::language())``, see :doc:`fipa_sl`.
 
 Examples: ``tests/test_query_language.cpp``.
 
