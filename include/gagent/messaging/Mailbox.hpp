@@ -29,10 +29,14 @@
  *      5. sinon, file par défaut ('non réclamés').
  *
  *    À rang égal, la règle enregistrée la première l'emporte.
- *  - L'aiguillage est évalué à la lecture, contre les règles courantes : un
+ *  - L'aiguillage suit les règles courantes : un
  *    message arrivé avant qu'une règle ne le réclame lui revient dès que la
  *    règle est posée ; les messages restants d'une Inbox fermée sont
- *    réaiguillés. La boîte ne jette jamais un message.
+ *    réaiguillés. La route de chaque message est gardée avec lui, et revue
+ *    seulement quand une règle change. La boîte ne jette jamais un message
+ *    réclamé.
+ *  - La file par défaut est bornée (1000 messages, setUnclaimedLimit()) :
+ *    pleine, elle perd son plus ancien message, avec une trace "acl_drop".
  *  - Réveil : chaque Inbox fournit un rappel (waker), appelé hors verrou
  *    quand un message lui revient. Les Inbox qui écoutent la file par défaut
  *    (listenUnclaimed) sont réveillées à chaque message non réclamé.
@@ -77,6 +81,7 @@ struct MessageTemplate {
     std::vector<ACLMessage::Performative>  performatives;
     std::string                            sender;
     std::string                            conversation_root;   // elle et ses filles
+    bool                                   nothing = false;     // n'accepte aucun message
 
     /** Vrai si tous les champs renseignés correspondent au message. */
     bool matches(const ACLMessage& msg) const;
@@ -86,7 +91,20 @@ struct MessageTemplate {
 
     bool operator==(const MessageTemplate& o) const;
 
+    /**
+     * Les messages de cette conversation. Un identifiant vide ne désigne
+     * aucune conversation : la règle n'accepte alors rien (et non tout).
+     */
     static MessageTemplate conversation(std::string conv_id);
+    /**
+     * Les réponses de la conversation : tous ses messages, sauf CANCEL et les
+     * performatives de 'openers' (celles qui ouvrent la conversation : REQUEST,
+     * CFP...). Règle d'un initiateur : quand un agent s'écrit à lui-même, sa
+     * demande et son CANCEL vont à son participant, les réponses lui
+     * reviennent.
+     */
+    static MessageTemplate conversationReplies(std::string conv_id,
+                                               const std::vector<ACLMessage::Performative>& openers);
     /**
      * La conversation 'root' et toutes ses filles, sauf les messages qu'une
      * règle de conversation ou de protocole réclame : une REQUEST reçue au
@@ -156,6 +174,20 @@ public:
     std::size_t pending(InboxId id) const;
     std::size_t pendingTotal() const;
 
+    /**
+     * Taille maximale de la file par défaut (messages non réclamés) ; 1000
+     * au départ. Au-delà, le plus ancien message non réclamé est jeté, avec
+     * une trace "acl_drop". Les messages réclamés par une règle ne comptent
+     * pas et ne sont jamais jetés. Zéro est refusé (trace), la limite reste.
+     * Un agent règle toutes ses boîtes par Agent::setUnclaimedLimit().
+     */
+    void        setUnclaimedLimit(std::size_t limit);
+    std::size_t unclaimedLimit() const;
+    /** Nombre de messages non réclamés jetés depuis le début. */
+    std::size_t dropped() const;
+
+    static constexpr std::size_t DEFAULT_UNCLAIMED_LIMIT = 1000;
+
     /** Vrai si la boîte reçoit par livraison poussée. */
     bool pushMode() const { return push_mode_; }
 
@@ -165,7 +197,15 @@ private:
         MessageTemplate tpl;
     };
 
+    /** Un message en attente, et l'Inbox à laquelle les règles courantes l'aiguillent. */
+    struct Item {
+        ACLMessage msg;
+        InboxId    route;
+    };
+
     InboxId route_locked(const ACLMessage& msg) const;
+    void    reroute_locked(Item& item, std::vector<Waker>& ws);
+    void    trim_locked();
     std::optional<ACLMessage> take_locked(InboxId id, const MessageTemplate* filter);
     std::vector<Waker> wakers_for_locked(InboxId routed) const;
     void receiver_loop();
@@ -177,7 +217,10 @@ private:
 
     mutable std::mutex          mtx_;
     std::condition_variable     cv_;
-    std::deque<ACLMessage>      pending_;
+    std::deque<Item>            pending_;
+    std::size_t                 unclaimed_ = 0;      // messages de pending_ sans preneur
+    std::size_t                 limit_     = DEFAULT_UNCLAIMED_LIMIT;
+    std::size_t                 dropped_   = 0;
     std::vector<Rule>           rules_;              // ordre d'enregistrement
     std::map<InboxId, Waker>    wakers_;
     std::vector<InboxId>        unclaimed_listeners_;

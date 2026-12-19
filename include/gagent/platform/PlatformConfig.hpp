@@ -21,6 +21,7 @@
 #ifndef GAGENT_PLATFORM_CONFIG_HPP_
 #define GAGENT_PLATFORM_CONFIG_HPP_
 
+#include <cstddef>
 #include <string>
 
 namespace gagent {
@@ -49,6 +50,15 @@ public:
     // Timeout connexion socket AMS/DF en secondes (défaut 5)
     int                socketTimeout() const { return socket_timeout_; }
 
+    // Taille maximale de la file des messages non réclamés d'une boîte aux
+    // lettres (clé unclaimed_limit, défaut 1000). Une valeur illisible, nulle
+    // ou négative est ignorée, avec une trace. Agent::setUnclaimedLimit()
+    // passe avant.
+    std::size_t        unclaimedLimit() const { return unclaimed_limit_; }
+
+    // Lit un fichier de configuration donné, au format key=value (outils, tests).
+    static PlatformConfig fromFile(const std::string& path);
+
     // true si cette machine fait partie d'un cluster (master ou slave)
     bool               isCluster()   const { return !slave_ip_.empty(); }
 
@@ -60,6 +70,8 @@ public:
 
 private:
     PlatformConfig();   // lit config_path()
+    struct Empty {};
+    explicit PlatformConfig(Empty) {}
     void load(const std::string& path);
 
     std::string master_ip_;
@@ -68,6 +80,7 @@ private:
     int         control_port_  = 40015;
     int         base_port_     = 50000;
     int         socket_timeout_ = 5;    // secondes
+    std::size_t unclaimed_limit_ = 1000;
 };
 
 /** Nom d'instance (GAGENT_INSTANCE), "" par défaut. */

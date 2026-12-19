@@ -20,6 +20,7 @@ namespace messaging {
 
 bool MessageTemplate::matches(const ACLMessage& msg) const
 {
+    if (nothing) return false;
     if (!conversation_id.empty() && msg.getConversationId() != conversation_id)
         return false;
     if (!conversation_root.empty() && msg.getConversationId() != conversation_root &&
@@ -48,13 +49,30 @@ bool MessageTemplate::operator==(const MessageTemplate& o) const
 {
     return conversation_id == o.conversation_id && protocol == o.protocol
         && performatives == o.performatives && sender == o.sender
-        && conversation_root == o.conversation_root;
+        && conversation_root == o.conversation_root && nothing == o.nothing;
 }
 
 MessageTemplate MessageTemplate::conversation(std::string conv_id)
 {
     MessageTemplate t;
+    t.nothing         = conv_id.empty();
     t.conversation_id = std::move(conv_id);
+    return t;
+}
+
+MessageTemplate MessageTemplate::conversationReplies(
+    std::string conv_id, const std::vector<ACLMessage::Performative>& openers)
+{
+    using P = ACLMessage::Performative;
+    MessageTemplate t;
+    t.nothing         = conv_id.empty();
+    t.conversation_id = std::move(conv_id);
+    for (int i = 0; i <= static_cast<int>(P::UNKNOWN); ++i) {
+        const P p = static_cast<P>(i);
+        if (p == P::CANCEL || std::find(openers.begin(), openers.end(), p) != openers.end())
+            continue;
+        t.performatives.push_back(p);
+    }
     return t;
 }
 
@@ -205,12 +223,66 @@ void Mailbox::push(ACLMessage msg)
     {
         std::lock_guard<std::mutex> lk(mtx_);
         InboxId routed = route_locked(msg);
-        if (routed == UNCLAIMED) log_unclaimed(name_, msg);
+        if (routed == UNCLAIMED) { log_unclaimed(name_, msg); ++unclaimed_; }
         ws = wakers_for_locked(routed);
-        pending_.push_back(std::move(msg));
+        pending_.push_back(Item{std::move(msg), routed});
+        trim_locked();
         cv_.notify_all();
     }
     call_all(ws);   // hors verrou
+}
+
+void Mailbox::setUnclaimedLimit(std::size_t limit)
+{
+    std::lock_guard<std::mutex> lk(mtx_);
+    if (limit == 0) {
+        LOG_JSON("mailbox_limit_invalid", {"mailbox", name_}, {"kept", std::to_string(limit_)});
+        return;
+    }
+    limit_ = limit;
+    trim_locked();
+}
+
+std::size_t Mailbox::unclaimedLimit() const
+{
+    std::lock_guard<std::mutex> lk(mtx_);
+    return limit_;
+}
+
+std::size_t Mailbox::dropped() const
+{
+    std::lock_guard<std::mutex> lk(mtx_);
+    return dropped_;
+}
+
+void Mailbox::trim_locked()
+{
+    // File par défaut pleine : le plus ancien message non réclamé est jeté.
+    for (auto it = pending_.begin(); unclaimed_ > limit_ && it != pending_.end();) {
+        if (it->route != UNCLAIMED) { ++it; continue; }
+        LOG_JSON("acl_drop",
+            {"to",     name_},
+            {"from",   it->msg.getSender().name},
+            {"perf",   ACLMessage::performativeToString(it->msg.getPerformative())},
+            {"conv",   it->msg.getConversationId()},
+            {"reason", "unclaimed-limit"},
+            {"limit",  std::to_string(limit_)}
+        );
+        it = pending_.erase(it);
+        --unclaimed_;
+        ++dropped_;
+    }
+}
+
+void Mailbox::reroute_locked(Item& item, std::vector<Waker>& ws)
+{
+    const InboxId now = route_locked(item.msg);
+    if (now == item.route) return;
+    if (item.route == UNCLAIMED) --unclaimed_;
+    if (now == UNCLAIMED) { log_unclaimed(name_, item.msg); ++unclaimed_; }
+    item.route = now;
+    auto w = wakers_for_locked(now);
+    ws.insert(ws.end(), w.begin(), w.end());
 }
 
 Mailbox::InboxId Mailbox::openInbox(Waker waker)
@@ -227,10 +299,11 @@ void Mailbox::addRule(InboxId id, MessageTemplate tpl)
     {
         std::lock_guard<std::mutex> lk(mtx_);
         rules_.push_back(Rule{id, std::move(tpl)});
-        // Des messages déjà en attente peuvent désormais revenir à cette Inbox.
-        for (const auto& m : pending_) {
-            if (route_locked(m) == id) { ws = wakers_for_locked(id); break; }
-        }
+        // Des messages déjà en attente peuvent désormais revenir à cette
+        // Inbox : seuls ceux que la nouvelle règle accepte changent de route.
+        const MessageTemplate& added = rules_.back().tpl;
+        for (auto& item : pending_)
+            if (item.route != id && added.matches(item.msg)) reroute_locked(item, ws);
         cv_.notify_all();
     }
     call_all(ws);
@@ -245,20 +318,14 @@ void Mailbox::removeRule(InboxId id, const MessageTemplate& tpl)
             return r.inbox == id && r.tpl == tpl;
         });
         if (it == rules_.end()) return;
-
-        // Messages qui reviennent à quelqu'un d'autre après le retrait.
-        std::vector<InboxId> before;
-        for (const auto& m : pending_) before.push_back(route_locked(m));
+        const MessageTemplate removed = std::move(it->tpl);
         rules_.erase(it);
-        std::size_t i = 0;
-        for (const auto& m : pending_) {
-            InboxId now = route_locked(m);
-            if (now != before[i++]) {
-                if (now == UNCLAIMED) log_unclaimed(name_, m);
-                auto w = wakers_for_locked(now);
-                ws.insert(ws.end(), w.begin(), w.end());
-            }
-        }
+
+        // Messages qui reviennent à quelqu'un d'autre après le retrait :
+        // parmi ceux de cette Inbox que la règle acceptait.
+        for (auto& item : pending_)
+            if (item.route == id && removed.matches(item.msg)) reroute_locked(item, ws);
+        trim_locked();
         cv_.notify_all();
     }
     call_all(ws);
@@ -272,9 +339,7 @@ void Mailbox::listenUnclaimed(InboxId id, bool on)
         auto it = std::find(unclaimed_listeners_.begin(), unclaimed_listeners_.end(), id);
         if (on && it == unclaimed_listeners_.end()) {
             unclaimed_listeners_.push_back(id);
-            for (const auto& m : pending_) {
-                if (route_locked(m) == UNCLAIMED) { ws = wakers_for_locked(UNCLAIMED); break; }
-            }
+            if (unclaimed_ > 0) ws = wakers_for_locked(UNCLAIMED);
         } else if (!on && it != unclaimed_listeners_.end()) {
             unclaimed_listeners_.erase(it);
         }
@@ -288,10 +353,6 @@ void Mailbox::closeInbox(InboxId id)
     {
         std::lock_guard<std::mutex> lk(mtx_);
 
-        std::vector<const ACLMessage*> owned;
-        for (const auto& m : pending_)
-            if (route_locked(m) == id) owned.push_back(&m);
-
         rules_.erase(std::remove_if(rules_.begin(), rules_.end(),
                          [id](const Rule& r) { return r.inbox == id; }),
                      rules_.end());
@@ -300,14 +361,11 @@ void Mailbox::closeInbox(InboxId id)
             std::remove(unclaimed_listeners_.begin(), unclaimed_listeners_.end(), id),
             unclaimed_listeners_.end());
 
-        // Réaiguillage : ceux qui ne trouvent plus preneur rejoignent la file
-        // par défaut - on le trace, rien n'est jeté.
-        for (const ACLMessage* m : owned) {
-            InboxId now = route_locked(*m);
-            if (now == UNCLAIMED) log_unclaimed(name_, *m);
-            auto w = wakers_for_locked(now);
-            ws.insert(ws.end(), w.begin(), w.end());
-        }
+        // Réaiguillage de ses messages : ceux qui ne trouvent plus preneur
+        // rejoignent la file par défaut - on le trace.
+        for (auto& item : pending_)
+            if (item.route == id) reroute_locked(item, ws);
+        trim_locked();
         cv_.notify_all();
     }
     call_all(ws);
@@ -315,11 +373,14 @@ void Mailbox::closeInbox(InboxId id)
 
 std::optional<ACLMessage> Mailbox::take_locked(InboxId id, const MessageTemplate* filter)
 {
+    // La route de chaque message est tenue à jour par push() et par les
+    // changements de règles : rien n'est recalculé ici.
     for (auto it = pending_.begin(); it != pending_.end(); ++it) {
-        if (route_locked(*it) != id) continue;
-        if (filter && !filter->matches(*it)) continue;
-        ACLMessage msg = std::move(*it);
+        if (it->route != id) continue;
+        if (filter && !filter->matches(it->msg)) continue;
+        ACLMessage msg = std::move(it->msg);
         pending_.erase(it);
+        if (id == UNCLAIMED) --unclaimed_;
         return msg;
     }
     return std::nullopt;
@@ -348,9 +409,10 @@ std::optional<ACLMessage> Mailbox::take(InboxId id, int timeout_ms,
 std::size_t Mailbox::pending(InboxId id) const
 {
     std::lock_guard<std::mutex> lk(mtx_);
+    if (id == UNCLAIMED) return unclaimed_;
     std::size_t n = 0;
-    for (const auto& m : pending_)
-        if (route_locked(m) == id) ++n;
+    for (const auto& item : pending_)
+        if (item.route == id) ++n;
     return n;
 }
 
