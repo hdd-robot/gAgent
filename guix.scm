@@ -142,7 +142,7 @@ epistemic formulas from any state.")
 
 (package
   (name "gagent")
-  (version "3.6.0")
+  (version "3.7.0")
   (source (local-file %source-dir "gagent-checkout"
                       #:recursive? #t
                       #:select? (git-predicate %source-dir)))

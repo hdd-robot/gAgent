@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.7.0] - 2026-12-19
+
 ### Ajouté
 - FIPA-SL en entier : SL0, SL1 et SL2 de la norme SC00008I. En plus de ce qui était lu, `sl::parse` accepte `implies`, `equiv`, `forall`, `exists`, les opérateurs modaux `B`, `U`, `I`, `PG`, `feasible`, `done` suivi d'une formule, les suites d'actions `;` et les choix `|`. L'arbre (`sl::Node`) a les types correspondants, et les constructeurs `implies`, `equiv`, `forall`, `exists`, `believes`, `uncertain`, `intends`, `persistentGoal`, `feasible`, `done(action, formule)`, `actionSequence`, `actionAlternative`. C'est toujours la syntaxe qui est suivie, pas la sémantique.
 - Niveaux de FIPA-SL (`sl::Level`) : `SL0`, `SL1`, `Query` (SL1 plus `=`, les variables, `iota`, `all`, `any` : le sous-ensemble de gAgent 3.6.0) et `SL2` (tout, le défaut). `sl::parse(texte, niveau)` et `sl::language(niveau)` refusent ce qui dépasse le niveau, avec le code `unsupported` et le nom de la construction. `sl::levelOf` donne le plus petit niveau d'un arbre, `sl::check` la première construction au-dessus d'un niveau.
