@@ -28,6 +28,7 @@ symboliques (HTN/PDDL) et d'agents neuraux (LLM).
    pages/fipa_sl
    pages/fipa_management
    pages/brokering
+   pages/request_when
    pages/python_agent
    pages/planning
    pages/htn

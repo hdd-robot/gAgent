@@ -168,6 +168,82 @@ The behaviour ends automatically (``done()`` = true) after:
 - sending INFORM or FAILURE after an ACCEPT
 - receiving a REJECT_PROPOSAL
 
+A new CFP in the same conversation (Iterated Contract Net, see below) is a
+new round: ``prepareProposal()`` answers it.
+
+Iterated Contract Net (FIPA SC00030H)
+-------------------------------------
+
+The Contract Net, with rounds. Given the proposals, the initiator accepts
+some, or sends a revised CFP to some of those who proposed, or stops.
+Proposals that are not kept receive ``REJECT_PROPOSAL``. All rounds take
+place in the same conversation, with the protocol
+``fipa-iterated-contract-net``.
+
+.. code-block:: text
+
+   Initiator                           Participants
+       |-- CFP ------------------------->|   round 1
+       |<-- PROPOSE / REFUSE ------------|
+       |   decideRound(1, proposals)
+       |-- REJECT_PROPOSAL ------------->|   proposals not kept
+       |-- CFP (revised) --------------->|   round 2, among those who proposed
+       |<-- PROPOSE / REFUSE ------------|
+       |   decideRound(2, proposals) ...
+       |-- ACCEPT_PROPOSAL ------------->|   then INFORM or FAILURE, as in the Contract Net
+
+.. code-block:: cpp
+
+   #include <gagent/protocols/IteratedContractNet.hpp>
+
+   class Acheteur : public gagent::protocols::IteratedContractNetInitiator {
+   public:
+       using IteratedContractNetInitiator::IteratedContractNetInitiator;
+
+       Round decideRound(int round, const std::vector<gagent::ACLMessage>& offres) override {
+           if (offres.empty()) return Round::stop();
+           const auto& meilleure = offres.front();      // here, the first proposal
+           if (round == 3) return Round::accept({meilleure.getSender().name});
+           gagent::ACLMessage cfp(gagent::ACLMessage::Performative::CFP);
+           cfp.setContent("budget 100");
+           return Round::iterate({meilleure.getSender().name}, cfp);
+       }
+       void handleNoAgreement(int /*round*/) override { /* end without agreement */ }
+   };
+
+   // Paramètres de ContractNetInitiator, plus le nombre maximal de rondes :
+   // new Acheteur(agent, "acheteur", cfp, participants, 5000, 10000, 3);
+
+.. list-table::
+   :header-rows: 1
+   :widths: 35 65
+
+   * - Decision
+     - Effect
+   * - ``Round::accept(names)``
+     - These proposals are accepted, the others rejected; the rest is the
+       Contract Net (result, timeout, cancellation).
+   * - ``Round::iterate(names, cfp)``
+     - New round with this CFP, to those in ``names`` who proposed; the
+       other proposals are rejected. If none of them proposed, the
+       negotiation stops.
+   * - ``Round::stop()``
+     - All proposals are rejected.
+
+``handleNoAgreement(round)`` is called when the negotiation ends with no
+accepted proposal: ``stop()``, ``accept({})``, a new round with nobody, or
+the maximum number of rounds reached (a new round requested at the last
+round does not take place). The proposal timeout starts again at each round;
+a reply to a past round is ignored. ``cancel()``, ``:reply-to`` and
+``setParentConversation()`` are those of ``ContractNetInitiator``.
+
+On the participant side nothing changes: ``ContractNetParticipant`` serves
+both protocols. It answers each CFP of the conversation with
+``prepareProposal()``, which receives the revised CFP, and ends on a
+``REJECT_PROPOSAL``, a ``REFUSE`` or the result.
+
+Examples: ``tests/test_iterated_contract_net.cpp``.
+
 Subscribe-Notify (FIPA SC00035H)
 --------------------------------
 

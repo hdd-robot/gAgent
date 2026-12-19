@@ -170,11 +170,13 @@ int main() {
 | Protocol | Classes | Flow |
 |-----------|---------|------|
 | Contract Net (SC00029H) | `ContractNetInitiator` / `ContractNetParticipant` | CFP -> PROPOSE -> ACCEPT/REJECT -> INFORM |
+| Iterated Contract Net (SC00030H) | `IteratedContractNetInitiator` / `ContractNetParticipant` | CFP -> PROPOSE -> [revised CFP -> PROPOSE]* -> ACCEPT/REJECT -> INFORM |
 | Propose (SC00036H) + Cancel | `ProposeInitiator` / `ProposeResponder` | PROPOSE -> ACCEPT/REJECT ; CANCEL -> INFORM/FAILURE |
 | Subscribe-Notify (SC00035H) | `SubscribeInitiator` / `SubscribeParticipant` | SUBSCRIBE -> AGREE -> INFORM* |
 | Request (SC00026H) | `RequestInitiator` / `RequestParticipant` | REQUEST -> [AGREE ->] INFORM/REFUSE/FAILURE |
 | Brokering (SC00033H) | `BrokeringInitiator` / `BrokeringParticipant` | PROXY -> AGREE -> the broker finds the agents in the DF, forwards the act and relays their replies |
 | Recruiting (SC00034H) | `RecruitingInitiator` / `RecruitingParticipant` | PROXY -> AGREE -> the recruiter forwards the act; the agents reply directly (`:reply-to`) |
+| Request-When (SC00028H) | `RequestWhenInitiator` / `RequestWheneverInitiator` / `RequestWhenParticipant` | REQUEST_WHEN -> AGREE -> [the condition becomes true] -> INFORM/FAILURE ; REQUEST_WHENEVER repeats the action |
 
 ### Example - Request protocol
 
@@ -593,6 +595,7 @@ cd build && ctest --output-on-failure
 | `test_acl` | ACL parser unit test | ~0.01s |
 | `test_platform` | AMS + DF on a private platform, agent liveness | ~0.2s |
 | `test_contract_net` | ZMQ integration | ~0.5s |
+| `test_iterated_contract_net` | Iterated Contract Net: rounds, partial re-launch, maximum rounds, refusal, timeout, cancellation (simulation) | ~0.1s |
 | `test_request` | ZMQ integration | ~3.4s |
 | `test_subscribe_notify` | ZMQ integration | ~14s |
 | `test_concurrent_send` | ZMQ integration | ~0.1s |
@@ -610,6 +613,7 @@ cd build && ctest --output-on-failure
 | `test_propose` | Propose protocol, cancellation, 10 % loss | ~0.1s |
 | `test_brokering` | Brokering and Recruiting in simulation, `:reply-to` followed by the participants | ~0.1s |
 | `test_brokering_platform` | Brokering and Recruiting on a real platform (`agentplatform --fipa`) | ~1s |
+| `test_request_when` | Request-When and Request-Whenever: condition, deadlines, cancellation, broker; calls from other threads | ~0.1s |
 | `test_sim_determinism` | Byte-for-byte identical trace (same process and another process) | ~0.1s |
 | `test_sim_protocols` | Simulated twins of Request, Contract Net, Subscribe; 1-hour virtual deadline | ~0.01s |
 | `test_python_behaviour` | PythonBehaviour v2: slow reply, multiple actions, venv, tricky JSON, v1 script | ~24s |

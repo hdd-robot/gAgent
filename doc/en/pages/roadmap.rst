@@ -63,5 +63,10 @@ Phase 3 - Neuro-symbolic
 - [x] **Brokering** (FIPA SC00033H) and **Recruiting** (FIPA SC00034H):
   ``BrokeringInitiator`` / ``BrokeringParticipant``, ``RecruitingInitiator`` /
   ``RecruitingParticipant`` (:doc:`brokering`)
-- [ ] **Other FIPA protocols**: Iterated Contract Net, Dutch Auction, etc.
+- [x] **Request-When** (FIPA SC00028H) and Request-Whenever:
+  ``RequestWhenInitiator`` / ``RequestWheneverInitiator`` /
+  ``RequestWhenParticipant`` (:doc:`request_when`)
+- [x] **Iterated Contract Net** (FIPA SC00030H): ``IteratedContractNetInitiator``,
+  with ``ContractNetParticipant`` (:doc:`protocols`)
+- [ ] **Other FIPA protocols**: English Auction, Dutch Auction, etc.
 - [x] **Structured logging**: JSON Lines (``GAGENT_LOG``), ``agent_start/stop/lifecycle``, ``acl_send/recv`` events
