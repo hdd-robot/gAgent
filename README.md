@@ -173,6 +173,8 @@ int main() {
 | Propose (SC00036H) + Cancel | `ProposeInitiator` / `ProposeResponder` | PROPOSE -> ACCEPT/REJECT ; CANCEL -> INFORM/FAILURE |
 | Subscribe-Notify (SC00035H) | `SubscribeInitiator` / `SubscribeParticipant` | SUBSCRIBE -> AGREE -> INFORM* |
 | Request (SC00026H) | `RequestInitiator` / `RequestParticipant` | REQUEST -> [AGREE ->] INFORM/REFUSE/FAILURE |
+| Brokering (SC00033H) | `BrokeringInitiator` / `BrokeringParticipant` | PROXY -> AGREE -> the broker finds the agents in the DF, forwards the act and relays their replies |
+| Recruiting (SC00034H) | `RecruitingInitiator` / `RecruitingParticipant` | PROXY -> AGREE -> the recruiter forwards the act; the agents reply directly (`:reply-to`) |
 
 ### Example - Request protocol
 
@@ -606,6 +608,8 @@ cd build && ctest --output-on-failure
 | `test_executor` | block / runAsync / Waker / Ticker / ThreadedBehaviour, threads per agent | ~1s |
 | `test_sim_transport` | Delays, losses (10^5 messages), SimTransport FIFO | ~1.2s |
 | `test_propose` | Propose protocol, cancellation, 10 % loss | ~0.1s |
+| `test_brokering` | Brokering and Recruiting in simulation, `:reply-to` followed by the participants | ~0.1s |
+| `test_brokering_platform` | Brokering and Recruiting on a real platform (`agentplatform --fipa`) | ~1s |
 | `test_sim_determinism` | Byte-for-byte identical trace (same process and another process) | ~0.1s |
 | `test_sim_protocols` | Simulated twins of Request, Contract Net, Subscribe; 1-hour virtual deadline | ~0.01s |
 | `test_python_behaviour` | PythonBehaviour v2: slow reply, multiple actions, venv, tricky JSON, v1 script | ~24s |

@@ -71,11 +71,17 @@ Champs d'un message
    * - ``:in-reply-to``
      - Référence du message auquel on répond
    * - ``:reply-by``
-     - Date limite de la réponse (``setReplyBy()``), par exemple
-       ``2026-03-24T10:00:00.000Z`` ; transportée, pas appliquée par les
-       protocoles
+     - Date limite de la réponse (``setReplyBy()``, ``setReplyByTime()``) ;
+       transportée, pas appliquée par les protocoles. Voir
+       :ref:`plus bas <acl-reply-by>`
+   * - ``:reply-to``
+     - Agents à qui répondre, à la place de l'émetteur (``addReplyTo()``).
+       Voir :ref:`plus bas <acl-reply-to>`
    * - ``:encoding``
      - Encodage du contenu
+   * - ``:X-...``
+     - Paramètres définis par l'utilisateur (``setUserParameter()``). Voir
+       :ref:`plus bas <acl-user-parameters>`
 
 Usage en C++
 ------------
@@ -130,3 +136,105 @@ Créer une réponse
    ACLMessage reply = msg.createReply(ACLMessage::Performative::INFORM);
    reply.setSender (AgentIdentifier{"bob"});
    reply.setContent("Il est 21:00:00");
+
+.. _acl-reply-to:
+
+Répondre à d'autres agents : ``:reply-to``
+------------------------------------------
+
+Un message peut désigner les agents à qui la réponse doit aller, à la place de
+son émetteur (FIPA SC00061) :
+
+.. code-block:: cpp
+
+   ACLMessage req(ACLMessage::Performative::REQUEST);
+   req.setSender  (AgentIdentifier{"alice"});
+   req.addReceiver(AgentIdentifier{"bob"});
+   req.addReplyTo (AgentIdentifier{"carol"});
+   req.addReplyTo (AgentIdentifier{"dave"});
+   // -> :reply-to (set (agent-identifier :name carol) (agent-identifier :name dave))
+
+   ACLMessage reply = req.createReply(ACLMessage::Performative::INFORM);
+   // reply est adressée à carol et à dave, pas à alice
+
+``createReply()`` adresse la réponse aux agents de ``:reply-to`` quand il y en
+a, sinon à l'émetteur, comme avant. ``replyDestinations()`` rend ces agents.
+La réponse elle-même ne reprend ni ``:reply-to``, ni ``:reply-by``, ni les
+paramètres ``X-``.
+
+Les participants de tous les protocoles (Request, Query, Contract Net,
+Propose, Subscribe, les agents ``df`` et ``ams``) envoient leurs réponses à ces
+agents. La conversation se poursuit donc avec eux : ``AGREE``, le résultat et
+les notifications d'un abonnement leur arrivent, et l'émetteur ne reçoit
+rien. Dans un behaviour, ``protocols::sendReply()`` fait cet envoi :
+
+.. code-block:: cpp
+
+   #include <gagent/protocols/Reply.hpp>
+
+   ACLMessage r = msg.createReply(ACLMessage::Performative::INFORM);
+   r.setSender(AgentIdentifier{"bob"});
+   protocols::sendReply(this_agent, msg, r);   // à :reply-to, sinon à l'émetteur
+
+C'est ce champ qu'emploie le protocole Recruiting (:doc:`brokering`).
+
+.. _acl-user-parameters:
+
+Paramètres définis par l'utilisateur : ``:X-...``
+-------------------------------------------------
+
+La norme réserve aux applications les paramètres dont le nom commence par
+``X-``. Ils sont lus, gardés, et réécrits dans l'ordre de leurs noms :
+
+.. code-block:: cpp
+
+   msg.setUserParameter("X-priorite", "5");
+   msg.setUserParameter("X-note", "à traiter \"vite\"");
+   // -> :X-note "à traiter \"vite\""
+   //    :X-priorite 5
+
+   if (auto p = msg.getUserParameter("X-priorite")) std::cout << *p << "\n";
+   for (const auto& [nom, valeur] : msg.getUserParameters()) { /* ... */ }
+
+Le nom se donne en entier, ``X-`` compris, et s'écrit avec des lettres, des
+chiffres, ``_``, ``-`` ou ``.`` ; un autre nom lève ``std::invalid_argument``.
+La valeur est un texte : un mot est écrit tel quel, le reste entre guillemets.
+Une valeur vide retire le paramètre.
+
+Un paramètre inconnu qui ne commence pas par ``X-`` (``:priorite 5``) reste
+une erreur : ``ACLMessage::parse()`` rend ``std::nullopt``.
+
+.. _acl-reply-by:
+
+Échéance : ``:reply-by`` en date FIPA
+-------------------------------------
+
+La norme (SC00070) écrit une date ``AAAAMMJJ``, ``T``, ``HHMMSSmmm``, avec une
+lettre finale facultative (``Z`` : UTC) : ``20261219T104000000Z``. Précédée
+d'un signe, la date est relative : ``+00000000T000010000`` veut dire « dans
+dix secondes ».
+
+.. code-block:: cpp
+
+   using namespace std::chrono;
+
+   msg.setReplyByTime(system_clock::now() + seconds(30));
+   // -> :reply-by 20261219T104030000Z
+
+   if (auto limite = msg.getReplyByTime()) {
+       if (system_clock::now() > *limite) { /* trop tard pour répondre */ }
+   }
+
+``setReplyByTime()`` écrit une date absolue, en UTC, à la milliseconde.
+``getReplyByTime(now)`` rend l'échéance quand le champ porte une date FIPA :
+une date relative est comptée à partir de ``now`` (par défaut l'heure du
+système ; en simulation, donner l'heure virtuelle). Une date absolue est lue
+en UTC, quelle que soit sa lettre finale. Une date relative compte des années
+de 365 jours et des mois de 30 jours.
+
+``setReplyBy(texte)`` accepte toujours n'importe quel texte
+(``2026-03-24T10:00:00.000Z``, par exemple) : il est transporté tel quel, et
+``getReplyByTime()`` rend alors ``std::nullopt``.
+
+Les protocoles n'appliquent pas l'échéance d'eux-mêmes : c'est à l'agent qui
+reçoit le message d'en tenir compte.

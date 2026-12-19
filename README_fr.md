@@ -173,6 +173,8 @@ int main() {
 | Propose (SC00036H) + Cancel | `ProposeInitiator` / `ProposeResponder` | PROPOSE -> ACCEPT/REJECT ; CANCEL -> INFORM/FAILURE |
 | Subscribe-Notify (SC00035H) | `SubscribeInitiator` / `SubscribeParticipant` | SUBSCRIBE -> AGREE -> INFORM* |
 | Request (SC00026H) | `RequestInitiator` / `RequestParticipant` | REQUEST -> [AGREE ->] INFORM/REFUSE/FAILURE |
+| Brokering (SC00033H) | `BrokeringInitiator` / `BrokeringParticipant` | PROXY -> AGREE -> le courtier trouve les agents au DF, leur transmet l'acte et relaie leurs réponses |
+| Recruiting (SC00034H) | `RecruitingInitiator` / `RecruitingParticipant` | PROXY -> AGREE -> le recruteur transmet l'acte ; les agents répondent directement (`:reply-to`) |
 
 ### Exemple - Protocole Request
 
@@ -611,6 +613,8 @@ cd build && ctest --output-on-failure
 | `test_executor` | block / runAsync / Waker / Ticker / ThreadedBehaviour, threads par agent | ~1s |
 | `test_sim_transport` | Délais, pertes (10^5 messages), FIFO du SimTransport | ~1.2s |
 | `test_propose` | Protocole Propose, annulation, 10 % de perte | ~0.1s |
+| `test_brokering` | Brokering et Recruiting en simulation, `:reply-to` suivi par les participants | ~0.1s |
+| `test_brokering_platform` | Brokering et Recruiting sur une vraie plateforme (`agentplatform --fipa`) | ~1s |
 | `test_sim_determinism` | Trace identique octet pour octet (même processus et autre processus) | ~0.1s |
 | `test_sim_protocols` | Jumeaux simulés de Request, Contract Net, Subscribe ; échéance d'1 h virtuelle | ~0.01s |
 | `test_python_behaviour` | PythonBehaviour v2 : réponse lente, actions multiples, venv, JSON piégé, script v1 | ~24s |

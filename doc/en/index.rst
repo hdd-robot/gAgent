@@ -32,6 +32,7 @@ translation where it helps.
    pages/protocols
    pages/fipa_sl
    pages/fipa_management
+   pages/brokering
    pages/python_agent
    pages/planning
    pages/htn
