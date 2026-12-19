@@ -2,8 +2,9 @@ FIPA-SL content language
 ========================
 
 ``fipa-sl`` is the FIPA content language (SC00008I): propositions, actions and
-value expressions, written between parentheses. gAgent reads a subset of it,
-prints it, and refuses by itself whatever falls outside.
+value expressions, written between parentheses. gAgent reads all of it (SL0,
+SL1 and SL2), prints it, and refuses by itself a malformed content or one above
+the level you choose.
 
 .. code-block:: cpp
 
@@ -35,7 +36,7 @@ In short
    public:
        Blocs(Agent* ag) : QueryParticipant(ag, "bob") {}
        ACLMessage handleQuery(const ACLMessage& q) override {
-           // The content is already checked: it is inside the subset.
+           // The content is already checked: it is well formed.
            auto e = sl::single(q.getContent());
            if (!e || e->kind != sl::Node::Kind::All)
                return q.createReply(ACLMessage::Performative::REFUSE);
@@ -51,8 +52,8 @@ In short
    };
 
 A query ``((all ?x (on ?x table)))`` gets
-``((= (all ?x (on ?x table)) (set a b)))``. A query
-``((forall ?x (on ?x table)))`` gets ``NOT_UNDERSTOOD`` and ``handleQuery()`` is
+``((= (all ?x (on ?x table)) (set a b)))``. A malformed query, such as
+``((all ?x (on ?x table))``, gets ``NOT_UNDERSTOOD`` and ``handleQuery()`` is
 not called.
 
 A content is a sequence of expressions
@@ -80,8 +81,11 @@ The last line is the classic trap: the outer parentheses belong to the content,
 not to the predicate. When the slip is visible (``(all ?x (p ?x))``,
 ``(= a b)``, ``(not p)``), the refusal says so.
 
-Accepted subset
----------------
+The language, level by level
+----------------------------
+
+The standard sorts the constructs into three levels, SL0, SL1 and SL2. All of
+them are read.
 
 .. list-table::
    :header-rows: 1
@@ -101,7 +105,7 @@ Accepted subset
      - ``(done (action bob (open door)))``, ``(result (f a) 3)``
    * - SL0
      - functional term with arguments
-     - ``(pos 1 2)``, ``(f)``
+     - ``(pos 1 2)``, ``(f)``, ``(+ 1 2)``
    * - SL0
      - functional term with named parameters
      - ``(move :from a :to b)``
@@ -118,22 +122,49 @@ Accepted subset
      - ``not``, ``and``, ``or``
      - ``(and (on a b) (not (on b c)))``
    * - SL2
-     - ``iota``, ``all``, ``any``
-     - ``(all ?x (on ?x table))``
-   * - SL2
      - equality ``=``
      - ``(= (all ?x (on ?x table)) (set a b))``
    * - SL2
      - variables
      - ``?x``, ``?block-1``
+   * - SL2
+     - ``iota``, ``all``, ``any``
+     - ``(all ?x (on ?x table))``
+   * - SL2
+     - ``implies``, ``equiv``
+     - ``(implies (on a b) (above a b))``
+   * - SL2
+     - ``forall``, ``exists``
+     - ``(forall ?x (exists ?y (on ?x ?y)))``
+   * - SL2
+     - ``B``, ``U``, ``I``, ``PG``: belief, uncertainty, intention, persistent
+       goal
+     - ``(B bob (on a table))``, ``(I bob (done (action bob (open door))))``
+   * - SL2
+     - ``feasible``, and ``done`` followed by a formula
+     - ``(feasible (action bob (open door)))``,
+       ``(done (action bob (open door)) (closed door))``
+   * - SL2
+     - sequence of actions ``;``, choice between actions ``|``
+     - ``(; (action a (f)) (action b (g)))``
 
 Details:
 
-- ``and`` and ``or`` take **two** formulas, ``not`` one, as in the standard.
-- ``done`` takes one action and nothing else.
+- ``and``, ``or``, ``implies`` and ``equiv`` take **two** formulas, ``not``
+  one, as in the standard.
+- ``done`` and ``feasible`` take one action, then at most one formula.
+- ``forall`` and ``exists`` take **one variable** then a formula: one
+  quantifier per variable.
+- ``B``, ``U``, ``I`` and ``PG`` take an agent (any term) then a formula.
+- ``;`` and ``|`` take two actions, each of which may itself be a sequence or
+  a choice. An action, a sequence or a choice is also a term.
 - ``iota``, ``all`` and ``any`` take a term (often a variable, or
   ``(sequence ?x ?y)``) then a formula. They can be an expression of the
   content, or stand wherever a term is expected.
+- The functions named by the standard (``cons``, ``first``, ``rest``, ``nth``,
+  ``append``, ``union``, ``intersection``, ``difference``, ``+``, ``-``, ``*``,
+  ``/``, ``%``) are ordinary functional terms: their number of arguments is not
+  checked, and nothing is computed.
 - A functional term has arguments or named parameters, not both; a parameter
   name is not repeated. A predicate has no named parameters.
 - ``agent-identifier`` requires ``:name`` (a word or a string); ``:addresses``
@@ -156,42 +187,73 @@ Words, strings, numbers
 - **Variable**: ``?`` then a name. **Parameter**: ``:`` then a name.
 - A predicate, proposition or function symbol is a word or a string:
   ``("is open" door)``.
-- Reserved words (``action``, ``done``, ``result``, ``=``, ``not``, ``and``,
-  ``or``, ``iota``, ``all``, ``any``, ``set``, ``sequence``, ``true``, ``false``
-  and those of the next table) cannot be a predicate or function symbol, unless
-  quoted: ``("and" a b)``. Where a term is expected, a bare reserved word is a
-  constant like any other: ``(vote B)``.
+- Reserved words (``action``, ``;``, ``|``, ``done``, ``feasible``,
+  ``result``, ``=``, ``not``, ``and``, ``or``, ``implies``, ``equiv``,
+  ``forall``, ``exists``, ``B``, ``U``, ``I``, ``PG``, ``iota``, ``all``,
+  ``any``, ``set``, ``sequence``, ``true``, ``false``) cannot be a predicate,
+  proposition or function symbol, unless quoted: ``("and" a b)``. Where a term
+  is expected, a bare reserved word is a constant like any other: ``(vote B)``.
+  They are case-sensitive: ``b`` and ``Forall`` are ordinary words.
+- ``-`` is not a word. It is read at the head of a functional term,
+  ``(- 3 1)``, and nowhere else; it is printed ``("-" 3 1)``.
 - Spaces, tabs and line ends separate; there are no comments. Bytes are not
   interpreted: UTF-8 text goes through unchanged.
 
-Refused for now
----------------
+Choosing a level
+----------------
 
-These FIPA-SL constructs are recognised and refused, with the code
-``unsupported`` and their name:
+By default the whole language is accepted. A level (``sl::Level``) narrows it:
+a content that uses a construct of a wider level is refused, with the code
+``unsupported`` and the name of that construct.
 
 .. list-table::
    :header-rows: 1
-   :widths: 30 70
+   :widths: 22 78
 
-   * - Construct
-     - What it is
-   * - ``forall``, ``exists``
-     - quantifiers
-   * - ``implies``, ``equiv``
-     - SL2 connectives
-   * - ``B``, ``U``, ``I``, ``PG``
-     - modal operators: belief, uncertainty, intention, persistent goal
-   * - ``;``, ``|``
-     - sequence of actions, choice between actions
-   * - ``feasible``
-     - feasible action
-   * - ``(done action formula)``
-     - ``done`` followed by a formula
+   * - Level
+     - What is accepted
+   * - ``Level::SL0``
+     - level SL0 of the standard
+   * - ``Level::SL1``
+     - SL0, plus ``not``, ``and``, ``or``
+   * - ``Level::Query``
+     - SL1, plus ``=``, variables, ``iota``, ``all``, ``any``: what the Query
+       protocol needs. This is the subset gAgent 3.6.0 used to read
+   * - ``Level::SL2``
+     - the whole language (the default)
 
-For instance ("quantifier forall not supported yet") ::
+.. code-block:: cpp
 
-   unsupported forall, ligne 1, colonne 3 : quantificateur forall pas encore pris en charge
+   sl::Parsed r = sl::parse("((forall ?x (p ?x)))", sl::Level::SL1);
+   if (!r) std::cerr << r.error->toString() << "\n";
+   // unsupported forall, ligne 1, colonne 3 : quantificateur forall hors du niveau SL1
+
+   languages().add(sl::language(sl::Level::Query));    // in setup(): the agent keeps to this level
+
+The level is checked after reading, on the tree: a malformed content is refused
+for its syntax, whatever the level. The construct named is the first one in the
+text. ``construct`` is ``not``, ``and``, ``or`` (above SL0), ``=``,
+``variable``, ``iota``, ``all``, ``any`` (above SL1), ``implies``, ``equiv``,
+``forall``, ``exists``, ``B``, ``U``, ``I``, ``PG``, ``feasible``, ``done``
+(followed by a formula), ``;`` or ``|`` (above ``Query``).
+
+On a tree already read or built:
+
+.. code-block:: cpp
+
+   sl::Node f = sl::negation(sl::atom("p"));
+   sl::Level needed = sl::levelOf(f);                    // Level::SL1
+   if (auto e = sl::check(f, sl::Level::SL0))            // the first construct above
+       std::cerr << e->toString() << "\n";
+
+``levelName(level)`` returns ``SL0``, ``SL1``, ``query`` or ``SL2``;
+``levelFromName(name)`` does the reverse.
+
+.. note::
+
+   In the standard, ``=``, variables and ``iota``, ``all``, ``any`` belong to
+   SL2. ``Level::Query`` is not a level of the standard: it is a practical step
+   between SL1 and SL2.
 
 Reading and printing
 --------------------
@@ -217,8 +279,9 @@ holds:
    * - Field
      - Content
    * - ``code``
-     - ``syntax`` (malformed text), ``unsupported`` (a construct of the table
-       above), ``too-large`` or ``too-deep`` (see `Limits`_)
+     - ``syntax`` (malformed text), ``unsupported`` (a construct above the
+       requested level, see `Choosing a level`_), ``too-large`` or ``too-deep``
+       (see `Limits`_)
    * - ``construct``
      - with ``unsupported``: the construct (``forall``, ``B``, ``;``...)
    * - ``line``, ``column``
@@ -227,6 +290,17 @@ holds:
      - the reason, in plain words
    * - ``toString()``
      - all of it: ``code [construct], ligne L, colonne C : message``
+
+The text is read by a parser generated by Flex and Bison
+(``src/content/fipa_sl.l`` and ``fipa_sl.y``), whose grammar follows that of the
+standard rule by rule. It has no global state: several threads can read at the
+same time. A syntax error says what was expected ("forall takes a variable and
+a formula", "a term is expected, not a formula", "missing closing
+parenthesis") ::
+
+   syntax, ligne 1, colonne 10 : forall attend une variable et une formule
+   syntax, ligne 1, colonne 6 : un terme est attendu, pas une formule (not)
+   syntax, ligne 1, colonne 12 : parenthèse fermante manquante
 
 The tree
 ~~~~~~~~
@@ -264,6 +338,9 @@ text read.
    * - ``Action``
      - ``(action bob (open door))``
      - ``children[0]`` the agent, ``children[1]`` the term
+   * - ``ActionSequence``, ``ActionAlternative``
+     - ``(; a b)``, ``(| a b)``
+     - two ``children``: actions
    * - ``True``, ``False``
      - ``true``
      -
@@ -273,18 +350,24 @@ text read.
    * - ``Equals``, ``Result``
      - ``(= a b)``
      - two ``children``
-   * - ``Done``
-     - ``(done (action ...))``
-     - ``children[0]`` the action
-   * - ``Not``, ``And``, ``Or``
+   * - ``Done``, ``Feasible``
+     - ``(done (action ...))``, ``(feasible (action ...) p)``
+     - ``children[0]`` the action; if there is one, ``children[1]`` the formula
+   * - ``Not``, ``And``, ``Or``, ``Implies``, ``Equiv``
      - ``(and p q)``
      - one or two formulas
+   * - ``Forall``, ``Exists``
+     - ``(forall ?x (p ?x))``
+     - ``children[0]`` the variable, ``children[1]`` the formula
+   * - ``Believes``, ``Uncertain``, ``Intends``, ``PersistentGoal``
+     - ``(B bob p)``, ``(U bob p)``, ``(I bob p)``, ``(PG bob p)``
+     - ``children[0]`` the agent, ``children[1]`` the formula
    * - ``Iota``, ``All``, ``Any``
      - ``(all ?x (p ?x))``
      - ``children[0]`` the term, ``children[1]`` the formula
 
 ``isTerm()``, ``isFormula()`` and ``isIdentifying()`` tell which family a node
-belongs to. Two trees are equal (``==``) when they have the same shape;
+belongs to; ``isAction()`` recognises an action, a sequence or a choice. Two trees are equal (``==``) when they have the same shape;
 positions do not count. ``sl::asAgent(node)`` returns the ``AgentIdentifier``
 of an ``(agent-identifier ...)`` term.
 
@@ -301,8 +384,8 @@ Canonical form
   ending with ``\`` is written in the byte-length form ``#n"bytes``, the only
   one that reads back identically;
 - a predicate, proposition or function symbol without quotes when it is a
-  non-reserved word, quoted otherwise; a constant keeps its quotes (``"a"``
-  stays a string).
+  non-reserved word, quoted otherwise (``-`` is not a word: ``(- 3 1)`` is
+  printed ``("-" 3 1)``); a constant keeps its quotes (``"a"`` stays a string).
 
 Reading a canonical text then printing it gives the same text back, byte for
 byte. For any tree, reading the printed text then printing it gives the same
@@ -320,9 +403,10 @@ Limits
 
 A longer content is refused before being read (``too-large``); a more deeply
 nested one is refused at the parenthesis too many (``too-deep``). The
-parentheses of the content count: ``((p (f a)))`` has a depth of 3. The reader
-is recursive, with a call depth equal to that of the parentheses: keep
-``max_depth`` modest.
+parentheses of the content count: ``((p (f a)))`` has a depth of 3. The depth
+is counted by the lexer; the parser's stack is on the heap, not on the call
+stack. The tree, however, is walked by recursive functions (``print()``,
+``==``, ``levelOf()``): keep ``max_depth`` modest.
 
 Building
 --------
@@ -360,12 +444,23 @@ Building
      - ``(f :name a)``
    * - ``action(agent, term)``, ``agent(aid)``
      - ``(action ...)``, ``(agent-identifier :name ...)``
+   * - ``actionSequence(a, b)``, ``actionAlternative(a, b)``
+     - ``(; a b)``, ``(| a b)``
    * - ``atom("p")``, ``atom("p", {terms})``, ``truth(true)``
      - ``p``, ``(p a)``, ``true``
    * - ``equals(a, b)``, ``result(a, b)``, ``done(action)``
      - ``(= a b)``, ``(result a b)``, ``(done ...)``
    * - ``negation(f)``, ``conjunction(f, g)``, ``disjunction(f, g)``
      - ``(not f)``, ``(and f g)``, ``(or f g)``
+   * - ``implies(f, g)``, ``equiv(f, g)``
+     - ``(implies f g)``, ``(equiv f g)``
+   * - ``forall(variable("x"), f)``, ``exists(variable("x"), f)``
+     - ``(forall ?x f)``, ``(exists ?x f)``
+   * - ``believes(agent, f)``, ``uncertain(agent, f)``, ``intends(agent, f)``,
+       ``persistentGoal(agent, f)``
+     - ``(B agent f)``, ``(U agent f)``, ``(I agent f)``, ``(PG agent f)``
+   * - ``feasible(action)``, ``feasible(action, f)``, ``done(action, f)``
+     - ``(feasible ...)``, ``(feasible ... f)``, ``(done ... f)``
    * - ``iota(t, f)``, ``all(t, f)``, ``any(t, f)``
      - ``(iota ?x f)``...
 
@@ -431,18 +526,23 @@ Automatic refusal
 
 ``languages().add(sl::language())`` adds ``fipa-sl`` to the agent's language
 registry (see "Content languages" in :doc:`protocols`). From then on, the
-participants of every protocol answer ``NOT_UNDERSTOOD`` to a ``fipa-sl``
-content outside the subset, without calling your code ::
+participants of every protocol answer ``NOT_UNDERSTOOD`` to a malformed
+``fipa-sl`` content, without calling your code ::
 
-   (invalid-content unsupported B, ligne 1, colonne 3 : opérateur modal B pas encore pris en charge)
+   (invalid-content syntax, ligne 1, colonne 24 : parenthèse fermante manquante)
 
-Your own limits are given when registering:
+A level and your own limits are given when registering:
 
 .. code-block:: cpp
 
    sl::Limits limits;
    limits.max_bytes = 4096;
-   languages().add(sl::language(limits));        // in setup()
+   languages().add(sl::language(limits));                      // in setup(): the whole language
+   // or: languages().add(sl::language(sl::Level::SL1, limits));
+
+With a level, a well-formed content above it is refused in the same way ::
+
+   (invalid-content unsupported B, ligne 1, colonne 3 : opérateur modal B hors du niveau SL1)
 
 Nothing is registered by default: an agent that does not add the language keeps
 receiving any content labelled ``fipa-sl`` as it is, free text included.
@@ -450,11 +550,12 @@ receiving any content labelled ``fipa-sl`` as it is, free text included.
 Examples file
 -------------
 
-``tests/data/fipa-sl/examples.txt`` gathers more than two hundred contents,
-accepted and refused: every construct, every refusal, the limits, the escapes.
-``tests/test_fipa_sl.cpp`` runs them all. The file is read line by line from
-any language: another program can take it as it is to check that the contents
-it writes or reads stay inside the subset. Its comments are in French.
+``tests/data/fipa-sl/examples.txt`` gathers more than three hundred contents,
+accepted and refused: every construct of SL0, SL1 and SL2, every refusal, the
+levels, the limits, the escapes. ``tests/test_fipa_sl.cpp`` runs them all, and
+reads every accepted content again at each level. The file is read line by line
+from any language: another program can take it as it is to check the contents
+it writes or reads. Its comments are in French.
 
 .. code-block:: text
 
@@ -469,9 +570,15 @@ it writes or reads stay inside the subset. Its comments are in French.
    > ((say "hello"))
 
    case forall
-   refuse unsupported forall
-   at 1:3
+   accept
+   needs SL2
    | ((forall ?x (p ?x)))
+
+   case sl1-forall-nested
+   refuse unsupported forall
+   level SL1
+   at 1:10
+   | ((and p (forall ?x (q ?x))))
 
    case depth-limit-3-over
    refuse too-deep
@@ -494,6 +601,13 @@ it writes or reads stay inside the subset. Its comments are in French.
    * - ``refuse <code> [<construct>]``
      - the content is refused, with this code; with ``unsupported``, the
        construct at fault
+   * - ``level <level>``
+     - optional: the level the content is read at, ``SL0``, ``SL1``, ``query``
+       or ``SL2``; otherwise ``SL2``, the whole language
+   * - ``needs <level>``
+     - optional, after ``accept``: the lowest level that accepts this content;
+       at a narrower level it is refused with ``unsupported``. Otherwise
+       ``SL0``
    * - ``limits depth=N bytes=N``
      - optional: limits for this case; otherwise the defaults
    * - ``at L:C``

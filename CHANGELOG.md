@@ -8,6 +8,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Ajouté
+- FIPA-SL en entier : SL0, SL1 et SL2 de la norme SC00008I. En plus de ce qui était lu, `sl::parse` accepte `implies`, `equiv`, `forall`, `exists`, les opérateurs modaux `B`, `U`, `I`, `PG`, `feasible`, `done` suivi d'une formule, les suites d'actions `;` et les choix `|`. L'arbre (`sl::Node`) a les types correspondants, et les constructeurs `implies`, `equiv`, `forall`, `exists`, `believes`, `uncertain`, `intends`, `persistentGoal`, `feasible`, `done(action, formule)`, `actionSequence`, `actionAlternative`. C'est toujours la syntaxe qui est suivie, pas la sémantique.
+- Niveaux de FIPA-SL (`sl::Level`) : `SL0`, `SL1`, `Query` (SL1 plus `=`, les variables, `iota`, `all`, `any` : le sous-ensemble de gAgent 3.6.0) et `SL2` (tout, le défaut). `sl::parse(texte, niveau)` et `sl::language(niveau)` refusent ce qui dépasse le niveau, avec le code `unsupported` et le nom de la construction. `sl::levelOf` donne le plus petit niveau d'un arbre, `sl::check` la première construction au-dessus d'un niveau.
+- `(- a b)` : `-` est lu en tête d'un terme fonctionnel, comme les autres opérateurs arithmétiques de la norme.
+- `tests/data/fipa-sl/examples.txt` : plus de trois cents contenus, avec deux lignes nouvelles dans le format, `level` (le niveau auquel un cas est lu) et `needs` (le plus petit niveau qui l'accepte).
 - DF et AMS par messages FIPA (SC00023K), en plus du protocole texte qui ne change pas : deux agents d'accueil, `df` et `ams`, reçoivent des demandes en protocole `fipa-request`, langue `fipa-sl`, ontologie `fipa-agent-management`, et répondent `AGREE` puis `INFORM` ou `FAILURE`, ou bien `REFUSE` ou `NOT_UNDERSTOOD`, avec les erreurs de la norme. `agentplatform --fipa` les lance ; sans cette option, rien ne change.
 - Ontologie `fipa-agent-management` (`gagent/fipa/AgentManagement.hpp`, espace de noms `fipa`) : `DfAgentDescription`, `ServiceDescription`, `Property`, `AmsAgentDescription`, `SearchConstraints`, `ApDescription`, chacun avec sa lecture et son écriture en FIPA-SL. Une description d'agent porte des listes de langues, d'ontologies et de protocoles, pour l'agent et pour chaque service.
 - DF : `register`, `deregister`, `modify`, `search`, avec durée de vie (`lease-time`) et `max-results`. Une seule recherche rend les agents qui correspondent à un modèle, avec toutes leurs compétences (leurs services) et leurs propriétés. Abonnement par `fipa-subscribe` : l'abonné est prévenu quand un agent qui correspond arrive, change ou part.
@@ -18,6 +22,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - En simulation : `fipa::DfAgent` et `fipa::AmsAgent` avec les annuaires en mémoire `MemoryDfDirectory` et `MemoryAmsDirectory` (`gagent/fipa/Agents.hpp`, `Directory.hpp`).
 - `SubscribeInitiator::prepareSubscribe()` : complète le `SUBSCRIBE` avant l'envoi, comme `RequestInitiator::prepareRequest()`.
 - `tests/data/fipa-agent-management/examples.txt` : un scénario de plus de cinquante demandes au DF et à l'AMS avec leurs réponses attendues, joué par `test_fipa_management`. `test_fipa_platform` joue les mêmes échanges sur une vraie plateforme.
+
+### Modifié
+- Le lecteur de FIPA-SL est engendré par Flex et Bison (`src/content/fipa_sl.l`, `fipa_sl.y`), comme celui de l'ACL ; le lecteur écrit à la main est supprimé. La grammaire reprend celle de la norme règle par règle. L'analyseur n'a pas d'état global : plusieurs threads lisent en même temps. Bison 3.6 ou plus récent est nécessaire à la compilation.
+- `sl::parse(texte)` et `sl::language()` acceptent maintenant toute la langue : un contenu avec `forall`, `B`, `;`... n'est plus refusé. Pour retrouver le comportement de gAgent 3.6.0, donner le niveau : `sl::parse(texte, sl::Level::Query)`, `sl::language(sl::Level::Query)`.
+- Messages de refus : `unsupported forall ... : quantificateur forall hors du niveau SL1` remplace `... pas encore pris en charge`. Un mot réservé de SL2 mal placé (`((not B))`, `((p (B bob q)))`) est une erreur `syntax`, à la même position.
 
 ## [3.6.0] - 2026-12-19
 

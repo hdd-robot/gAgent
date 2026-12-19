@@ -93,6 +93,10 @@ Le parser est généré automatiquement par **Bison LALR(1)** + **Flex** en mode
                 +- FipaAclDriver orchestre lexer + parser
                    -> ACLMessage::parse(string) retourne std::optional<ACLMessage>
 
+Le contenu des messages en FIPA-SL a son propre parser, généré de la même
+façon (``src/content/fipa_sl.y`` et ``fipa_sl.l``, pilotés par ``SLDriver``,
+derrière ``sl::parse``) : voir :doc:`fipa_sl`.
+
 Format d'un message FIPA ACL
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 

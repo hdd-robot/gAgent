@@ -93,6 +93,10 @@ The parser is generated automatically by **Bison LALR(1)** + **Flex** in C++ mod
                 +- FipaAclDriver drives lexer + parser
                    -> ACLMessage::parse(string) returns std::optional<ACLMessage>
 
+FIPA-SL message contents have their own parser, generated the same way
+(``src/content/fipa_sl.y`` and ``fipa_sl.l``, driven by ``SLDriver``, behind
+``sl::parse``): see :doc:`fipa_sl`.
+
 Format of a FIPA ACL message
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
