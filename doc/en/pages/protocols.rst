@@ -683,6 +683,16 @@ What the protocols do when the exchange does not follow the diagram:
 - **Cancellation and ``:reply-to``**: the confirmation or refusal of a
   ``CANCEL`` goes to whoever sent the ``CANCEL`` (or to its ``:reply-to``),
   not to the receivers designated by the original request.
+- **CANCEL without a request in progress** (Request, Request-When): for a
+  conversation the participant has never seen, it answers ``FAILURE``,
+  ``(unknown-conversation)``, and the canceller does not wait for its
+  timeout; for a conversation already finished, it does not answer, the
+  reply already sent is enough. The participant remembers its last 256
+  conversations for this.
+- **Message that arrives after its ``:reply-by``**: a late ``CFP``,
+  ``PROPOSE`` or ``SUBSCRIBE`` is ignored, with the ``request_expired``
+  trace; a deferred proposal or task is dropped at the deadline
+  (``handleExpired()``).
 - **Addressing oneself**: an initiator only claims the replies of its
   conversation, not the act that opens it; an agent can therefore be both
   initiator and participant of the same conversation.

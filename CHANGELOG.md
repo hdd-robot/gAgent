@@ -15,12 +15,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `RequestWhenInitiator::setCancelOnTimeout()` : envoyer `CANCEL` avant d'abandonner au délai.
 - `handleExpired()` chez les participants de Request et de Request-When, `ContractNetInitiator::handleResultTimeout()`, `SubscribeInitiator::handleFailure()`.
 - `ProxyParticipant::Options::sub_condition_timeout_ms` : attente de la condition d'un `REQUEST_WHEN` transmis par un courtier (0 : sans limite).
+- `FipaAMS::releaseWhenDone()`, comme pour `FipaDF` : les appels sont libérés par l'agent dès leur fin.
+- `handleExpired()` chez `ContractNetParticipant` et `ProposeResponder` ; `protocols::RecentConversations` et `arrivedTooLate()` (`gagent/protocols/Reply.hpp`).
 - `DfAgent::Options::privileged` et `registry` ; `FipaDF::releaseWhenDone()` ; `sl::isLanguageName()` et `ContentLanguage::aliases()`.
 - `tests/test_mailbox.cpp`.
 
 ### Modifié
 - File des messages non réclamés bornée à 1000 messages par défaut ; au-delà, le plus ancien est jeté avec la trace `acl_drop`. Ordre de priorité : `setUnclaimedLimit()`, puis `unclaimed_limit` du fichier de configuration, puis 1000.
 - `:reply-by` en date FIPA est appliqué : délai de première réponse des initiateurs de Request et de Request-When, fin de vie d'une demande différée ou gardée chez leurs participants, délai des offres du Contract Net.
+- `:reply-by` chez les participants de Contract Net, Propose et Subscribe : un `CFP`, une `PROPOSE` ou un `SUBSCRIBE` arrivé après son échéance est ignoré (trace `request_expired`) ; une offre différée de Propose et une tâche différée du Contract Net sont abandonnées à l'échéance.
+- Request et Request-When : un `CANCEL` pour une conversation jamais vue reçoit `FAILURE`, `(unknown-conversation)` ; pour une conversation déjà finie, toujours pas de réponse.
+- `agentplatform --ip` : en mode master, l'AMS et le DF n'écoutent en TCP que sur cette adresse ; en mode esclave, le serveur de contrôle aussi, et les connexions vers le master partent de cette adresse. Sans `--ip`, rien ne change (toutes les interfaces).
 - Le recruteur ne transmet plus `CFP`, `SUBSCRIBE` ni `PROPOSE` (`unsupported-act`), comme le courtier ; `canForward()` se surcharge.
 - Un `CFP` ou un `SUBSCRIBE` sans `:conversation-id` reçoit `REFUSE`. `MessageTemplate::conversation("")` ne réclame plus rien.
 - Subscribe : le publisher confirme toujours un `CANCEL` par un `INFORM` ; l'abonné finit donc dès cette confirmation.

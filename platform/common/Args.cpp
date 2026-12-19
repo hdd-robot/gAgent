@@ -38,7 +38,8 @@ int Args::argsUsageAgentPlatform(int argc, char** argv, Args* args)
         ("slave", po::value<std::string>(),
             "Démarre en mode esclave, ex: --slave 192.168.1.10:40011")
         ("ip",   po::value<std::string>(),
-            "Adresse IP de cette machine (auto-détectée si absent)")
+            "Adresse IP de cette machine (auto-détectée si absent) ; donnée, les"
+            " serveurs TCP (AMS, DF, contrôle) n'écoutent que sur elle")
         ("port", po::value<std::string>(),
             "Port AMS (défaut 40011, DF = port+1)")
         ("control-port", po::value<int>(),

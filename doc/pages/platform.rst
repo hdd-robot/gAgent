@@ -55,6 +55,22 @@ ou ``/tmp/gagent_<instance>.cfg``), sous la forme ``unclaimed_limit=1000`` ;
 valeur nulle, négative ou illisible laisse 1000, avec la trace
 ``config_invalid``. ``Agent::setUnclaimedLimit()`` passe avant le fichier.
 
+Cluster : adresse d'écoute
+~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. code-block:: bash
+
+   ./agentplatform --master --ip 192.168.1.10 --port 40011
+   ./agentplatform --slave 192.168.1.10:40011 --ip 192.168.1.20
+
+Avec ``--ip``, les serveurs TCP n'écoutent que sur cette adresse : l'AMS et
+le DF du master, et le serveur de contrôle de l'esclave. Les esclaves, et
+les agents des autres machines, joignent donc le master par cette adresse
+(celle de ``--slave``). Les connexions de l'esclave vers le master partent
+de son ``--ip`` : le master le voit sous l'adresse où il écoute. Sans
+``--ip``, l'adresse de la machine est détectée et les serveurs écoutent sur
+toutes les interfaces, comme avant. Les sockets Unix locaux ne changent pas.
+
 Plusieurs plateformes sur une machine
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 

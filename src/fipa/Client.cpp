@@ -134,7 +134,8 @@ protocols::RequestInitiator* FipaAMS::call(const std::string& function, std::vec
         }
         done(r);
     });
-    agent_->addBehaviour(b);
+    if (release_) agent_->addBehaviour(std::unique_ptr<Behaviour>(b));
+    else          agent_->addBehaviour(b);
     return b;
 }
 

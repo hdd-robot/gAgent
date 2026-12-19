@@ -408,6 +408,8 @@ public:
                 sendReply(this_agent, msg, refuse);
                 return;
             }
+            // Arrivé après son :reply-by : l'abonné n'attend plus l'accord.
+            if (arrivedTooLate(my_name_, msg, now())) return;
             bool accepted = handleSubscribe(msg);
             if (accepted) {
                 ACLMessage agree = msg.createReply(ACLMessage::Performative::AGREE);

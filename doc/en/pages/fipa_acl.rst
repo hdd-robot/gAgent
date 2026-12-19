@@ -240,8 +240,13 @@ safe: the initiator of Request and Request-When derives its first-reply
 timeout from it, the participant of these two protocols drops a deferred or
 kept request at that date (``handleExpired()``, ``request_expired`` trace, no
 reply), and the Contract Net initiator derives the proposal deadline from it,
-carried over to revised CFPs. Free text is not enforced. The participants of
-Contract Net, Propose and Subscribe do not enforce it.
+carried over to revised CFPs. On the participants of Contract Net, Propose
+and Subscribe, a ``CFP``, ``PROPOSE`` or ``SUBSCRIBE`` that arrives after its
+``:reply-by`` is ignored (its reply would no longer count); a deferred
+proposal of Propose, or a deferred task of Contract Net, is dropped at the
+deadline (``handleExpired()``). Free text is not enforced. In real time, an
+absolute date assumes the machines' clocks agree; a relative date does not
+depend on them.
 
 What is written, what is read
 -----------------------------

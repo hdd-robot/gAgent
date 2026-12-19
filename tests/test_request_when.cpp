@@ -216,7 +216,9 @@ public:
     /** Change un fait sans rien signaler : la période d'évaluation le verra. */
     void setQuietly(const std::string& f) { facts.insert("(" + f + ")"); }
 
+    std::string lastConversation;        // la dernière demande examinée
     bool acceptRequest(const ACLMessage& req, const RequestWhen&, std::string& why) override {
+        lastConversation = req.getConversationId();
         if (req.getSender().name != "mallory") return true;
         why = "unauthorised";
         return false;
@@ -911,6 +913,28 @@ static void test_lifetime()
         const Trace t = w.run(5000);
         same(events(t, "sans-agree"), "20 inform fait | 2010 inform fait",
              "REQUEST_WHENEVER : un INFORM sans AGREE lève le délai de la première réponse");
+    }
+    {
+        // CANCEL sans demande gardée : jamais vue, bob le dit ; déjà finie, il se tait.
+        World w;
+        w.start<When>(w.alice, 0, [&] { return new When(w.alice, "finie", act("ouvrir"), fact("jour")); });
+        w.learn(100, "jour");
+        auto cancel = [&](const std::string& conv) {
+            ACLMessage c(P::CANCEL);
+            c.setSender(AgentIdentifier{"dave"});
+            c.addReceiver(AgentIdentifier{"bob"});
+            c.setProtocol(FIPA_REQUEST_WHEN);
+            c.setConversationId(conv);
+            w.dave->transport().send("bob", c);
+        };
+        std::string done_conv;
+        w.bob->at_ms(50, [&] { done_conv = w.guard->lastConversation; });
+        w.dave->at_ms(500, [&] { cancel("jamais-vue"); });
+        w.dave->at_ms(600, [&] { cancel(done_conv); });
+        const Trace t = w.run(2000);
+        check(!done_conv.empty(), "la conversation d'alice est connue de bob");
+        same(events(t, "dave"), "520 failure de bob : (unknown-conversation)",
+             "CANCEL d'une conversation jamais vue : FAILURE ; d'une conversation finie : pas de réponse");
     }
 }
 

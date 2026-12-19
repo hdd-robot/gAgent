@@ -86,7 +86,8 @@ public:
     void serve(const std::string& socket_path);
 
     // Démarre le serveur TCP (boucle bloquante - à lancer dans un thread)
-    void serve_tcp(int port);
+    // ip vide : toutes les interfaces ; sinon cette adresse seulement.
+    void serve_tcp(int port, const std::string& ip = "");
 
 private:
     mutable std::mutex mutex_;

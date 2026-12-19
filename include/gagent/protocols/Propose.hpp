@@ -59,12 +59,14 @@
 #include <gagent/protocols/ConversationId.hpp>
 #include <gagent/protocols/LanguageCheck.hpp>
 #include <gagent/protocols/Reply.hpp>
+#include <gagent/utils/Logger.hpp>
 #include <gagent/protocols/SubConversations.hpp>
 
 #include <algorithm>
 #include <chrono>
 #include <deque>
 #include <map>
+#include <optional>
 #include <string>
 
 namespace gagent {
@@ -296,6 +298,13 @@ public:
         return s != Status::Accepted;
     }
 
+    /**
+     * L'échéance :reply-by d'une offre différée est passée sans décision :
+     * l'offre n'est plus en attente, aucune réponse n'est envoyée, et un
+     * respond() tardif rend faux.
+     */
+    virtual void handleExpired(const ACLMessage& /*proposal*/) {}
+
     // -- Décision différée ---------------------------------------------------
 
     /**
@@ -310,6 +319,7 @@ public:
         if (it == pending_.end()) return false;
         ACLMessage proposal = it->second;
         pending_.erase(it);
+        expiries_.erase(conversation_id);
         reply(proposal, accept, content);
         return true;
     }
@@ -323,20 +333,33 @@ public:
 
     void action() override {
         ensureClaimed();
+        expire();
         auto m = receive();
         if (!m) {
-            if (tick_ms_ > 0) block(std::chrono::milliseconds(tick_ms_));
-            else              block();
+            // Réveil au rythme de tick_ms, et à la prochaine échéance.
+            std::optional<time::TimePoint> next;
+            if (tick_ms_ > 0) next = now() + std::chrono::milliseconds(tick_ms_);
+            for (const auto& e : expiries_)
+                if (!next || e.second < *next) next = e.second;
+            if (next) blockUntil(*next);
+            else      block();
             return;
         }
 
         const std::string conv = m->getConversationId();
         if (m->getPerformative() == ACLMessage::Performative::PROPOSE) {
             if (answeredNotUnderstood(this_agent, my_name_, *m)) return;
+            // Arrivée après son :reply-by : la réponse ne compterait plus.
+            if (arrivedTooLate(my_name_, *m, now())) return;
             switch (evaluateProposal(*m)) {
             case Decision::Accept: reply(*m, true,  replyContent(*m, true));  break;
             case Decision::Reject: reply(*m, false, replyContent(*m, false)); break;
-            case Decision::Defer:  pending_[conv] = *m; remember(conv, Status::Pending); break;
+            case Decision::Defer:
+                pending_[conv] = *m;
+                remember(conv, Status::Pending);
+                // :reply-by : passé cette échéance, plus personne n'attend la décision.
+                if (const auto by = replyDeadline(*m, now())) expiries_[conv] = *by;
+                break;
             }
         } else if (m->getPerformative() == ACLMessage::Performative::CANCEL) {
             auto st = status_.count(conv) ? status_[conv] : Status::Unknown;
@@ -346,7 +369,7 @@ public:
             r.setSender(AgentIdentifier{my_name_});
             r.setProtocol(FIPA_PROPOSE);
             sendReply(this_agent, *m, r);
-            if (ok) pending_.erase(conv);
+            if (ok) { pending_.erase(conv); expiries_.erase(conv); }
         }
     }
 
@@ -361,6 +384,23 @@ private:
         if (!content.empty()) r.setContent(content);
         sendReply(this_agent, proposal, r);
         remember(proposal.getConversationId(), accept ? Status::Accepted : Status::Rejected);
+    }
+
+    /** Abandonne les offres différées dont l'échéance est passée. */
+    void expire() {
+        for (auto it = expiries_.begin(); it != expiries_.end();) {
+            if (now() < it->second) { ++it; continue; }
+            const std::string conv = it->first;
+            it = expiries_.erase(it);
+            auto p = pending_.find(conv);
+            if (p == pending_.end()) continue;
+            const ACLMessage proposal = std::move(p->second);
+            pending_.erase(p);
+            remember(conv, Status::Rejected);
+            LOG_JSON("request_expired", {"agent", my_name_},
+                     {"from", proposal.getSender().name}, {"conv", conv});
+            handleExpired(proposal);
+        }
     }
 
     /** Le CANCEL d'une offre, même sans champ :protocol. */
@@ -407,6 +447,7 @@ private:
     bool        claimed_ = false;
     std::map<std::string, ACLMessage> pending_;   // offres différées
     std::map<std::string, Status>     status_;    // état connu de chaque offre
+    std::map<std::string, time::TimePoint> expiries_;   // offres différées avec :reply-by
     std::deque<std::string>           answered_;  // offres répondues, de la plus ancienne à la plus récente
 
 public:

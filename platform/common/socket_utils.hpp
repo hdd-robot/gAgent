@@ -7,6 +7,8 @@
 
 #include <string>
 #include <sys/socket.h>
+#include <netinet/in.h>
+#include <arpa/inet.h>
 #include <sys/time.h>
 #include <cstddef>
 #include <unistd.h>
@@ -66,6 +68,14 @@ inline std::string read_command(int fd)
     std::string line = readline_fd(fd, 256 * 1024);
     set_read_timeout(fd, 0);
     return line;
+}
+
+/* Adresse d'écoute ou d'origine d'un socket TCP : <ip>, ou toutes les
+ * interfaces si <ip> est vide. Faux si <ip> n'est pas une adresse IPv4. */
+inline bool set_ipv4(struct sockaddr_in& addr, const std::string& ip)
+{
+    if (ip.empty()) { addr.sin_addr.s_addr = htonl(INADDR_ANY); return true; }
+    return ::inet_pton(AF_INET, ip.c_str(), &addr.sin_addr) == 1;
 }
 
 /* Écrit une chaîne sur le fd. */

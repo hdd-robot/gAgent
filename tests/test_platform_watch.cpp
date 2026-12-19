@@ -302,12 +302,12 @@ static void test_local()
 
 // -- 6. Cluster --------------------------------------------------------------------
 
-static std::string tcp(int port, const std::string& cmd)
+static std::string tcp(int port, const std::string& cmd, const char* ip = "127.0.0.1")
 {
     int fd = ::socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0);
     struct sockaddr_in a{};
     a.sin_family = AF_INET; a.sin_port = htons(uint16_t(port));
-    a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    ::inet_pton(AF_INET, ip, &a.sin_addr);
     struct timeval tv { 2, 0 };
     ::setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
     std::string out;
@@ -344,14 +344,32 @@ static void test_cluster()
     const int port = free_ports();
     const std::string inst = "tc" + std::to_string(::getpid());
     const std::string slave_ip = "127.0.0.3";
+    const char* const master_ip = "127.0.0.2";
+    // Avec --ip, le master n'écoute que sur cette adresse : tout passe par elle.
+    auto tcp = [&](int p, const std::string& cmd) { return ::tcp(p, cmd, master_ip); };
     const pid_t master = start_platform(inst + "m", {"--master", "--ip", "127.0.0.2",
                                                      "--port", std::to_string(port)});
     check(wait_for([&] { return tcp(port, "LIST").rfind("OK", 0) == 0 &&
                                 tcp(port + 1, "SEARCH *").rfind("OK", 0) == 0; }), "master prêt");
-    const pid_t slave = start_platform(inst + "s", {"--slave", "127.0.0.1:" + std::to_string(port),
+    const pid_t slave = start_platform(inst + "s", {"--slave", std::string(master_ip) + ":" + std::to_string(port),
                                                     "--ip", slave_ip,
                                                     "--control-port", std::to_string(port + 2)});
     check(wait_for([&] { return tcp(port, "LIST_SLAVES").rfind("OK 1", 0) == 0; }), "esclave connecté");
+    check(::tcp(port, "LIST").empty() && ::tcp(port + 1, "SEARCH *").empty(),
+          "--ip : l'AMS et le DF du master n'écoutent que sur cette adresse");
+    check(tcp(port, "LIST_SLAVES").find(slave_ip) != std::string::npos,
+          "le master voit l'esclave sous l'adresse de son --ip");
+    auto control_open = [&](const char* ip) {
+        int fd = ::socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0);
+        struct sockaddr_in a{};
+        a.sin_family = AF_INET; a.sin_port = htons(uint16_t(port + 2));
+        ::inet_pton(AF_INET, ip, &a.sin_addr);
+        const bool ok = ::connect(fd, reinterpret_cast<sockaddr*>(&a), sizeof(a)) == 0;
+        ::close(fd);
+        return ok;
+    };
+    check(wait_for([&] { return control_open(slave_ip.c_str()); }) && !control_open("127.0.0.1"),
+          "--ip : le serveur de contrôle de l'esclave n'écoute que sur cette adresse");
 
     auto enroll = [&](const std::string& name, int pid) {
         tcp(port, "REGISTER " + name + " " + std::to_string(pid) + " tcp://x " + slave_ip);
@@ -379,6 +397,15 @@ static void test_cluster()
     stop_process(master);
     ::unlink(("/tmp/gagent_" + inst + "m.cfg").c_str());
     ::unlink(("/tmp/gagent_" + inst + "s.cfg").c_str());
+
+    // Sans --ip : toutes les interfaces, comme avant.
+    const int port2 = free_ports();
+    const pid_t open_master = start_platform(inst + "o", {"--master", "--port", std::to_string(port2)});
+    check(wait_for([&] { return ::tcp(port2, "LIST").rfind("OK", 0) == 0 &&
+                                ::tcp(port2, "LIST", master_ip).rfind("OK", 0) == 0; }),
+          "sans --ip : le master écoute sur toutes les interfaces");
+    stop_process(open_master);
+    ::unlink(("/tmp/gagent_" + inst + "o.cfg").c_str());
 }
 
 int main()

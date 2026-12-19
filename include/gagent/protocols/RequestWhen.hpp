@@ -770,6 +770,7 @@ private:
             LOG_JSON("request_duplicate", {"agent", my_name_}, {"conv", conv});
             return;   // déjà gardée
         }
+        recent_.add(conv);
         // L'action est celle d'un autre agent : ce n'est pas à nous de la faire.
         if (const auto actor = foreignActor(content->action)) {
             answer(msg, ACLMessage::Performative::REFUSE, "(unexpected-actor " + *actor + ")");
@@ -853,8 +854,13 @@ private:
     void onCancel(const ACLMessage& msg) {
         const std::string conv = msg.getConversationId();
         Pending* e = find(conv);
-        // Inconnue ou déjà finie : le résultat a croisé le CANCEL et suffit.
-        if (!e) return;
+        if (!e) {
+            // Déjà finie : le résultat a croisé le CANCEL et suffit.
+            if (recent_.has(conv)) return;
+            // Jamais vue : rien à annuler, celui qui annule le sait tout de suite.
+            answer(msg, ACLMessage::Performative::FAILURE, "(unknown-conversation)");
+            return;
+        }
         if (!e->running) {
             const ACLMessage request = e->request;
             drop(conv);
@@ -871,6 +877,7 @@ private:
     }
 
     std::vector<Pending>     pending_;          // dans l'ordre d'arrivée
+    RecentConversations      recent_;           // pour un CANCEL sans demande gardée
     std::atomic<std::size_t> count_{0};
     std::atomic<bool>        changed_{false};
     DeferredReplies          deferred_;

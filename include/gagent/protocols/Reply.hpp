@@ -23,7 +23,12 @@
 
 #include <gagent/time/Clock.hpp>
 
+#include <gagent/utils/Logger.hpp>
+
 #include <chrono>
+#include <cstddef>
+#include <deque>
+#include <set>
 #include <optional>
 #include <string>
 #include <vector>
@@ -73,6 +78,44 @@ inline std::optional<time::TimePoint> replyDeadline(const ACLMessage& msg, time:
     if (!by) return std::nullopt;
     return now + std::chrono::duration_cast<time::Duration>(*by - wall);
 }
+
+/**
+ * Vrai si <msg> est arrivé après son :reply-by (date FIPA) : sa réponse ne
+ * compterait plus, le participant l'ignore. Trace request_expired.
+ */
+inline bool arrivedTooLate(const std::string& agent, const ACLMessage& msg, time::TimePoint now)
+{
+    const auto by = replyDeadline(msg, now);
+    if (!by || now < *by) return false;
+    LOG_JSON("request_expired", {"agent", agent}, {"from", msg.getSender().name},
+             {"conv", msg.getConversationId()}, {"reason", "late"});
+    return true;
+}
+
+/**
+ * Les dernières conversations qu'un participant a vues, en nombre borné :
+ * de quoi distinguer, pour un CANCEL sans demande en cours, une conversation
+ * déjà finie (le résultat a croisé le CANCEL) d'une conversation jamais vue.
+ */
+class RecentConversations {
+public:
+    static constexpr std::size_t MAX = 256;
+
+    void add(const std::string& conv) {
+        if (conv.empty() || !known_.insert(conv).second) return;
+        order_.push_back(conv);
+        while (order_.size() > MAX) {
+            known_.erase(order_.front());
+            order_.pop_front();
+        }
+    }
+    bool has(const std::string& conv) const { return known_.count(conv) != 0; }
+    std::size_t size() const { return order_.size(); }
+
+private:
+    std::deque<std::string> order_;   // de la plus ancienne à la plus récente
+    std::set<std::string>   known_;
+};
 
 } // namespace protocols
 } // namespace gagent

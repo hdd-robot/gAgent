@@ -615,6 +615,13 @@ public:
     virtual void handleDeferred(const ACLMessage& /*accept*/) {}
 
     /**
+     * L'échéance :reply-by de l'ACCEPT_PROPOSAL est passée avant le résultat
+     * d'une tâche différée : arrêter le travail. Aucun résultat n'est envoyé,
+     * et un respond() tardif rend faux.
+     */
+    virtual void handleExpired(const ACLMessage& /*accept*/) {}
+
+    /**
      * CANCEL pendant une tâche différée. Vrai : le travail va s'arrêter,
      * confirmCancel() doit suivre (ou respond() s'il a fini entre-temps) ;
      * faux (défaut) : refusé (FAILURE), le travail continue.
@@ -680,6 +687,8 @@ public:
                     sendReply(this_agent, msg, refuse);
                     continue;
                 }
+                // Arrivé après son :reply-by : une offre ne compterait plus.
+                if (arrivedTooLate(my_name_, msg, now())) continue;
 
                 ACLMessage resp = prepareProposal(msg);
                 resp.setSender(AgentIdentifier{my_name_});
@@ -734,6 +743,9 @@ public:
                     deferred_.open(msg);
                     if (decide(msg) == Decision::Defer) {
                         state_ = State::EXECUTING;
+                        // :reply-by : passé cette échéance, plus personne n'attend le résultat.
+                        accept_       = msg;
+                        task_expires_ = replyDeadline(msg, now());
                         handleDeferred(msg);
                         return;   // pas de block() : résultat peut-être déjà prêt
                     }
@@ -757,6 +769,7 @@ public:
                         finish();
                         return;
                     }
+                    if (arrivedTooLate(my_name_, msg, now())) continue;   // ronde déjà close
                     ACLMessage resp = prepareProposal(msg);
                     resp.setSender(AgentIdentifier{my_name_});
                     resp.setConversationId(conv_id_);
@@ -796,7 +809,16 @@ public:
                 no.setSender(AgentIdentifier{my_name_});
                 sendReply(this_agent, *opt, no);   // à celui qui annule
             }
-            block();   // respond() et confirmCancel() réveillent
+            if (task_expires_ && now() >= *task_expires_ && deferred_.expire(conv_id_)) {
+                LOG_JSON("request_expired", {"agent", my_name_},
+                         {"from", accept_.getSender().name}, {"conv", conv_id_});
+                handleExpired(accept_);
+                finish();
+                return;
+            }
+            // respond() et confirmCancel() réveillent ; sinon l'échéance.
+            if (task_expires_) blockUntil(*task_expires_);
+            else               block();
             return;
         }
         }
@@ -849,6 +871,8 @@ private:
     std::vector<std::string> initiator_;
     std::optional<time::TimePoint> deadline_;
     DeferredReplies deferred_;
+    ACLMessage      accept_;                         // l'attribution d'une tâche différée
+    std::optional<time::TimePoint> task_expires_;    // son :reply-by
 };
 
 } // namespace protocols

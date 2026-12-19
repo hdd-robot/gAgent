@@ -556,6 +556,129 @@ static void test_irregular()
               "état des offres répondues borné (" + std::to_string(yes->knownCount()) + " après "
                   + std::to_string(many + 1) + " offres)");
     }
+    // Un message écrit à la main, de `from` à `to`.
+    auto raw = [](Puppet* from, const std::string& to, Perf p, const std::string& conv,
+                  const std::string& protocol, const std::string& reply_by = "") {
+        ACLMessage m(p);
+        m.setSender(AgentIdentifier{from->me});
+        m.addReceiver(AgentIdentifier{to});
+        m.setConversationId(conv);
+        m.setProtocol(protocol);
+        m.setReplyWith("rw-" + conv);
+        if (!reply_by.empty()) m.setReplyBy(reply_by);
+        from->this_agent->transport().send(to, m);
+    };
+    const std::string past = "-00000000T000001000", in_300ms = "+00000000T000000300";
+    {
+        // Request : CANCEL d'une conversation jamais vue -> FAILURE ; d'une
+        // conversation déjà répondue -> rien (la réponse suffit).
+        struct Server : RequestParticipant {
+            using RequestParticipant::RequestParticipant;
+            ACLMessage handleRequest(const ACLMessage& req) override {
+                ACLMessage r = req.createReply(Perf::INFORM);
+                r.setContent("fait");
+                return r;
+            }
+        };
+        Puppet* client = nullptr;
+        Node ns("serveur", [&](Agent* a) { a->addBehaviour(new Server(a, "serveur")); });
+        Node nc("client", [&](Agent* a) { a->addBehaviour(client = new Puppet(a, "client")); });
+        std::string failure_text;
+        SimExecutor sim(sim_options());
+        sim.add(ns); sim.add(nc);
+        sim.schedule(at(5), [&] {
+            client->on = [&](Puppet&, const ACLMessage& m) {
+                if (m.getPerformative() == Perf::FAILURE) failure_text = m.getContent() + "/" + m.getInReplyTo();
+            };
+        });
+        sim.schedule(at(10), [&] { raw(client, "serveur", Perf::CANCEL, "jamais", "fipa-request"); });
+        sim.schedule(at(20), [&] { raw(client, "serveur", Perf::REQUEST, "r1", "fipa-request"); });
+        sim.schedule(at(30), [&] { raw(client, "serveur", Perf::CANCEL, "r1", "fipa-request"); });
+        sim.runUntil(at(500));
+        check(client->log == "failure@12 inform@22 " && failure_text == "(unknown-conversation)/rw-jamais",
+              "Request : CANCEL jamais vu -> FAILURE, CANCEL d'une demande déjà répondue -> pas de réponse ("
+                  + client->log + ")");
+    }
+    {
+        // Contract Net, participant : CFP arrivé après son :reply-by ignoré ;
+        // tâche différée abandonnée au :reply-by de l'ACCEPT_PROPOSAL.
+        struct Worker : ContractNetParticipant {
+            std::string log; bool late_answer = true;
+            Worker(Agent* a) : ContractNetParticipant(a, "ouvrier", 5000) {}
+            ACLMessage prepareProposal(const ACLMessage& cfp) override {
+                ACLMessage p = cfp.createReply(Perf::PROPOSE); p.setContent("10"); return p;
+            }
+            ACLMessage executeTask(const ACLMessage& a) override { return a.createReply(Perf::INFORM); }
+            Decision decide(const ACLMessage&) override { return Decision::Defer; }
+            void handleExpired(const ACLMessage& a) override {
+                log += "expire:" + a.getConversationId() + "@" + std::to_string(ms(now())) + " ";
+            }
+        };
+        Worker* worker = nullptr; Puppet* boss = nullptr;
+        Node nw("ouvrier", [&](Agent* a) { a->addBehaviour(worker = new Worker(a)); });
+        Node nb("chef", [&](Agent* a) { a->addBehaviour(boss = new Puppet(a, "chef")); });
+        SimExecutor sim(sim_options());
+        sim.add(nw); sim.add(nb);
+        sim.schedule(at(10), [&] { raw(boss, "ouvrier", Perf::CFP, "tard", "fipa-contract-net", past); });
+        sim.schedule(at(100), [&] { raw(boss, "ouvrier", Perf::CFP, "c1", "fipa-contract-net", in_300ms); });
+        sim.schedule(at(110), [&] { raw(boss, "ouvrier", Perf::ACCEPT_PROPOSAL, "c1", "fipa-contract-net", in_300ms); });
+        sim.schedule(at(600), [&] {
+            ACLMessage r(Perf::INFORM);
+            worker->late_answer = worker->respond("c1", r);
+        });
+        sim.runUntil(at(1000));
+        check(boss->log == "propose@102 " && worker->log == "expire:c1@411 " && !worker->late_answer
+                  && worker->done(),
+              "Contract Net : CFP en retard ignoré ; tâche différée abandonnée à son :reply-by ("
+                  + boss->log + "/ " + worker->log + ")");
+    }
+    {
+        // Subscribe, participant : SUBSCRIBE arrivé après son :reply-by ignoré.
+        struct Open : SubscribeParticipant {
+            using SubscribeParticipant::SubscribeParticipant;
+            bool handleSubscribe(const ACLMessage&) override { return true; }
+        };
+        Open* pub = nullptr; Puppet* reader = nullptr;
+        Node np("journal", [&](Agent* a) { a->addBehaviour(pub = new Open(a, "journal")); });
+        Node nr("lecteur", [&](Agent* a) { a->addBehaviour(reader = new Puppet(a, "lecteur")); });
+        std::size_t after_late = 99;
+        SimExecutor sim(sim_options());
+        sim.add(np); sim.add(nr);
+        sim.schedule(at(10), [&] { raw(reader, "journal", Perf::SUBSCRIBE, "s-tard", "fipa-subscribe", past); });
+        sim.schedule(at(50), [&] { after_late = pub->subscriberCount(); });
+        sim.schedule(at(100), [&] { raw(reader, "journal", Perf::SUBSCRIBE, "s-1", "fipa-subscribe", in_300ms); });
+        sim.runUntil(at(500));
+        check(after_late == 0 && reader->log == "agree@102 " && pub->subscriberCount() == 1,
+              "Subscribe : SUBSCRIBE en retard ignoré, à temps accepté (" + reader->log + ")");
+    }
+    {
+        // Propose, répondant : offre en retard ignorée ; offre différée
+        // abandonnée à son :reply-by.
+        struct Slow : ProposeResponder {
+            std::string log;
+            using ProposeResponder::ProposeResponder;
+            Decision evaluateProposal(const ACLMessage&) override { return Decision::Defer; }
+            void handleExpired(const ACLMessage& p) override {
+                log += "expire:" + p.getConversationId() + "@" + std::to_string(ms(now())) + " ";
+            }
+        };
+        Slow* slow = nullptr; Puppet* asker = nullptr;
+        Node nsl("lent", [&](Agent* a) { a->addBehaviour(slow = new Slow(a, "lent")); });
+        Node na("client", [&](Agent* a) { a->addBehaviour(asker = new Puppet(a, "client")); });
+        bool late_answer = true; std::size_t pending_mid = 99;
+        SimExecutor sim(sim_options());
+        sim.add(nsl); sim.add(na);
+        sim.schedule(at(10), [&] { raw(asker, "lent", Perf::PROPOSE, "p-tard", FIPA_PROPOSE, past); });
+        sim.schedule(at(100), [&] { raw(asker, "lent", Perf::PROPOSE, "p-1", FIPA_PROPOSE, in_300ms); });
+        sim.schedule(at(150), [&] { raw(asker, "lent", Perf::PROPOSE, "p-2", FIPA_PROPOSE); });
+        sim.schedule(at(200), [&] { pending_mid = slow->pendingCount(); });
+        sim.schedule(at(600), [&] { late_answer = slow->respond("p-1", true); slow->respond("p-2", true); });
+        sim.runUntil(at(1000));
+        check(pending_mid == 2 && slow->log == "expire:p-1@401 " && !late_answer
+                  && asker->log == "accept-proposal@601 ",
+              "Propose : offre en retard ignorée ; offre différée abandonnée à son :reply-by, l'autre gardée ("
+                  + slow->log + "/ " + asker->log + ")");
+    }
 }
 
 static void test_long_deadline()

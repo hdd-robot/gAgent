@@ -679,6 +679,16 @@ Ce que font les protocoles quand l'échange ne suit pas le schéma :
 - **Annulation et ``:reply-to``** : la confirmation ou le refus d'un
   ``CANCEL`` va à celui qui a envoyé le ``CANCEL`` (ou à son ``:reply-to``),
   pas aux destinataires désignés par la demande d'origine.
+- **CANCEL sans demande en cours** (Request, Request-When) : pour une
+  conversation que le participant n'a jamais vue, il répond ``FAILURE``,
+  ``(unknown-conversation)``, et celui qui annule n'attend pas son délai ;
+  pour une conversation déjà finie, il ne répond pas, la réponse déjà
+  envoyée suffit. Le participant retient pour cela ses 256 dernières
+  conversations.
+- **Message arrivé après son ``:reply-by``** : un ``CFP``, une ``PROPOSE``
+  ou un ``SUBSCRIBE`` en retard est ignoré, avec la trace
+  ``request_expired`` ; une offre ou une tâche différée est abandonnée à
+  l'échéance (``handleExpired()``).
 - **S'adresser à soi-même** : un initiateur ne réclame que les réponses de sa
   conversation, pas l'acte qui l'ouvre ; un agent peut donc être à la fois
   initiateur et participant de la même conversation.

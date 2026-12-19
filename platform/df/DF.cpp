@@ -166,7 +166,7 @@ void DF::serve(const std::string& socket_path)
 /* Serveur TCP                                                          */
 /* ------------------------------------------------------------------ */
 
-void DF::serve_tcp(int port)
+void DF::serve_tcp(int port, const std::string& ip)
 {
     int server_fd = ::socket(AF_INET, SOCK_STREAM, 0);
     if (server_fd < 0) {
@@ -179,18 +179,22 @@ void DF::serve_tcp(int port)
 
     struct sockaddr_in addr{};
     addr.sin_family      = AF_INET;
-    addr.sin_addr.s_addr = INADDR_ANY;
     addr.sin_port        = htons(static_cast<uint16_t>(port));
+    if (!set_ipv4(addr, ip)) {
+        std::cerr << "[DF] adresse d'écoute invalide : " << ip << "\n";
+        ::close(server_fd);
+        return;
+    }
 
     if (::bind(server_fd, reinterpret_cast<struct sockaddr*>(&addr),
                sizeof(addr)) < 0) {
-        std::cerr << "[DF] bind TCP échoué sur port " << port << "\n";
+        std::cerr << "[DF] bind TCP échoué sur " << (ip.empty() ? "*" : ip) << ":" << port << "\n";
         ::close(server_fd);
         return;
     }
 
     ::listen(server_fd, 32);
-    std::cout << "[DF] socket TCP prêt sur port " << port << "\n";
+    std::cout << "[DF] socket TCP prêt sur " << (ip.empty() ? "*" : ip) << ":" << port << "\n";
 
     while (true) {
         struct sockaddr_in peer_addr{};

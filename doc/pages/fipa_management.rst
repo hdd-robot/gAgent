@@ -175,6 +175,11 @@ leurs textes le sont : ``3`` et ``"3"`` sont la même valeur.
 négatif, tous. ``FipaDF::search`` et ``FipaAMS::search`` demandent tous les
 résultats, sauf contrainte donnée.
 
+Chaque appel de ``FipaDF`` ou de ``FipaAMS`` rend son behaviour, qui reste à
+l'appelant. Quand on ne le garde pas, ``releaseWhenDone()`` le confie à
+l'agent, qui le libère dès la réponse reçue :
+``fipa::FipaAMS(this, "alice").releaseWhenDone().search(modele, suite)``.
+
 Durée de vie
 ~~~~~~~~~~~~
 

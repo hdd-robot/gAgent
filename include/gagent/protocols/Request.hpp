@@ -459,6 +459,7 @@ public:
         // Ouverte avant decide() : le travail lancé par decide() ou
         // handleDeferred() peut finir avant leur retour.
         const std::string conv = msg.getConversationId();
+        recent_.add(conv);
         const bool opened = !conv.empty() && deferred_.open(msg);
         if (!conv.empty() && !opened) {
             LOG_JSON("request_duplicate", {"agent", my_name_}, {"conv", conv});
@@ -651,8 +652,17 @@ private:
 
     void onCancel(const ACLMessage& msg) {
         const std::string conv = msg.getConversationId();
-        // Inconnue ou déjà répondue : la réponse a croisé le CANCEL et suffit.
-        if (!deferred_.noteCancel(msg)) return;
+        if (!deferred_.noteCancel(msg)) {
+            // Déjà répondue : la réponse a croisé le CANCEL et suffit.
+            if (recent_.has(conv)) return;
+            // Jamais vue : rien à annuler. Celui qui annule le sait tout de
+            // suite, au lieu d'attendre son délai.
+            ACLMessage r = msg.createReply(ACLMessage::Performative::FAILURE);
+            r.setSender(AgentIdentifier{my_name_});
+            r.setContent("(unknown-conversation)");
+            sendReply(this_agent, msg, r);
+            return;
+        }
         if (handleCancel(msg) || !deferred_.waiting(conv)) return;
         ACLMessage r = msg.createReply(ACLMessage::Performative::FAILURE);
         r.setSender(AgentIdentifier{my_name_});
@@ -662,6 +672,7 @@ private:
     std::string                           protocol_;
     std::vector<ACLMessage::Performative> opening_;   // performatives d'une demande
     DeferredReplies deferred_;
+    RecentConversations recent_;   // pour un CANCEL sans demande en cours
     // Demandes différées qui portent une échéance : conversation -> (échéance, demande).
     std::map<std::string, std::pair<time::TimePoint, ACLMessage>> expiries_;
 };

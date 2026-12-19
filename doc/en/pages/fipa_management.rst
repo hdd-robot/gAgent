@@ -170,6 +170,11 @@ A missing ``max-results`` means **a single** result, as the standard says; a
 negative one means all. ``FipaDF::search`` and ``FipaAMS::search`` ask for all
 results unless a constraint is given.
 
+Each call of ``FipaDF`` or ``FipaAMS`` returns its behaviour, which stays
+with the caller. When it is not kept, ``releaseWhenDone()`` hands it to the
+agent, which frees it as soon as the reply is received:
+``fipa::FipaAMS(this, "alice").releaseWhenDone().search(model, then)``.
+
 Lease time
 ~~~~~~~~~~
 

@@ -19,6 +19,7 @@
 #include "ams/AMS.hpp"
 #include "df/DF.hpp"
 #include "common/process.hpp"
+#include "common/socket_utils.hpp"
 #include <map>
 #include <set>
 #include <vector>
@@ -148,7 +149,8 @@ static void handle_control(int client_fd)
     ::close(client_fd);
 }
 
-static void run_control_server(int port, std::atomic<bool>& running)
+// ip vide : toutes les interfaces ; sinon cette adresse seulement.
+static void run_control_server(int port, std::atomic<bool>& running, const std::string& ip = "")
 {
     int server_fd = ::socket(AF_INET, SOCK_STREAM, 0);
     if (server_fd < 0) {
@@ -160,17 +162,21 @@ static void run_control_server(int port, std::atomic<bool>& running)
 
     struct sockaddr_in addr{};
     addr.sin_family      = AF_INET;
-    addr.sin_addr.s_addr = INADDR_ANY;
     addr.sin_port        = htons(static_cast<uint16_t>(port));
+    if (!gagent::platform::set_ipv4(addr, ip)) {
+        std::cerr << "[control] adresse d'écoute invalide : " << ip << "\n";
+        ::close(server_fd);
+        return;
+    }
 
     if (::bind(server_fd, reinterpret_cast<struct sockaddr*>(&addr),
                sizeof(addr)) < 0) {
-        std::cerr << "[control] bind échoué sur port " << port << "\n";
+        std::cerr << "[control] bind échoué sur " << (ip.empty() ? "*" : ip) << ":" << port << "\n";
         ::close(server_fd);
         return;
     }
     ::listen(server_fd, 16);
-    std::cout << "[control] serveur prêt sur port " << port << "\n";
+    std::cout << "[control] serveur prêt sur " << (ip.empty() ? "*" : ip) << ":" << port << "\n";
 
     while (running) {
         int client_fd = ::accept(server_fd, nullptr, nullptr);
@@ -181,6 +187,19 @@ static void run_control_server(int port, std::atomic<bool>& running)
 }
 
 // -- Connexion TCP simple vers l'AMS master ------------------------------------
+
+// Adresse donnée par --ip : les connexions de la plateforme vers le master en
+// partent, pour que le master voie cette machine sous l'adresse où elle écoute.
+static std::string g_source_ip;
+
+static void bind_source(int fd)
+{
+    if (g_source_ip.empty()) return;
+    struct sockaddr_in src{};
+    src.sin_family = AF_INET;
+    if (gagent::platform::set_ipv4(src, g_source_ip))
+        ::bind(fd, reinterpret_cast<struct sockaddr*>(&src), sizeof(src));
+}
 
 static std::string tcp_request(const std::string& ip, int port,
                                 const std::string& cmd)
@@ -196,6 +215,7 @@ static std::string tcp_request(const std::string& ip, int port,
     struct timeval tv { 3, 0 };
     ::setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
     ::setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
+    bind_source(fd);
 
     if (::connect(fd, reinterpret_cast<struct sockaddr*>(&addr),
                   sizeof(addr)) < 0) {
@@ -230,6 +250,7 @@ static void watch_cluster_agents(const std::string& master_ip, int master_port,
         struct timeval tv { 3, 0 };
         ::setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
         ::setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
+        bind_source(fd);
         std::string reply;
         if (::connect(fd, reinterpret_cast<struct sockaddr*>(&addr), sizeof(addr)) == 0 &&
             ::write(fd, "LIST\n", 5) == 5) {
@@ -451,16 +472,22 @@ int main(int argc, char* argv[])
 
             ams.setSlaveRegistry(&registry);
 
-            std::thread([&ams, ams_port]() {
-                ams.serve_tcp(ams_port);
+            // Avec --ip, l'AMS et le DF n'écoutent que sur cette adresse ;
+            // sans, sur toutes les interfaces, comme avant.
+            const std::string listen_ip = args.localIP();
+            g_source_ip = listen_ip;
+
+            std::thread([&ams, ams_port, listen_ip]() {
+                ams.serve_tcp(ams_port, listen_ip);
             }).detach();
 
-            std::thread([&df, df_port]() {
-                df.serve_tcp(df_port);
+            std::thread([&df, df_port, listen_ip]() {
+                df.serve_tcp(df_port, listen_ip);
             }).detach();
 
             registry.startWatchdog(ams, df);
-            std::thread(watch_cluster_agents, "127.0.0.1", ams_port, local_ip).detach();
+            std::thread(watch_cluster_agents, listen_ip.empty() ? std::string("127.0.0.1") : listen_ip,
+                        ams_port, local_ip).detach();
 
             // Écrire la config : slave_ip = local_ip (les agents locaux
             // sur le master peuvent aussi utiliser TCP)
@@ -489,6 +516,10 @@ int main(int argc, char* argv[])
             std::string slave_ip = args.localIP().empty()
                                  ? detect_local_ip()
                                  : args.localIP();
+
+            // Avec --ip : les connexions vers le master partent de cette
+            // adresse, et le serveur de contrôle n'écoute que sur elle.
+            g_source_ip = args.localIP();
 
             // Enregistrer auprès du master (REGISTER_SLAVE)
             std::string resp = tcp_request(master_ip, master_port,
@@ -529,9 +560,10 @@ int main(int argc, char* argv[])
 
             // Serveur de contrôle (KILL / SUSPEND / WAKE)
             int ctrl_port = args.controlPort();
-            std::thread([ctrl_port]() {
+            const std::string listen_ip = args.localIP();
+            std::thread([ctrl_port, listen_ip]() {
                 std::atomic<bool> running{true};
-                run_control_server(ctrl_port, running);
+                run_control_server(ctrl_port, running, listen_ip);
             }).detach();
         }
 

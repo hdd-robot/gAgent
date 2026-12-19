@@ -55,6 +55,23 @@ generates for the agents (``/tmp/gagent.cfg``, or
 zero, negative or unreadable value leaves 1000, with the ``config_invalid``
 trace. ``Agent::setUnclaimedLimit()`` takes precedence over the file.
 
+Cluster: listening address
+~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. code-block:: bash
+
+   ./agentplatform --master --ip 192.168.1.10 --port 40011
+   ./agentplatform --slave 192.168.1.10:40011 --ip 192.168.1.20
+
+With ``--ip``, the TCP servers only listen on that address: the AMS and the
+DF of the master, and the control server of the slave. The slaves, and the
+agents on the other machines, therefore reach the master through that
+address (the one given to ``--slave``). The slave's connections to the
+master leave from its ``--ip``: the master sees it under the address it
+listens on. Without ``--ip``, the machine's address is detected and the
+servers listen on all interfaces, as before. The local Unix sockets do not
+change.
+
 Several platforms on one machine
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 

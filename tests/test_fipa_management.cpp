@@ -566,8 +566,8 @@ static void test_ams()
         });
         f.setState("alice@ailleurs", "active", note("other platform"));
     });
-    boss.at_ms(300, [&] { fipa::FipaAMS(&boss, "boss").setState("alice", "active", note("boss wakes alice")); });
-    alice.at_ms(400, [&] { fipa::FipaAMS(&alice, "alice").setState("alice", "waiting", note("alice waits")); });
+    boss.at_ms(300, [&] { fipa::FipaAMS(&boss, "boss").releaseWhenDone().setState("alice", "active", note("boss wakes alice")); });
+    alice.at_ms(400, [&] { fipa::FipaAMS(&alice, "alice").releaseWhenDone().setState("alice", "waiting", note("alice waits")); });
     boss.at_ms(500, [&] { fipa::FipaAMS(&boss, "boss").setState("alice", "active", note("boss wakes alice again")); });
 
     // eve : absente du registre, s'inscrit par un message.

@@ -116,6 +116,14 @@ public:
 
     FipaAMS(Agent* agent, std::string my_name, std::string ams = AMS_NAME, int timeout_ms = 10000);
 
+    /**
+     * Les appels suivants sont libérés par l'agent dès leur fin, comme
+     * FipaDF::releaseWhenDone() : à choisir quand on ne garde pas le
+     * behaviour rendu. Sans cela, chaque appel reste en mémoire, à
+     * l'appelant de le libérer.
+     */
+    FipaAMS& releaseWhenDone() { release_ = true; return *this; }
+
     /** L'identifiant doit porter une adresse. */
     protocols::RequestInitiator* registerAgent(const AmsAgentDescription& d, Handler done = nullptr);
     /** Change l'état (active, suspended, waiting) ou le propriétaire. */
@@ -134,6 +142,7 @@ private:
     Agent*      agent_;
     std::string me_, ams_;
     int         timeout_ms_;
+    bool release_ = false;
 };
 
 } // namespace fipa

@@ -241,9 +241,13 @@ c'est sans risque : l'initiateur de Request et de Request-When en tire son
 délai de première réponse, le participant de ces deux protocoles abandonne à
 cette date une demande différée ou gardée (``handleExpired()``, trace
 ``request_expired``, pas de réponse), et l'initiateur du Contract Net en tire
-le délai des offres, repris dans les CFP révisés. Un texte libre n'est pas
-appliqué. Les participants de Contract Net, Propose et Subscribe ne
-l'appliquent pas.
+le délai des offres, repris dans les CFP révisés. Chez les participants de
+Contract Net, Propose et Subscribe, un ``CFP``, une ``PROPOSE`` ou un
+``SUBSCRIBE`` arrivé après son ``:reply-by`` est ignoré (sa réponse ne
+compterait plus) ; une offre différée de Propose, ou une tâche différée du
+Contract Net, est abandonnée à l'échéance (``handleExpired()``). Un texte
+libre n'est pas appliqué. En temps réel, une date absolue suppose des
+horloges accordées entre les machines ; une date relative n'en dépend pas.
 
 Ce qui est écrit, ce qui est lu
 -------------------------------
