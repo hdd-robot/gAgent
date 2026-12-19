@@ -7,6 +7,8 @@
 #ifndef GAGENT_ACLMESSAGE_HPP_
 #define GAGENT_ACLMESSAGE_HPP_
 
+#include <chrono>
+#include <map>
 #include <string>
 #include <vector>
 #include <optional>
@@ -51,8 +53,16 @@ public:
     // Sérialise vers une chaîne FIPA ACL
     std::string toString() const;
 
-    // Crée une réponse à ce message
+    /**
+     * Crée une réponse à ce message : même conversation, langue, ontologie et
+     * protocole, :in-reply-to repris de :reply-with. Elle est adressée aux
+     * agents de :reply-to s'il y en a, sinon à l'expéditeur (FIPA SC00061).
+     * :reply-to, :reply-by et les paramètres X- ne sont pas repris.
+     */
     ACLMessage createReply(Performative p) const;
+
+    /** Les agents à qui répondre : ceux de :reply-to, sinon l'expéditeur. */
+    std::vector<AgentIdentifier> replyDestinations() const;
 
     // Setters
     void setPerformative(Performative p)       { performative_ = p; }
@@ -67,11 +77,28 @@ public:
     void setReplyWith(std::string rw)          { replyWith_ = std::move(rw); }
     void setInReplyTo(std::string irt)         { inReplyTo_ = std::move(irt); }
     /**
-     * Date limite de la réponse (:reply-by), transportée telle quelle. Forme
-     * conseillée : date UTC ISO 8601, "2026-03-24T10:00:00.000Z". createReply()
+     * Date limite de la réponse (:reply-by), transportée telle quelle : un
+     * texte libre, ou une date FIPA (voir setReplyByTime()). createReply()
      * ne la reprend pas, et les protocoles ne l'appliquent pas d'eux-mêmes.
      */
     void setReplyBy(std::string date)          { replyBy_ = std::move(date); }
+    /**
+     * :reply-by en date FIPA (SC00070), absolue et UTC, à la milliseconde :
+     * "20261219T104000000Z".
+     */
+    void setReplyByTime(std::chrono::system_clock::time_point t) { replyBy_ = dateTimeToString(t); }
+    /** Agents à qui les réponses doivent être envoyées (:reply-to), à la place de l'expéditeur. */
+    void addReplyTo(AgentIdentifier aid)       { replyTo_.push_back(std::move(aid)); }
+    void clearReplyTo()                        { replyTo_.clear(); }
+    /**
+     * Paramètre défini par l'utilisateur (SC00061) : son nom entier commence
+     * par "X-" ("X-priorite") et s'écrit avec des lettres, chiffres, '_',
+     * '-' ou '.'. Une valeur vide retire le paramètre.
+     * @throws std::invalid_argument si le nom n'a pas cette forme
+     */
+    void setUserParameter(const std::string& name, std::string value);
+    /** Retire un paramètre X- ; faux s'il n'existait pas. */
+    bool removeUserParameter(const std::string& name) { return userParameters_.erase(name) > 0; }
 
     // Getters
     Performative                         getPerformative()   const { return performative_; }
@@ -86,10 +113,32 @@ public:
     const std::string&                   getReplyWith()      const { return replyWith_; }
     const std::string&                   getInReplyTo()      const { return inReplyTo_; }
     const std::string&                   getReplyBy()        const { return replyBy_; }
+    /**
+     * L'échéance de :reply-by, s'il porte une date FIPA (SC00070) : absolue
+     * "20261219T104000000Z", ou relative "+00000000T000010000" (ici dix
+     * secondes), comptée à partir de `now`. nullopt pour tout autre texte.
+     * Une date absolue est lue en UTC, quelle que soit sa lettre finale.
+     */
+    std::optional<std::chrono::system_clock::time_point> getReplyByTime(
+        std::chrono::system_clock::time_point now = std::chrono::system_clock::now()) const
+    { return dateTimeFromString(replyBy_, now); }
+    const std::vector<AgentIdentifier>&  getReplyTo()        const { return replyTo_; }
+    /** Valeur du paramètre X- de ce nom, ou nullopt. */
+    std::optional<std::string>           getUserParameter(const std::string& name) const;
+    /** Tous les paramètres X-, triés par nom : l'ordre dans lequel ils sont écrits. */
+    const std::map<std::string, std::string>& getUserParameters() const { return userParameters_; }
 
     // Utilitaires
     static std::string    performativeToString(Performative p);
     static Performative   stringToPerformative(const std::string& s);
+    /** Vrai si `name` est un nom de paramètre défini par l'utilisateur ("X-..."). */
+    static bool           isUserParameterName(const std::string& name);
+    /** Date FIPA absolue, UTC : "20261219T104000000Z". */
+    static std::string    dateTimeToString(std::chrono::system_clock::time_point t);
+    /** Lit une date FIPA, absolue ou relative à `now` ; nullopt si `text` n'en est pas une. */
+    static std::optional<std::chrono::system_clock::time_point> dateTimeFromString(
+        const std::string& text,
+        std::chrono::system_clock::time_point now = std::chrono::system_clock::now());
 
 private:
     Performative               performative_{Performative::UNKNOWN};
@@ -104,6 +153,8 @@ private:
     std::string                replyWith_;
     std::string                inReplyTo_;
     std::string                replyBy_;
+    std::vector<AgentIdentifier> replyTo_;
+    std::map<std::string, std::string> userParameters_;
 };
 
 } // namespace gagent

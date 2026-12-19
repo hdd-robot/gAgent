@@ -1,6 +1,7 @@
 #include <gagent/fipa/Agents.hpp>
 #include <gagent/protocols/ConversationId.hpp>
 #include <gagent/protocols/LanguageCheck.hpp>
+#include <gagent/protocols/Reply.hpp>
 #include <gagent/protocols/Request.hpp>
 #include <gagent/utils/Logger.hpp>
 
@@ -100,7 +101,7 @@ public:
             const std::string act = ACLMessage::performativeToString(m->getPerformative());
             const Error e = Error::notUnderstood(
                 m->getPerformative() == Performative::CANCEL ? "unexpected-act" : "unsupported-act", act);
-            this_agent->transport().send(m->getSender().name, errorReply(*m, me_, nullptr, e));
+            protocols::sendReply(this_agent, *m, errorReply(*m, me_, nullptr, e));
         }
         block();
     }
@@ -196,7 +197,7 @@ public:
             return errorReply(req, my_name_, call.request.function.empty() ? nullptr : &call.request.action, why);
         const sl::Node& act = call.request.action;
         if (s_->options.agree)
-            this_agent->transport().send(req.getSender().name,
+            protocols::sendReply(this_agent, req,
                 replyTo(req, Performative::AGREE, my_name_, agreeContent(act)));
 
         auto rows = s_->directory->rows();
@@ -283,6 +284,7 @@ private:
         sl::Node           expression;   // (iota ?x (result (action ...) ?x))
         DfAgentDescription model;
         std::map<std::string, std::string> last;   // agent -> description imprimée
+        std::vector<std::string> notify;           // à qui écrire : l'abonné, ou son :reply-to
     };
 
     void ensureClaimed() {
@@ -293,13 +295,14 @@ private:
         claim(messaging::MessageTemplate::forPerformatives({Performative::SUBSCRIBE}));
     }
 
-    void send(const ACLMessage& m, const std::string& to) { this_agent->transport().send(to, m); }
+    /** Réponse à `to` : aux agents de son :reply-to, sinon à son expéditeur. */
+    void send(const ACLMessage& m, const ACLMessage& to) { protocols::sendReply(this_agent, to, m); }
 
     void onSubscribe(const ACLMessage& msg) {
         const std::string sender = msg.getSender().name;
         if (protocols::answeredNotUnderstood(this_agent, me_, msg)) return;
         if (wrongOntology(msg)) {
-            send(errorReply(msg, me_, nullptr, Error::notUnderstood("unsupported-value", "ontology")), sender);
+            send(errorReply(msg, me_, nullptr, Error::notUnderstood("unsupported-value", "ontology")), msg);
             return;
         }
         // ((iota ?x (result (action df (search modèle contraintes)) ?x)))
@@ -307,19 +310,19 @@ private:
         if (!e || e->kind != Kind::Iota || e->children.size() != 2 ||
             e->children[0].kind != Kind::Variable || e->children[1].kind != Kind::Result ||
             e->children[1].children.size() != 2 || e->children[1].children[1] != e->children[0]) {
-            send(errorReply(msg, me_, nullptr, Error::notUnderstood("unrecognised-value", "content")), sender);
+            send(errorReply(msg, me_, nullptr, Error::notUnderstood("unrecognised-value", "content")), msg);
             return;
         }
         const sl::Node& act = e->children[1].children[0];
         DfCall call;
         Error why;
         if (!readDfCall(sl::print(std::vector<sl::Node>{act}), s_->options.platform, call, why, true)) {
-            send(errorReply(msg, me_, &act, why), sender);
+            send(errorReply(msg, me_, &act, why), msg);
             return;
         }
         const std::string conv = msg.getConversationId();
         if (conv.empty()) {
-            send(errorReply(msg, me_, &act, Error::notUnderstood("unrecognised-value", "conversation-id")), sender);
+            send(errorReply(msg, me_, &act, Error::notUnderstood("unrecognised-value", "conversation-id")), msg);
             return;
         }
         // Un agent relancé se réabonne sans avoir annulé : ses abonnements
@@ -332,9 +335,9 @@ private:
         ACLMessage agree = replyTo(msg, Performative::AGREE, me_,
                                    sl::print(std::vector<sl::Node>{*e, sl::truth(true)}));
         agree.setProtocol("fipa-subscribe");
-        send(agree, sender);
+        send(agree, msg);
         claim(messaging::MessageTemplate::conversation(conv));
-        subs_.push_back(Subscription{sender, conv, *e, call.description, {}});
+        subs_.push_back(Subscription{sender, conv, *e, call.description, {}, protocols::replyNames(msg)});
         if (auto rows = s_->directory->rows()) notify(subs_.back(), fromRows(*rows));
     }
 
@@ -348,7 +351,7 @@ private:
         ACLMessage done = replyTo(msg, Performative::INFORM, me_, doneContent(
             sl::action(sl::agent(AgentIdentifier(sender)), sl::function("cancel"))));
         done.setProtocol("fipa-subscribe");
-        send(done, sender);
+        send(done, msg);
     }
 
     template <class Pred>
@@ -386,13 +389,13 @@ private:
         if (news.empty()) return;
         ACLMessage inf(Performative::INFORM);
         inf.setSender(AgentIdentifier{me_});
-        inf.addReceiver(AgentIdentifier{s.subscriber});
+        for (const auto& n : s.notify) inf.addReceiver(AgentIdentifier{n});
         inf.setConversationId(s.conversation);
         inf.setProtocol("fipa-subscribe");
         inf.setLanguage(sl::FIPA_SL);
         inf.setOntology(ONTOLOGY);
         inf.setContent(sl::answerRef(s.expression, sl::sequence(std::move(news))));
-        send(inf, s.subscriber);
+        protocols::sendTo(this_agent, s.notify, inf);
     }
 
     std::shared_ptr<DfShared> s_;
@@ -464,7 +467,7 @@ public:
             return answer(Error::refuse("unrecognised-parameter-value", {"ams-agent-description", "state"}));
 
         if (o_.agree)
-            this_agent->transport().send(req.getSender().name,
+            protocols::sendReply(this_agent, req,
                 replyTo(req, Performative::AGREE, my_name_, agreeContent(act)));
 
         // Propriétaires gardés ici : le registre n'a pas ce champ.

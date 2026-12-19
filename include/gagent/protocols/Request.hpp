@@ -103,6 +103,7 @@
 #include <gagent/protocols/SubConversations.hpp>
 #include <gagent/protocols/DeferredReplies.hpp>
 #include <gagent/protocols/LanguageCheck.hpp>
+#include <gagent/protocols/Reply.hpp>
 #include <gagent/utils/Logger.hpp>
 #include <algorithm>
 #include <atomic>
@@ -458,34 +459,33 @@ public:
                 ACLMessage refuse = msg.createReply(ACLMessage::Performative::REFUSE);
                 refuse.setSender(AgentIdentifier{my_name_});
                 refuse.setContent("conversation-id manquant");
-                this_agent->transport().send(msg.getSender().name, refuse);
+                sendReply(this_agent, msg, refuse);
                 return;
             }
             // Le CANCEL nous revient, même avec plusieurs participants.
             claim(messaging::MessageTemplate::conversation(conv));
             ACLMessage agree = msg.createReply(ACLMessage::Performative::AGREE);
             agree.setSender(AgentIdentifier{my_name_});
-            this_agent->transport().send(msg.getSender().name, agree);
+            sendReply(this_agent, msg, agree);
             handleDeferred(msg);
             return;
         }
         if (opened) deferred_.forget(conv);
-
-        const std::string dest = msg.getSender().name;
 
         // FIPA SC00026H §3.4 : si le traitement est long, envoyer AGREE d'abord.
         // L'initiateur recevra AGREE puis INFORM/REFUSE/FAILURE plus tard.
         if (prepareAgree(msg)) {
             ACLMessage agree = msg.createReply(ACLMessage::Performative::AGREE);
             agree.setSender(AgentIdentifier{my_name_});
-            this_agent->transport().send(dest, agree);
+            sendReply(this_agent, msg, agree);
         }
 
         ACLMessage response = handleRequest(msg);
 
-        // S'assurer que la réponse est bien adressée à l'expéditeur
+        // S'assurer que la réponse est bien adressée à l'expéditeur, ou aux
+        // agents de :reply-to
         if (response.getReceivers().empty()) {
-            response.addReceiver(msg.getSender());
+            for (auto& a : msg.replyDestinations()) response.addReceiver(std::move(a));
         }
         if (response.getSender().name.empty()) {
             response.setSender(AgentIdentifier{my_name_});
@@ -494,7 +494,7 @@ public:
             response.setConversationId(msg.getConversationId());
         }
 
-        this_agent->transport().send(dest, response);
+        sendReply(this_agent, msg, response);
     }
 
     bool done() override { return false; }
@@ -603,11 +603,12 @@ private:
         for (auto& r : deferred_.takeReady()) {
             const std::string conv = r.request.getConversationId();
             unclaim(messaging::MessageTemplate::conversation(conv));
-            if (r.reply.getReceivers().empty()) r.reply.addReceiver(r.request.getSender());
+            if (r.reply.getReceivers().empty())
+                for (auto& a : r.request.replyDestinations()) r.reply.addReceiver(std::move(a));
             if (r.reply.getProtocol().empty())  r.reply.setProtocol(r.request.getProtocol());
             r.reply.setSender(AgentIdentifier{my_name_});
             r.reply.setConversationId(conv);
-            this_agent->transport().send(r.request.getSender().name, r.reply);
+            sendReply(this_agent, r.request, r.reply);
         }
     }
 
@@ -618,7 +619,7 @@ private:
         if (handleCancel(msg) || !deferred_.waiting(conv)) return;
         ACLMessage r = msg.createReply(ACLMessage::Performative::FAILURE);
         r.setSender(AgentIdentifier{my_name_});
-        this_agent->transport().send(msg.getSender().name, r);
+        sendReply(this_agent, msg, r);
     }
 
     std::string                           protocol_;

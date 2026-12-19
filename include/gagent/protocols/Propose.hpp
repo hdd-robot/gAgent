@@ -58,6 +58,7 @@
 #include <gagent/messaging/Mailbox.hpp>
 #include <gagent/protocols/ConversationId.hpp>
 #include <gagent/protocols/LanguageCheck.hpp>
+#include <gagent/protocols/Reply.hpp>
 #include <gagent/protocols/SubConversations.hpp>
 
 #include <chrono>
@@ -342,7 +343,7 @@ public:
                                              : ACLMessage::Performative::FAILURE);
             r.setSender(AgentIdentifier{my_name_});
             r.setProtocol(FIPA_PROPOSE);
-            this_agent->transport().send(m->getSender().name, r);
+            sendReply(this_agent, *m, r);
             if (ok) pending_.erase(conv);
         }
     }
@@ -356,7 +357,7 @@ private:
         r.setSender(AgentIdentifier{my_name_});
         r.setProtocol(FIPA_PROPOSE);
         if (!content.empty()) r.setContent(content);
-        this_agent->transport().send(proposal.getSender().name, r);
+        sendReply(this_agent, proposal, r);
         status_[proposal.getConversationId()] = accept ? Status::Accepted : Status::Rejected;
     }
 

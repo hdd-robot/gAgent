@@ -10,6 +10,7 @@
 #include <gagent/core/Agent.hpp>
 #include <gagent/messaging/ACLMessage.hpp>
 #include <gagent/messaging/AgentIdentifier.hpp>
+#include <gagent/protocols/Reply.hpp>
 #include <gagent/utils/Logger.hpp>
 
 #include <string>
@@ -30,7 +31,7 @@ inline bool answeredNotUnderstood(Agent* ag, const std::string& my_name, const A
     r.setSender(AgentIdentifier{my_name});
     r.setLanguage("");   // la raison n'est pas écrite dans la langue refusée
     r.setContent(*why);
-    ag->transport().send(msg.getSender().name, r);
+    sendReply(ag, msg, r);
     LOG_JSON("acl_not_understood",
         {"agent", my_name}, {"from", msg.getSender().name},
         {"conv", msg.getConversationId()}, {"reason", *why});

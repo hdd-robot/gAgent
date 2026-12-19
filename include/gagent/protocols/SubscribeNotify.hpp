@@ -75,9 +75,11 @@
 #include <gagent/messaging/Mailbox.hpp>
 #include <gagent/protocols/ConversationId.hpp>
 #include <gagent/protocols/LanguageCheck.hpp>
+#include <gagent/protocols/Reply.hpp>
 #include <gagent/protocols/SubConversations.hpp>
 
 #include <string>
+#include <map>
 #include <vector>
 #include <set>
 #include <utility>
@@ -358,9 +360,14 @@ public:
                 ACLMessage agree = msg.createReply(ACLMessage::Performative::AGREE);
                 agree.setSender(AgentIdentifier{my_name_});
                 agree.setProtocol("fipa-subscribe");
-                this_agent->transport().send(sender, agree);
+                sendReply(this_agent, msg, agree);
                 dropStale(sender, msg.getConversationId());
                 subscriptions_.insert({sender, msg.getConversationId()});
+                // :reply-to : les notifications vont aux agents désignés.
+                if (!msg.getReplyTo().empty())
+                    notify_to_[{sender, msg.getConversationId()}] = replyNames(msg);
+                else
+                    notify_to_.erase({sender, msg.getConversationId()});
                 // Les messages de cette conversation (CANCEL sans :protocol
                 // compris) nous reviennent.
                 claim(messaging::MessageTemplate::conversation(msg.getConversationId()));
@@ -368,7 +375,7 @@ public:
                 ACLMessage refuse = msg.createReply(ACLMessage::Performative::REFUSE);
                 refuse.setSender(AgentIdentifier{my_name_});
                 refuse.setProtocol("fipa-subscribe");
-                this_agent->transport().send(sender, refuse);
+                sendReply(this_agent, msg, refuse);
             }
 
         } else if (p == ACLMessage::Performative::CANCEL) {
@@ -379,7 +386,7 @@ public:
                 inf.setContent(last);
                 inf.setConversationId(msg.getConversationId());
                 inf.setProtocol("fipa-subscribe");
-                this_agent->transport().send(sender, inf);
+                sendReply(this_agent, msg, inf);
             }
             // Sans conversation-id : tous les abonnements de cet agent.
             const std::string conv = msg.getConversationId();
@@ -418,11 +425,14 @@ private:
         inf.setProtocol("fipa-subscribe");
         if (!ontology.empty()) inf.setOntology(ontology);
         if (!language.empty()) inf.setLanguage(language);
-        this_agent->transport().send(to, inf);
+        auto designated = notify_to_.find({to, conv});
+        if (designated == notify_to_.end()) this_agent->transport().send(to, inf);
+        else                                sendTo(this_agent, designated->second, inf);
     }
 
     Subscriptions::iterator drop(Subscriptions::iterator it) {
         unclaim(messaging::MessageTemplate::conversation(it->second));
+        notify_to_.erase(*it);
         return subscriptions_.erase(it);
     }
 
@@ -442,6 +452,8 @@ private:
     int         poll_ms_;
     bool        claimed_ = false;
     Subscriptions subscriptions_;
+    /** Abonnements pris avec :reply-to : les agents à notifier. */
+    std::map<std::pair<std::string, std::string>, std::vector<std::string>> notify_to_;
 };
 
 } // namespace protocols

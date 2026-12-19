@@ -4,7 +4,11 @@
 
 #include <gagent/messaging/ACLMessage.hpp>
 #include "FipaAclDriver.hpp"
+#include <cstdint>
+#include <cstdio>
+#include <ctime>
 #include <sstream>
+#include <stdexcept>
 
 namespace gagent {
 
@@ -36,13 +40,32 @@ static std::string escapeString(const std::string& s)
     return out;
 }
 
-/** Une date sans caractère spécial reste un mot ; sinon, chaîne entre guillemets. */
+/**
+ * Une date sans caractère spécial reste un mot, et une date FIPA relative
+ * (signe en tête) s'écrit telle quelle ; sinon, chaîne entre guillemets.
+ */
 static std::string wordOrString(const std::string& s)
 {
     static const char* const word =
         "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-.@:/";
-    const bool plain = !s.empty() && s[0] >= '0' && s[0] <= '9'
-                    && s.find_first_not_of(word) == std::string::npos;
+    bool plain = !s.empty() && s[0] >= '0' && s[0] <= '9'
+              && s.find_first_not_of(word) == std::string::npos;
+    if (!plain && !s.empty() && (s[0] == '+' || s[0] == '-'))
+        plain = FipaAclDriver().parseDateTime(s).has_value();
+    return plain ? s : escapeString(s);
+}
+
+/** Valeur d'un paramètre X- : un mot s'il se relit comme tel, sinon une chaîne. */
+static std::string userValue(const std::string& s)
+{
+    static const char* const word =
+        "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-.@:/";
+    const bool plain = !s.empty() && s[0] != '_' && s[0] != '-' && s[0] != '.' && s[0] != '@'
+                    && s[0] != ':' && s[0] != '/'
+                    && s.find_first_not_of(word) == std::string::npos
+                    // un mot réservé du lexeur ne se relirait pas comme une valeur
+                    && ACLMessage::stringToPerformative(s) == ACLMessage::Performative::UNKNOWN
+                    && s != "agent-identifier" && s != "set" && s != "sequence";
     return plain ? s : escapeString(s);
 }
 
@@ -89,6 +112,13 @@ std::string ACLMessage::toString() const
         os << " :in-reply-to "   << inReplyTo_              << "\n";
     if (!replyBy_.empty())
         os << " :reply-by "      << wordOrString(replyBy_)  << "\n";
+    if (!replyTo_.empty()) {
+        os << " :reply-to (set";
+        for (const auto& a : replyTo_) os << " " << agentIdToString(a);
+        os << ")\n";
+    }
+    for (const auto& [name, value] : userParameters_)
+        os << " :" << name << " " << userValue(value) << "\n";
 
     os << ")";
     return os.str();
@@ -99,9 +129,9 @@ std::string ACLMessage::toString() const
 ACLMessage ACLMessage::createReply(Performative p) const
 {
     ACLMessage reply(p);
-    // Inverse sender/receiver
+    // Inverse sender/receiver ; :reply-to, s'il est là, désigne les destinataires
     reply.setSender(receivers_.empty() ? AgentIdentifier{} : receivers_.front());
-    reply.addReceiver(sender_);
+    for (auto& a : replyDestinations()) reply.addReceiver(std::move(a));
     reply.setLanguage(language_);
     reply.setOntology(ontology_);
     reply.setProtocol(protocol_);
@@ -109,6 +139,81 @@ ACLMessage ACLMessage::createReply(Performative p) const
     if (!replyWith_.empty())
         reply.setInReplyTo(replyWith_);
     return reply;
+}
+
+std::vector<AgentIdentifier> ACLMessage::replyDestinations() const
+{
+    if (!replyTo_.empty()) return replyTo_;
+    return {sender_};
+}
+
+/* -- paramètres X- ----------------------------------------- */
+
+bool ACLMessage::isUserParameterName(const std::string& name)
+{
+    static const char* const allowed =
+        "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-.";
+    return name.size() > 2 && name.compare(0, 2, "X-") == 0
+        && name.find_first_not_of(allowed) == std::string::npos;
+}
+
+void ACLMessage::setUserParameter(const std::string& name, std::string value)
+{
+    if (!isUserParameterName(name))
+        throw std::invalid_argument("ACLMessage : nom de paramètre utilisateur invalide '" + name
+                                    + "' (attendu : X-nom)");
+    if (value.empty()) userParameters_.erase(name);
+    else               userParameters_[name] = std::move(value);
+}
+
+std::optional<std::string> ACLMessage::getUserParameter(const std::string& name) const
+{
+    auto it = userParameters_.find(name);
+    if (it == userParameters_.end()) return std::nullopt;
+    return it->second;
+}
+
+/* -- dates FIPA (SC00070) ---------------------------------- */
+
+std::string ACLMessage::dateTimeToString(std::chrono::system_clock::time_point t)
+{
+    using namespace std::chrono;
+    const std::int64_t total = duration_cast<milliseconds>(t.time_since_epoch()).count();
+    std::int64_t secs = total / 1000, ms = total % 1000;
+    if (ms < 0) { ms += 1000; --secs; }
+    const std::time_t tt = static_cast<std::time_t>(secs);
+    std::tm tm{};
+    ::gmtime_r(&tt, &tm);
+    char buf[40];
+    std::snprintf(buf, sizeof(buf), "%04d%02d%02dT%02d%02d%02d%03dZ",
+                  tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday,
+                  tm.tm_hour, tm.tm_min, tm.tm_sec, static_cast<int>(ms));
+    return buf;
+}
+
+std::optional<std::chrono::system_clock::time_point> ACLMessage::dateTimeFromString(
+    const std::string& text, std::chrono::system_clock::time_point now)
+{
+    using namespace std::chrono;
+    FipaAclDriver driver;
+    const auto d = driver.parseDateTime(text);
+    if (!d) return std::nullopt;
+    if (d->hour > 23 || d->minute > 59 || d->second > 59) return std::nullopt;
+    const milliseconds in_day = hours(d->hour) + minutes(d->minute) + seconds(d->second)
+                              + milliseconds(d->millisecond);
+    if (d->sign) {
+        // Date relative : des années de 365 jours et des mois de 30 jours.
+        const milliseconds delta =
+            hours(24) * (std::int64_t(d->year) * 365 + d->month * 30 + d->day) + in_day;
+        return d->sign == '-' ? now - delta : now + delta;
+    }
+    if (d->month < 1 || d->month > 12 || d->day < 1 || d->day > 31) return std::nullopt;
+    std::tm tm{};
+    tm.tm_year = d->year - 1900;
+    tm.tm_mon  = d->month - 1;
+    tm.tm_mday = d->day;
+    const std::time_t day = ::timegm(&tm);
+    return system_clock::from_time_t(day) + in_day;
 }
 
 /* -- performativeToString ---------------------------------- */

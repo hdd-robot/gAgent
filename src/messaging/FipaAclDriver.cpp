@@ -18,4 +18,12 @@ std::optional<ACLMessage> FipaAclDriver::parse(const std::string& input)
     return result;
 }
 
+std::optional<FipaAclDriver::DateTime> FipaAclDriver::parseDateTime(const std::string& input)
+{
+    parseError = "";
+    loc        = FipaAclParser::location_type{};
+    if (!fipa_acl_scan_datetime(input, *this)) return std::nullopt;
+    return date;
+}
+
 } // namespace gagent

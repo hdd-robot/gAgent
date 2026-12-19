@@ -20,6 +20,8 @@ namespace gagent {
 
 // Déclaration de la fonction helper définie dans fipa_acl.l (compilé en C++)
 bool fipa_acl_parse_string(const std::string& input, gagent::FipaAclDriver& driver);
+// Vrai si `input` est une date FIPA, et rien d'autre : ses champs sont dans driver.date
+bool fipa_acl_scan_datetime(const std::string& input, gagent::FipaAclDriver& driver);
 
 namespace gagent {
 
@@ -31,11 +33,22 @@ public:
     // Message d'erreur éventuel
     std::string parseError;
 
+    // Champs de la dernière date FIPA lue par le lexer (SC00070)
+    struct DateTime {
+        char sign = 0;   // '+' ou '-' : date relative ; 0 : absolue
+        int  year = 0, month = 0, day = 0, hour = 0, minute = 0, second = 0, millisecond = 0;
+        char type = 0;   // lettre finale ('Z' : UTC) ; 0 : absente
+    };
+    DateTime date;
+
     // Position courante (mise à jour par le lexer)
     FipaAclParser::location_type loc;
 
     // Point d'entrée public
     std::optional<ACLMessage> parse(const std::string& input);
+
+    // Lit une date FIPA seule ; nullopt si `input` n'en est pas une
+    std::optional<DateTime> parseDateTime(const std::string& input);
 };
 
 } // namespace gagent

@@ -91,6 +91,7 @@
 #include <gagent/messaging/Mailbox.hpp>
 #include <gagent/protocols/ConversationId.hpp>
 #include <gagent/protocols/LanguageCheck.hpp>
+#include <gagent/protocols/Reply.hpp>
 #include <gagent/protocols/SubConversations.hpp>
 #include <gagent/protocols/DeferredReplies.hpp>
 
@@ -259,13 +260,13 @@ public:
                     if (accept_set.count(pname)) {
                         ACLMessage acc = prop.createReply(ACLMessage::Performative::ACCEPT_PROPOSAL);
                         acc.setSender(AgentIdentifier{my_name_});
-                        this_agent->transport().send(pname, acc);
+                        sendReply(this_agent, prop, acc);
                         accepted_.push_back(pname);
                         running_.insert(pname);
                     } else {
                         ACLMessage rej = prop.createReply(ACLMessage::Performative::REJECT_PROPOSAL);
                         rej.setSender(AgentIdentifier{my_name_});
-                        this_agent->transport().send(pname, rej);
+                        sendReply(this_agent, prop, rej);
                     }
                 }
 
@@ -498,20 +499,22 @@ public:
                 resp.setInReplyTo(msg.getReplyWith());
 
                 if (resp.getPerformative() == ACLMessage::Performative::REFUSE) {
-                    this_agent->transport().send(msg.getSender().name, resp);
+                    sendReply(this_agent, msg, resp);
                     finish();   // refus -> protocole terminé pour ce participant
                     return;
                 }
 
                 conv_id_   = msg.getConversationId();
-                initiator_ = msg.getSender().name;
+                // L'initiateur, ou les agents que son :reply-to désigne : la
+                // suite de la négociation se fait avec eux.
+                initiator_ = replyNames(msg);
                 // Réclamer la conversation avant d'envoyer l'offre, et libérer
                 // les CFP : ce participant ne mène qu'une négociation ; un
                 // autre CFP revient à un autre behaviour (ou à la file par défaut).
                 claim(messaging::MessageTemplate::conversation(conv_id_));
                 unclaim(cfpRule());
                 unclaim(cfpFallbackRule());
-                this_agent->transport().send(initiator_, resp);
+                sendTo(this_agent, initiator_, resp);
 
                 state_    = State::WAIT_DECISION;
                 deadline_ = now() + std::chrono::milliseconds(timeout_ms_);
@@ -533,7 +536,7 @@ public:
                     ACLMessage ok = msg.createReply(ACLMessage::Performative::INFORM);
                     ok.setSender(AgentIdentifier{my_name_});
                     ok.setContent("cancelled");
-                    this_agent->transport().send(initiator_, ok);
+                    answer(msg, ok);
                     finish();
                     return;
                 }
@@ -550,7 +553,7 @@ public:
                     result.setSender(AgentIdentifier{my_name_});
                     result.setConversationId(conv_id_);
                     result.setInReplyTo(msg.getReplyWith());
-                    this_agent->transport().send(initiator_, result);
+                    answer(msg, result);
                     finish();
                     return;
                 }
@@ -572,7 +575,7 @@ public:
                 result.setConversationId(conv_id_);
                 if (result.getInReplyTo().empty())
                     result.setInReplyTo(ready.front().request.getReplyWith());
-                this_agent->transport().send(initiator_, result);
+                answer(ready.front().request, result);
                 finish();
                 return;
             }
@@ -582,7 +585,7 @@ public:
                 if (handleCancel(*opt) || !deferred_.waiting(conv_id_)) continue;
                 ACLMessage no = opt->createReply(ACLMessage::Performative::FAILURE);
                 no.setSender(AgentIdentifier{my_name_});
-                this_agent->transport().send(initiator_, no);
+                answer(*opt, no);
             }
             block();   // respond() et confirmCancel() réveillent
             return;
@@ -615,6 +618,12 @@ private:
         releaseInbox();
     }
 
+    /** Réponse à `msg` : aux agents de son :reply-to, sinon à l'initiateur. */
+    void answer(const ACLMessage& msg, const ACLMessage& reply) {
+        if (msg.getReplyTo().empty()) sendTo(this_agent, initiator_, reply);
+        else                          sendReply(this_agent, msg, reply);
+    }
+
     enum class State { WAIT_CFP, WAIT_DECISION, EXECUTING };
 
     std::string my_name_;
@@ -623,7 +632,7 @@ private:
     bool        done_     = false;
     bool        claimed_  = false;
     std::string conv_id_;
-    std::string initiator_;
+    std::vector<std::string> initiator_;
     std::optional<time::TimePoint> deadline_;
     DeferredReplies deferred_;
 };

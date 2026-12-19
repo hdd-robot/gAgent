@@ -19,6 +19,7 @@ namespace gagent {
 }
 
 %param { FipaAclDriver& driver }
+%param { void* scanner }
 
 %locations
 
@@ -26,7 +27,7 @@ namespace gagent {
 #include "FipaAclDriver.hpp"
 
 namespace gagent {
-    FipaAclParser::symbol_type yylex(FipaAclDriver& driver);
+    FipaAclParser::symbol_type yylex(FipaAclDriver& driver, void* scanner);
 }
 }
 
@@ -72,6 +73,7 @@ namespace gagent {
 %token PARAM_REPLY_WITH     ":reply-with"
 %token PARAM_IN_REPLY_TO    ":in-reply-to"
 %token PARAM_REPLY_BY       ":reply-by"
+%token PARAM_REPLY_TO       ":reply-to"
 %token PARAM_LANGUAGE       ":language"
 %token PARAM_ENCODING       ":encoding"
 %token PARAM_ONTOLOGY       ":ontology"
@@ -84,13 +86,17 @@ namespace gagent {
 /* Valeurs */
 %token <std::string> WORD   "word"
 %token <std::string> STRING "string"
+/* Date FIPA (SC00070), telle qu'écrite */
+%token <std::string> DATETIME "date-time"
+/* Paramètre défini par l'utilisateur : son nom, "X-..." */
+%token <std::string> USER_PARAM "user-defined parameter"
 
 /* -- Types des non-terminaux ------------------------------- */
 
 %type <ACLMessage::Performative>       performative
 %type <AgentIdentifier>                agent_identifier
-%type <std::vector<AgentIdentifier>>   agent_list receiver_spec
-%type <std::string>                    expression nested_exprs
+%type <std::vector<AgentIdentifier>>   agent_list receiver_spec reply_to_spec
+%type <std::string>                    expression nested_exprs word
 
 %%
 
@@ -148,7 +154,7 @@ param
       { driver.result.setEncoding($2); }
     | PARAM_ONTOLOGY expression
       { driver.result.setOntology($2); }
-    | PARAM_PROTOCOL WORD
+    | PARAM_PROTOCOL word
       { driver.result.setProtocol($2); }
     | PARAM_CONVERSATION_ID expression
       { driver.result.setConversationId($2); }
@@ -158,6 +164,24 @@ param
       { driver.result.setInReplyTo($2); }
     | PARAM_REPLY_BY expression
       { driver.result.setReplyBy($2); }
+    | PARAM_REPLY_TO reply_to_spec
+      { driver.result.clearReplyTo();
+        for (auto& r : $2) driver.result.addReplyTo(std::move(r)); }
+    | USER_PARAM expression
+      { driver.result.setUserParameter($1, std::move($2)); }
+    ;
+
+/* Un mot ; une date en a aussi la forme. */
+word
+    : WORD                              { $$ = std::move($1); }
+    | DATETIME                          { $$ = std::move($1); }
+    ;
+
+reply_to_spec
+    : receiver_spec
+      { $$ = std::move($1); }
+    | LPAREN KW_SET RPAREN
+      { $$ = std::vector<AgentIdentifier>{}; }
     ;
 
 receiver_spec
@@ -175,7 +199,7 @@ agent_list
     ;
 
 agent_identifier
-    : LPAREN KW_AGENT_IDENTIFIER PARAM_NAME WORD agent_id_params RPAREN
+    : LPAREN KW_AGENT_IDENTIFIER PARAM_NAME word agent_id_params RPAREN
       { $$ = AgentIdentifier(std::move($4)); }
     ;
 
@@ -191,7 +215,7 @@ agent_id_param
 
 url_list
     : %empty
-    | url_list WORD
+    | url_list word
     | url_list STRING
     ;
 
@@ -201,7 +225,7 @@ resolver_list
     ;
 
 expression
-    : WORD                              { $$ = $1; }
+    : word                              { $$ = $1; }
     | STRING                            { $$ = $1; }
     | LPAREN nested_exprs RPAREN        { $$ = "(" + $2 + ")"; }
     ;
