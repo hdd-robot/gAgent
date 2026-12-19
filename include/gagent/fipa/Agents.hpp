@@ -58,6 +58,18 @@ public:
          * protocole texte, une durée de vie écoulée ou un agent mort.
          */
         int poll_ms = 250;
+        /**
+         * Agents de la plateforme : avec l'agent lui-même, les seuls à pouvoir
+         * retirer ou modifier une inscription.
+         */
+        std::vector<std::string> privileged{AMS_NAME, DF_NAME};
+        /**
+         * Registre des agents : un abonné qui n'y figure plus (mort, ou parti
+         * sans CANCEL) est désabonné à la relecture suivante. Nul : avec
+         * l'annuaire d'agentplatform, son registre ; avec un autre annuaire,
+         * aucun contrôle.
+         */
+        std::shared_ptr<AmsDirectory> registry;
     };
 
     /** `directory` nul : l'annuaire d'agentplatform (PlatformDfDirectory). */

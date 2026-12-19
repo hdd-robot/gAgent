@@ -36,7 +36,8 @@ public:
 
     // Enregistre ou met à jour l'endpoint de routage d'un agent
     // (utilisé par acl_bind pour associer le nom visible à son endpoint ZMQ)
-    void registerEndpoint(const AgentRecord& rec);
+    // Faux si le nom est tenu par un autre processus local encore en vie.
+    bool registerEndpoint(const AgentRecord& rec);
 
     // Désenregistre un agent par nom
     bool deregisterAgent(const std::string& name);

@@ -164,6 +164,25 @@ static void test_ams_liveness()
     CHECK(!ams.registerAgent("test-sans-pid", static_cast<int>(::getpid()), "/x"),
           "pid -1 : nom non repris");
     ams.deregisterAgent("test-sans-pid");
+
+    // REGISTER_ENDPOINT ne prend pas le nom d'un agent local en vie.
+    const int me = static_cast<int>(::getpid());
+    ams.registerAgent("test-tenu", me, "ipc:///tmp/acl_test_tenu");
+    ams.registerEndpoint("test-tenu", static_cast<int>(::getppid()), "ipc:///tmp/acl_voleur");
+    auto held = ams.lookup("test-tenu");
+    CHECK(held && held->pid == me && held->address == "ipc:///tmp/acl_test_tenu",
+          "endpoint d'un agent en vie : pas écrasé par un autre processus");
+    ams.registerEndpoint("test-tenu", me, "ipc:///tmp/acl_test_tenu2");
+    held = ams.lookup("test-tenu");
+    CHECK(held && held->address == "ipc:///tmp/acl_test_tenu2",
+          "... mais mis à jour par l'agent lui-même");
+    ams.deregisterAgent("test-tenu");
+    ams.registerAgent("test-tenu-mort", dead_pid(), "ipc:///tmp/acl_test_tenu_mort");
+    ams.registerEndpoint("test-tenu-mort", me, "ipc:///tmp/acl_repris");
+    held = ams.lookup("test-tenu-mort");
+    CHECK(held && held->pid == me && held->address == "ipc:///tmp/acl_repris",
+          "endpoint d'un agent mort : repris");
+    ams.deregisterAgent("test-tenu-mort");
 }
 
 // -- Plateforme privée ----------------------------------------------------------

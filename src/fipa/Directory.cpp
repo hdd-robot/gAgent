@@ -11,6 +11,8 @@
 
 #include <algorithm>
 #include <cstdlib>
+#include <fstream>
+#include <string>
 
 #include "../../platform/common/properties.hpp"
 #include "../../platform/common/socket_utils.hpp"
@@ -424,10 +426,44 @@ bool PlatformAmsDirectory::remove(const std::string& name)
     return platform::AMSClient().deregisterAgent(name);
 }
 
+namespace {
+
+/**
+ * Vrai si le processus local `pid` attend le signal `sig` (il l'attrape ou le
+ * bloque) : c'est le cas d'un agent gAgent, qui écoute ses signaux d'état.
+ * Pour tout autre processus, l'action par défaut d'un signal temps réel est
+ * de le tuer : le pid donné à l'inscription n'est pas une preuve.
+ */
+bool expectsSignal(int pid, int sig)
+{
+    std::ifstream f("/proc/" + std::to_string(pid) + "/status");
+    std::string line;
+    unsigned long long mask = 0;
+    while (f && std::getline(f, line)) {
+        // "SigBlk:\t0000000000000000", "SigCgt:\t..." : masques en hexadécimal
+        if (line.compare(0, 7, "SigBlk:") == 0 || line.compare(0, 7, "SigCgt:") == 0)
+            mask |= std::strtoull(line.c_str() + 7, nullptr, 16);
+    }
+    return sig >= 1 && sig <= 64 && ((mask >> (sig - 1)) & 1ULL) != 0;
+}
+
+int stateSignal(const std::string& state)
+{
+    return state == "suspended" ? SIG_AGENT_SUSPEND
+         : state == "waiting"   ? SIG_AGENT_WAIT
+         : SIG_AGENT_WAKE;
+}
+
+} // namespace
+
 bool PlatformAmsDirectory::canSetState(const platform::AgentInfo& agent, const std::string& state)
 {
     if (agent.state == state) return true;
     if (agent.pid <= 0) return false;                                // processus inconnu
+    const bool local = agent.slave_ip.empty() ||
+                       agent.slave_ip == platform::PlatformConfig::instance().slaveIP();
+    if (local && !expectsSignal(agent.pid, stateSignal(state)))
+        return false;                                                // pas un processus d'agent gAgent
     if (state == "waiting" && !agent.slave_ip.empty() &&
         agent.slave_ip != platform::PlatformConfig::instance().slaveIP())
         return false;                                                // pas de commande WAIT à distance
@@ -443,9 +479,7 @@ bool PlatformAmsDirectory::setState(const platform::AgentInfo& agent, const std:
     platform::AMSClient ams;
     if (here) {
         // Signaux de Agent.hpp, ceux de agentmanager suspend / wake.
-        const int sig = state == "suspended" ? SIG_AGENT_SUSPEND
-                      : state == "waiting"   ? SIG_AGENT_WAIT
-                      : SIG_AGENT_WAKE;
+        const int sig = stateSignal(state);
         union sigval value;
         value.sival_int = 0;
         if (::sigqueue(agent.pid, sig, value) < 0) return false;

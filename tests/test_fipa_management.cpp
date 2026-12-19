@@ -257,7 +257,7 @@ static void test_df()
     dir->setAlive([&](const std::string& n) { return !(alice_dead && n == "alice"); });
 
     fipa::DfAgent df(dir);
-    Node alice("alice"), bob("bob"), carol("carol"), erin("erin");
+    Node alice("alice"), bob("bob"), carol("carol"), erin("erin"), stranger("alice@ailleurs");
     std::map<std::string, std::string> got;        // étape -> issue
     std::vector<std::string> news;                 // notifications reçues par carol
     fipa::DfAgentDescription found_alice;
@@ -352,6 +352,20 @@ static void test_df()
         m.skill("trier");
         f.search(m, note("search erin"));
     });
+    // Droits : seul l'agent (ou la plateforme) retire ou change son inscription.
+    erin.at_ms(110, [&] {
+        fipa::FipaDF f(&erin, "erin");
+        f.modify(fipa::DfAgentDescription::of("alice").skill("voler"), note("erin modifies alice"));
+        f.deregisterAgent(note("erin removes alice"), "alice");
+    });
+    stranger.at_ms(120, [&] {
+        fipa::FipaDF(&stranger, "alice@ailleurs").deregisterAgent(note("stranger removes alice"), "alice");
+    });
+    carol.at_ms(150, [&] {
+        fipa::DfAgentDescription m;
+        m.skill("pousser");
+        fipa::FipaDF(&carol, "carol").search(m, note("search after attempts"));
+    });
     carol.at_ms(1500, [&] { fipa::FipaDF(&carol, "carol").search(go_near, note("search after lease")); });
     carol.at_ms(2100, [&] { fipa::FipaDF(&carol, "carol").search(go_near, note("search after death")); });
     carol.at_ms(2500, [&] { subscription->cancel(); });
@@ -367,7 +381,7 @@ static void test_df()
     {
         SimExecutor sim(options());
         sim.add(df);
-        for (Node* n : {&alice, &bob, &carol, &erin}) { n->install(); sim.add(*n); }
+        for (Node* n : {&alice, &bob, &carol, &erin, &stranger}) { n->install(); sim.add(*n); }
         sim.schedule(at(45), [&] { text_view = *dir->rows(); });
         sim.kill(alice, at(2000));
         sim.schedule(at(2000), [&] { alice_dead = true; });
@@ -411,6 +425,11 @@ static void test_df()
     same(got["erin register"] + "|" + got["erin deregister"] + "|" + got["erin deregister again"],
          "ok |ok |not-registered", "deregister, puis FAILURE not-registered");
     same(got["search erin"], "ok ", "agent retiré : introuvable");
+    same(got["erin modifies alice"] + "|" + got["erin removes alice"], "unauthorised|unauthorised",
+         "modify et deregister de l'inscription d'un autre agent : REFUSE unauthorised");
+    same(got["stranger removes alice"], "unauthorised",
+         "alice@ailleurs n'est pas alice : REFUSE unauthorised");
+    same(got["search after attempts"], "ok alice", "l'inscription d'alice est intacte");
     same(got["search after lease"], "ok alice,frank", "durée de vie écoulée : bob n'est plus rendu");
     same(got["search after death"], "ok frank", "agent mort : alice n'est plus rendue");
     same(got["timeout"], "timeout", "pas de réponse : délai dépassé");
@@ -435,6 +454,56 @@ static void test_df()
     if (g_fail) for (const auto& n : news) std::cout << "    notification : " << n << "\n";
 }
 
+// -- DF : abonné disparu ---------------------------------------------------------------
+
+static void test_dead_subscriber()
+{
+    std::cout << "\n--- DF : l'abonnement d'un agent disparu est retiré ---\n";
+    auto dir = std::make_shared<fipa::MemoryDfDirectory>();
+    auto reg = std::make_shared<fipa::MemoryAmsDirectory>();
+    fipa::DfAgent::Options o;
+    o.registry = reg;
+    fipa::DfAgent df(dir, o);
+    Node alice("alice"), bob("bob"), carol("carol"), dave("dave");
+    reg->add(carol, "sim://carol");
+    reg->add(dave, "sim://dave");
+    std::vector<std::string> carol_news, dave_news;
+    fipa::DfAgentDescription model;
+    model.skill("porte");
+    auto subscribe = [&](Node& who, const std::string& name, std::vector<std::string>& news) {
+        who.at_ms(5, [&who, name, &news, model] {
+            fipa::FipaDF(&who, name).subscribe(model, [&news](const std::vector<fipa::DfAgentDescription>& agents) {
+                for (const auto& a : agents)
+                    news.push_back(std::to_string(ms(time::currentClock().now())) + " " + fipa::localName(a.name.name));
+            });
+        });
+    };
+    subscribe(carol, "carol", carol_news);
+    subscribe(dave, "dave", dave_news);
+    alice.at_ms(100, [&] {
+        fipa::FipaDF(&alice, "alice").registerAgent(fipa::DfAgentDescription::of("alice").skill("porte"));
+    });
+    bob.at_ms(1000, [&] {
+        fipa::FipaDF(&bob, "bob").registerAgent(fipa::DfAgentDescription::of("bob").skill("porte"));
+    });
+    {
+        SimExecutor sim(options());
+        sim.add(df);
+        for (Node* n : {&alice, &bob, &carol, &dave}) { n->install(); sim.add(*n); }
+        // carol quitte le registre sans CANCEL ; son agent tourne encore, et
+        // recevrait donc toute notification envoyée.
+        sim.schedule(at(500), [&] { reg->remove("carol"); });
+        sim.runUntil(at(2000));
+    }
+    auto text = [](const std::vector<std::string>& v) {
+        std::string out;
+        for (const auto& n : v) out += n + " ";
+        return out;
+    };
+    same(text(carol_news), "102 alice ", "carol, partie du registre à 500 ms, n'est plus prévenue ensuite");
+    same(text(dave_news), "102 alice 1002 bob ", "dave, toujours au registre, reste abonné");
+}
+
 // -- AMS -----------------------------------------------------------------------------
 
 static void test_ams()
@@ -454,7 +523,7 @@ static void test_ams()
 
     int beats = 0;
     Node alice("alice", [&](Agent* a) { a->addBehaviour(new Heart(a, beats)); });
-    Node bob("bob"), boss("boss"), eve("eve");
+    Node bob("bob"), boss("boss"), eve("eve"), stranger("alice@autre");
     reg->add(ams, "sim://ams");
     reg->add(alice, "sim://alice");
     reg->add(bob, "sim://bob");
@@ -519,13 +588,16 @@ static void test_ams()
         f.setState("eve", "suspended", note("eve suspends herself"));
         f.deregisterAgent(note("eve removes bob"), "bob");
     });
+    stranger.at_ms(630, [&] {
+        fipa::FipaAMS(&stranger, "alice@autre").setState("alice", "suspended", note("stranger suspends alice"));
+    });
     eve.at_ms(640, [&] { fipa::FipaAMS(&eve, "eve").deregisterAgent(note("eve deregister")); });
     eve.at_ms(650, [&] { fipa::FipaAMS(&eve, "eve").deregisterAgent(note("eve deregister again")); });
 
     {
         SimExecutor sim(options());
         sim.add(ams);
-        for (Node* n : {&alice, &bob, &boss, &eve}) { n->install(); sim.add(*n); }
+        for (Node* n : {&alice, &bob, &boss, &eve, &stranger}) { n->install(); sim.add(*n); }
         for (int t : {95, 120, 290, 320, 395, 420, 490, 520, 700})
             sim.schedule(at(t), [&beats_at, &beats, t] { beats_at[std::to_string(t)] = beats; });
         sim.runUntil(at(700));
@@ -560,6 +632,8 @@ static void test_ams()
     same(got["eve suspends herself"], "(unrecognised-parameter-value ams-agent-description state)",
          "agent sans processus connu : son état ne change pas");
     same(got["eve removes bob"], "unauthorised", "retirer un autre agent : REFUSE unauthorised");
+    same(got["stranger suspends alice"], "unauthorised",
+         "alice@autre n'est pas alice : REFUSE unauthorised");
     same(got["eve deregister"] + "|" + got["eve deregister again"], "ok |not-registered",
          "deregister, puis FAILURE not-registered");
     ::unsetenv("GAGENT_INSTANCE");
@@ -720,7 +794,8 @@ int main()
         test_ontology();
         test_rows();
         test_df();
-        test_ams();
+        test_dead_subscriber();
+    test_ams();
         test_examples();
     } catch (const std::exception& e) {
         std::cout << "  [FAIL] exception : " << e.what() << "\n";

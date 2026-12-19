@@ -47,7 +47,7 @@ bool AMS::isDead(const AgentRecord& rec)
 
 void AMS::handle_client(int fd, const std::string& peer_ip)
 {
-    std::string line = readline_fd(fd);
+    std::string line = read_command(fd);
     std::istringstream ss(line);
     std::string cmd;
     ss >> cmd;
@@ -132,8 +132,7 @@ void AMS::handle_client(int fd, const std::string& peer_ip)
         ss >> slave_ip;
         if (slave_ip.empty() && !peer_ip.empty()) slave_ip = peer_ip;
         AgentRecord rec{name, address, pid, "active", slave_ip};
-        registerEndpoint(rec);
-        write_str(fd, "OK\n");
+        write_str(fd, registerEndpoint(rec) ? "OK\n" : "ERROR name_taken\n");
 
     } else if (cmd == "REGISTER_SLAVE") {
         // REGISTER_SLAVE <control_port>
@@ -299,13 +298,22 @@ bool AMS::registerAgent(const AgentRecord& rec_in)
     return true;
 }
 
-void AMS::registerEndpoint(const AgentRecord& rec_in)
+bool AMS::registerEndpoint(const AgentRecord& rec_in)
 {
     AgentRecord rec = with_start(rec_in);
     std::lock_guard<std::mutex> lk(mutex_);
     auto it = registry_.find(rec.name);
     const bool same = it != registry_.end() && it->second.pid == rec.pid
                    && it->second.slave_ip == rec.slave_ip;
+    // Le nom d'un agent local en vie ne se prend pas : ses messages iraient
+    // à un autre processus. Un agent mort, ou d'une autre machine (dont la
+    // vie ne se vérifie pas d'ici), peut être remplacé.
+    if (it != registry_.end() && !same && it->second.pid > 0 && it->second.slave_ip.empty()
+        && !isDead(it->second)) {
+        std::cerr << "[AMS] endpoint refusé : " << rec.name << " est tenu par le pid "
+                  << it->second.pid << "\n";
+        return false;
+    }
     const std::string before = same ? it->second.state : "";
     if (it != registry_.end() && !same) emit(isDead(it->second) ? "dead" : "gone", it->second);
     registry_[rec.name] = rec;   // crée ou écrase l'entrée
@@ -313,6 +321,7 @@ void AMS::registerEndpoint(const AgentRecord& rec_in)
     else if (before != rec.state) emit("state", rec);
     std::cout << "[AMS] endpoint enregistré : " << rec.name
               << " -> " << rec.address << "\n";
+    return true;
 }
 
 bool AMS::deregisterAgent(const std::string& name)

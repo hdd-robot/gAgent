@@ -74,7 +74,8 @@ protocols::RequestInitiator* FipaDF::call(const std::string& function, std::vect
         if (reply.result) r.agents = readDfResult(*reply.result);
         done(r);
     });
-    agent_->addBehaviour(b);
+    if (release_) agent_->addBehaviour(std::unique_ptr<Behaviour>(b));
+    else          agent_->addBehaviour(b);
     return b;
 }
 

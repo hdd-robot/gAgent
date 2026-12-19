@@ -88,6 +88,10 @@ static std::string detect_local_ip()
 
 // -- Écriture du fichier de configuration -------------------------------------
 
+// Taille maximale de la file des messages non réclamés des agents (clé
+// unclaimed_limit de config.cfg), recopiée dans la configuration générée.
+static int g_unclaimed_limit = 1000;
+
 static void write_config(const std::string& master_ip, int master_port,
                           const std::string& slave_ip,  int control_port,
                           int base_port)
@@ -100,6 +104,7 @@ static void write_config(const std::string& master_ip, int master_port,
     if (!slave_ip.empty())  f << "slave_ip="     << slave_ip     << "\n";
     f << "control_port=" << control_port << "\n";
     f << "base_port="    << base_port    << "\n";
+    f << "unclaimed_limit=" << g_unclaimed_limit << "\n";
     std::cout << "[platform] configuration écrite dans " << cfg << "\n";
 }
 
@@ -301,6 +306,9 @@ static void stop_fipa_agents(pid_t p)
     ::waitpid(p, nullptr, 0);
 }
 
+// SIGINT ou SIGTERM reçu pendant le lancement des agents d'accueil.
+static volatile sig_atomic_t g_fipa_stop = 0;
+
 // Le rôle agentfipa.
 static int run_fipa_agents()
 {
@@ -318,7 +326,15 @@ static int run_fipa_agents()
     }
 
     // SIGTERM et SIGINT sont attendus ici ; bloqués après les fork, pour que
-    // les agents gardent leur propre arrêt.
+    // les agents gardent leur propre arrêt. Pendant les fork, un signal est
+    // noté au lieu de tuer ce processus : les agents déjà lancés resteraient
+    // sans personne pour les arrêter.
+    struct sigaction noted{};
+    noted.sa_handler = [](int) { g_fipa_stop = 1; };
+    sigemptyset(&noted.sa_mask);
+    sigaction(SIGINT,  &noted, nullptr);
+    sigaction(SIGTERM, &noted, nullptr);
+
     gagent::fipa::DfAgent  df;
     gagent::fipa::AmsAgent ams_agent;
     ams_agent.init();
@@ -331,8 +347,9 @@ static int run_fipa_agents()
     sigprocmask(SIG_BLOCK, &mask, nullptr);
     std::cout << "[fipa] agents ams (pid " << ams_agent.chldpid << ") et df (pid "
               << df.chldpid << ") lancés\n" << std::flush;
+    // Un signal reçu avant le blocage est noté ; reçu après, il attend sigwait().
     int sig = 0;
-    sigwait(&mask, &sig);
+    if (!g_fipa_stop) sigwait(&mask, &sig);
 
     const pid_t agents[] = {df.chldpid, ams_agent.chldpid};
     for (pid_t p : agents) ::kill(p, SIGTERM);
@@ -360,6 +377,12 @@ static void load_config(const std::string& path, Args& args)
         if (cfg.exists("mng_port"))    args.setPortMng (cfg.lookup("mng_port").c_str());
         if (cfg.exists("mon_address")) args.setIpAdrMon(cfg.lookup("mon_address").c_str());
         if (cfg.exists("mon_port"))    args.setPortMon (cfg.lookup("mon_port").c_str());
+        if (cfg.exists("unclaimed_limit")) {
+            int n = 0;
+            if (cfg.lookupValue("unclaimed_limit", n) && n > 0) g_unclaimed_limit = n;
+            else std::cerr << "[platform] unclaimed_limit invalide dans " << path
+                           << " : " << g_unclaimed_limit << " gardé\n";
+        }
     } catch (...) {}
 }
 

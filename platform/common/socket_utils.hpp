@@ -7,15 +7,21 @@
 
 #include <string>
 #include <sys/socket.h>
+#include <sys/time.h>
+#include <cstddef>
 #include <unistd.h>
 #include <cstring>
 
 namespace gagent {
 namespace platform {
 
+/* Longueur maximale d'une ligne du protocole texte AMS/DF. */
+constexpr std::size_t MAX_LINE = 1024 * 1024;
+
 /* Lit une ligne jusqu'à '\n' en minimisant les appels système.
- * Utilise MSG_PEEK pour repérer le '\n' puis un seul read(). */
-inline std::string readline_fd(int fd)
+ * Utilise MSG_PEEK pour repérer le '\n' puis un seul read().
+ * Une ligne de plus de max_len octets est abandonnée : chaîne vide. */
+inline std::string readline_fd(int fd, std::size_t max_len = MAX_LINE)
 {
     std::string line;
     char buf[4096];
@@ -31,12 +37,34 @@ inline std::string readline_fd(int fd)
         ssize_t r = ::read(fd, buf, to_read);
         if (r <= 0) break;
 
+        if (line.size() + static_cast<size_t>(r) > max_len + 1) return "";
+
         if (nl) {
             line.append(buf, static_cast<size_t>(r) - 1);  // sans '\n'
             break;
         }
         line.append(buf, static_cast<size_t>(r));
     }
+    return line;
+}
+
+/* Délai de lecture sur fd ; 0 : attendre sans limite. Un client qui se
+ * connecte sans rien envoyer ne garde pas un thread du serveur pour toujours. */
+inline void set_read_timeout(int fd, int ms)
+{
+    struct timeval tv{};
+    tv.tv_sec  = ms / 1000;
+    tv.tv_usec = (ms % 1000) * 1000;
+    ::setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+}
+
+/* Lit la commande d'un client du serveur : cinq secondes au plus, une ligne
+ * de 256 Kio au plus. La suite de l'échange (un abonnement) n'a pas de délai. */
+inline std::string read_command(int fd)
+{
+    set_read_timeout(fd, 5000);
+    std::string line = readline_fd(fd, 256 * 1024);
+    set_read_timeout(fd, 0);
     return line;
 }
 

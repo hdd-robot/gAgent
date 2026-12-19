@@ -34,7 +34,7 @@ static std::string svc_to_line(const Service& s)
 
 void DF::handle_client(int fd, const std::string& peer_ip)
 {
-    std::string line = readline_fd(fd);
+    std::string line = read_command(fd);
     std::istringstream ss(line);
     std::string cmd;
     ss >> cmd;

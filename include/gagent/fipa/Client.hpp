@@ -78,6 +78,14 @@ public:
      */
     FipaDF(Agent* agent, std::string my_name, std::string df = DF_NAME, int timeout_ms = 10000);
 
+    /**
+     * Les appels suivants (pas les abonnements) sont libérés par l'agent dès
+     * leur fin : à choisir quand on ne garde pas le behaviour rendu, par
+     * exemple pour une recherche à chaque demande reçue. Sans cela, chaque
+     * appel reste en mémoire, à l'appelant de le libérer.
+     */
+    FipaDF& releaseWhenDone() { release_ = true; return *this; }
+
     protocols::RequestInitiator* registerAgent(const DfAgentDescription& d, Handler done = nullptr);
     protocols::RequestInitiator* modify(const DfAgentDescription& d, Handler done = nullptr);
     /** Retire l'inscription de `agent_name` ; vide : celle de my_name. */
@@ -99,6 +107,7 @@ private:
     Agent*      agent_;
     std::string me_, df_;
     int         timeout_ms_;
+    bool release_ = false;
 };
 
 class FipaAMS {

@@ -35,6 +35,24 @@ bool ours(AgentIdentifier& aid, const std::string& platform)
     return true;
 }
 
+/**
+ * Le nom de l'expéditeur pour un contrôle d'accès : son nom court s'il est de
+ * cette plateforme (ou sans plateforme), son nom entier sinon - bob@autre
+ * n'est pas bob.
+ */
+std::string senderName(const ACLMessage& msg, const std::string& platform)
+{
+    const std::string& name = msg.getSender().name;
+    const std::string other = platformOf(name);
+    return other.empty() || other == platform ? localName(name) : name;
+}
+
+bool allowed(const std::string& sender, const std::string& about, const std::vector<std::string>& privileged)
+{
+    return sender == about ||
+           std::find(privileged.begin(), privileged.end(), sender) != privileged.end();
+}
+
 /** Réponse à `req`, en SL, dans l'ontologie de la norme. */
 ACLMessage replyTo(const ACLMessage& req, Performative p, const std::string& me, std::string content)
 {
@@ -196,6 +214,20 @@ public:
         if (!readDfCall(req.getContent(), s_->options.platform, call, why))
             return errorReply(req, my_name_, call.request.function.empty() ? nullptr : &call.request.action, why);
         const sl::Node& act = call.request.action;
+        // Seuls l'agent lui-même et la plateforme retirent ou changent une
+        // inscription ; n'importe qui peut en ajouter une. Pour un agent
+        // qui n'est pas inscrit, la réponse reste not-registered.
+        const std::string& fn = call.request.function;
+        if ((fn == "deregister" || fn == "modify") &&
+            !allowed(senderName(req, s_->options.platform), call.description.name.name, s_->options.privileged)) {
+            const auto before = s_->directory->rows();
+            if (before) {
+                const auto known = fromRows(*before);
+                const auto it = known.find(call.description.name.name);
+                if (it != known.end() && it->second.registered)
+                    return errorReply(req, my_name_, &act, Error::refuse("unauthorised"));
+            }
+        }
         if (s_->options.agree)
             protocols::sendReply(this_agent, req,
                 replyTo(req, Performative::AGREE, my_name_, agreeContent(act)));
@@ -363,7 +395,27 @@ private:
         }
     }
 
+    /**
+     * Retire les abonnements des agents que le registre ne connaît plus :
+     * morts, ou partis sans CANCEL. Sans registre, ou s'il ne répond pas,
+     * personne n'est retiré.
+     */
+    void prune() {
+        if (!s_->options.registry) return;
+        const auto agents = s_->options.registry->list();
+        if (!agents) return;
+        const std::size_t before = subs_.size();
+        drop([&](const Subscription& s) {
+            return std::none_of(agents->begin(), agents->end(),
+                [&](const platform::AgentInfo& a) { return a.name == s.subscriber; });
+        });
+        if (before != subs_.size())
+            LOG_JSON("fipa_df", {"agent", me_}, {"function", "unsubscribe-dead"},
+                     {"count", std::to_string(before - subs_.size())});
+    }
+
     void publish() {
+        prune();
         auto rows = s_->directory->rows();
         if (!rows) return;   // annuaire muet : personne n'est annoncé parti
         const auto entries = fromRows(*rows);
@@ -444,9 +496,7 @@ public:
             if (!plainName(d.name.name))
                 return answer(Error::refuse("unrecognised-parameter-value", {"ams-agent-description", "name"}));
             // Seuls l'agent lui-même et la plateforme touchent à une entrée.
-            const std::string sender = localName(req.getSender().name);
-            if (sender != d.name.name &&
-                std::find(o_.privileged.begin(), o_.privileged.end(), sender) == o_.privileged.end())
+            if (!allowed(senderName(req, o_.platform), d.name.name, o_.privileged))
                 return answer(Error::refuse("unauthorised"));
             if (f == "register") {
                 if (d.name.addresses.empty() || !plainName(d.name.addresses.front()))
@@ -542,9 +592,11 @@ private:
 DfAgent::DfAgent(std::shared_ptr<DfDirectory> directory) : DfAgent(std::move(directory), Options()) {}
 
 DfAgent::DfAgent(std::shared_ptr<DfDirectory> directory, Options options)
-    : directory_(directory ? std::move(directory) : std::make_shared<PlatformDfDirectory>())
-    , options_(std::move(options))
+    : options_(std::move(options))
 {
+    // Sur une plateforme, le registre de l'AMS dit quels abonnés vivent encore.
+    if (!directory && !options_.registry) options_.registry = std::make_shared<PlatformAmsDirectory>();
+    directory_ = directory ? std::move(directory) : std::make_shared<PlatformDfDirectory>();
     if (options_.platform.empty()) options_.platform = platformName();
     setAgentName(options_.name);
 }
