@@ -15,6 +15,7 @@ int Args::getAppName(int argc, char** argv)
     if      (boost::iequals(name, "agentmanager"))  return AGENT_MANAGER;
     else if (boost::iequals(name, "agentplatform")) return AGENT_PLATFORM;
     else if (boost::iequals(name, "agentmonitor"))  return AGENT_MONITOR;
+    else if (boost::iequals(name, "agentfipa"))     return AGENT_FIPA;
 
     std::cerr << "Application inconnue : " << name << "\n";
     return -1;
@@ -43,7 +44,10 @@ int Args::argsUsageAgentPlatform(int argc, char** argv, Args* args)
         ("control-port", po::value<int>(),
             "Port du serveur de contrôle sur l'esclave (défaut 40015)")
         ("base-port", po::value<int>(),
-            "Port de base pour les endpoints ZMQ TCP (défaut 50000)");
+            "Port de base pour les endpoints ZMQ TCP (défaut 50000)")
+        ("fipa",
+            "Lance les agents d'accueil df et ams : DF et AMS par messages FIPA"
+            " (fipa-request, fipa-sl, fipa-agent-management)");
 
     po::variables_map vm;
     try {
@@ -57,6 +61,7 @@ int Args::argsUsageAgentPlatform(int argc, char** argv, Args* args)
     if (vm.count("help")) { std::cout << desc << "\n"; return 1; }
 
     if (vm.count("master"))       args->master_       = true;
+    if (vm.count("fipa"))         args->fipa_         = true;
     if (vm.count("slave"))        args->slave_addr_   = vm["slave"].as<std::string>();
     if (vm.count("ip"))           args->local_ip_     = vm["ip"].as<std::string>();
     if (vm.count("port"))         args->setPortPlt(vm["port"].as<std::string>());

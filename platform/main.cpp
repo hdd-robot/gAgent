@@ -6,6 +6,8 @@
  *   agentplatform  ->  AMS + DF  (registre des agents et services)
  *   agentmanager   ->  gestionnaire de plateforme
  *   agentmonitor   ->  affichage des logs UDP des agents
+ *   agentfipa      ->  rôle interne : agents d'accueil df et ams, lancé par
+ *                      agentplatform --fipa
  *
  * Modes agentplatform :
  *   ./agentplatform                           - local pur (sockets Unix)
@@ -24,6 +26,8 @@
 #include "manager/Manager.hpp"
 #include "SlaveRegistry.hpp"
 
+#include <gagent/fipa/Agents.hpp>
+#include <gagent/platform/AMSClient.hpp>
 #include <gagent/platform/PlatformConfig.hpp>
 
 #include <libconfig.h++>
@@ -41,6 +45,8 @@
 #include <arpa/inet.h>
 #include <unistd.h>
 #include <signal.h>
+#include <sys/prctl.h>
+#include <sys/wait.h>
 
 // -- Détection automatique d'IP ------------------------------------------------
 
@@ -255,6 +261,92 @@ static void watch_cluster_agents(const std::string& master_ip, int master_port,
     }
 }
 
+// -- Agents d'accueil FIPA (--fipa) -----------------------------------------------
+//
+// agentplatform se relance lui-même sous le nom "agentfipa" : ce processus
+// lance les agents df et ams comme n'importe quel lanceur d'agents
+// (Agent::init, un processus par agent). Ils s'inscrivent à l'AMS comme les
+// autres agents, donc les messages adressés à "df" et "ams" leur arrivent
+// par le routage ordinaire. Un programme séparé plutôt qu'un thread : rien
+// des agents ne tourne dans le processus de l'AMS et du DF.
+
+// Lance le processus agentfipa ; -1 en cas d'échec. Entre fork et exec, rien
+// que des appels permis dans un processus multi-thread.
+static pid_t start_fipa_agents()
+{
+    static char name[] = "agentfipa";
+    char* const argv[] = {name, nullptr};
+    const pid_t parent = ::getpid();
+    const pid_t p = ::fork();
+    if (p != 0) return p;
+    sigset_t none;
+    sigemptyset(&none);
+    sigprocmask(SIG_SETMASK, &none, nullptr);
+    // Arrêté avec la plateforme, même si elle est tuée.
+    ::prctl(PR_SET_PDEATHSIG, SIGTERM);
+    if (::getppid() != parent) ::_exit(0);
+    ::execv("/proc/self/exe", argv);
+    ::_exit(127);
+}
+
+static void stop_fipa_agents(pid_t p)
+{
+    if (p <= 0) return;
+    ::kill(p, SIGTERM);
+    for (int i = 0; i < 100; ++i) {   // 5 s au plus
+        if (::waitpid(p, nullptr, WNOHANG) != 0) return;
+        ::usleep(50 * 1000);
+    }
+    ::kill(p, SIGKILL);
+    ::waitpid(p, nullptr, 0);
+}
+
+// Le rôle agentfipa.
+static int run_fipa_agents()
+{
+    // L'AMS doit répondre : sans lui, les agents démarreraient en mode dégradé.
+    gagent::platform::AMSClient ams;
+    bool ready = false;
+    for (int i = 0; i < 100 && !ready; ++i) {
+        ready = ams.registerAgent("fipa-probe", -1, "-");
+        if (ready) ams.deregisterAgent("fipa-probe");
+        else       ::usleep(50 * 1000);
+    }
+    if (!ready) {
+        std::cerr << "[fipa] AMS injoignable : agents df et ams non lancés\n";
+        return 1;
+    }
+
+    // SIGTERM et SIGINT sont attendus ici ; bloqués après les fork, pour que
+    // les agents gardent leur propre arrêt.
+    gagent::fipa::DfAgent  df;
+    gagent::fipa::AmsAgent ams_agent;
+    ams_agent.init();
+    df.init();
+
+    sigset_t mask;
+    sigemptyset(&mask);
+    sigaddset(&mask, SIGINT);
+    sigaddset(&mask, SIGTERM);
+    sigprocmask(SIG_BLOCK, &mask, nullptr);
+    std::cout << "[fipa] agents ams (pid " << ams_agent.chldpid << ") et df (pid "
+              << df.chldpid << ") lancés\n" << std::flush;
+    int sig = 0;
+    sigwait(&mask, &sig);
+
+    const pid_t agents[] = {df.chldpid, ams_agent.chldpid};
+    for (pid_t p : agents) ::kill(p, SIGTERM);
+    for (pid_t p : agents) {
+        bool gone = false;
+        for (int i = 0; i < 60 && !gone; ++i) {   // 3 s au plus
+            gone = ::waitpid(p, nullptr, WNOHANG) != 0;
+            if (!gone) ::usleep(50 * 1000);
+        }
+        if (!gone) { ::kill(p, SIGKILL); ::waitpid(p, nullptr, 0); }
+    }
+    return 0;
+}
+
 // -- Chargement de la config libconfig (pour les anciens paramètres réseau) ----
 
 static void load_config(const std::string& path, Args& args)
@@ -425,6 +517,17 @@ int main(int argc, char* argv[])
             std::cout << "[Platform] mode local (Unix sockets uniquement)\n";
         }
 
+        // Agents d'accueil FIPA : une fois les serveurs et la configuration en
+        // place. Un esclave n'en lance pas : ceux du master servent le cluster.
+        pid_t fipa_agents = -1;
+        if (args.fipa() && !args.isSlave()) {
+            fipa_agents = start_fipa_agents();
+            if (fipa_agents < 0) std::cerr << "[Platform] agents df et ams non lancés\n";
+            else std::cout << "[Platform] agents d'accueil FIPA df et ams (--fipa)\n";
+        } else if (args.fipa()) {
+            std::cout << "[Platform] --fipa ignoré sur un esclave : df et ams sont sur le master\n";
+        }
+
         std::thread([&ams, &df]() {
             std::string line;
             while (std::getline(std::cin, line)) {
@@ -436,6 +539,9 @@ int main(int argc, char* argv[])
         std::cout << "[Platform] en attente (Ctrl+C pour arrêter)...\n";
         int sig = 0;
         sigwait(&mask, &sig);
+
+        // Les agents d'accueil d'abord : ils se désinscrivent tant que l'AMS répond.
+        stop_fipa_agents(fipa_agents);
 
         // Nettoyage sur esclave
         if (args.isSlave() && !effective_slave_ip.empty()) {
@@ -454,6 +560,10 @@ int main(int argc, char* argv[])
         std::cout << "[Platform] arrêt (signal " << sig << ")\n";
         _exit(0);
     }
+
+    /* ---------------------------------------------------------------- */
+    case Args::AGENT_FIPA:
+        return run_fipa_agents();
 
     /* ---------------------------------------------------------------- */
     case Args::AGENT_MANAGER: {
