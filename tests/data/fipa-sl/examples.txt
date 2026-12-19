@@ -1,0 +1,1060 @@
+# Exemples de contenus FIPA-SL : acceptés et refusés
+#
+# Ce fichier est le test de conformité du sous-ensemble de FIPA-SL lu par
+# gAgent (langue "fipa-sl"). Il se lit ligne par ligne, depuis n'importe quel
+# langage : un autre programme peut le reprendre tel quel pour vérifier que
+# les contenus qu'il produit ou qu'il lit restent dans le sous-ensemble.
+#
+# Format (UTF-8, fins de ligne LF) :
+#
+#   # ...                 commentaire ; les lignes vides sont ignorées
+#   case <nom>            commence un cas ; le nom est unique, sans espace
+#   accept                le contenu est accepté
+#   refuse <code> [<construction>]
+#                         le contenu est refusé ; <code> vaut syntax,
+#                         unsupported, too-large ou too-deep ; avec unsupported,
+#                         <construction> nomme ce qui n'est pas pris en charge
+#   limits depth=N bytes=N
+#                         facultatif : bornes de ce cas (l'une, l'autre ou les
+#                         deux). Sans cette ligne : 64 parenthèses imbriquées,
+#                         65536 octets
+#   at L:C                facultatif, après refuse : ligne et colonne de
+#                         l'erreur selon gAgent, à partir de 1, la colonne en
+#                         octets. Un autre lecteur peut la situer ailleurs
+#   | <texte>             une ligne du contenu : ce qui suit "| ". Plusieurs
+#                         lignes se joignent par LF. "|" seul : ligne vide
+#   > <texte>             facultatif, après accept : le texte canonique rendu
+#                         par l'imprimeur, quand il diffère du contenu
+#
+# Pour un cas accepté sans ligne ">", le contenu est déjà canonique : le lire
+# puis l'imprimer redonne le même texte, octet pour octet. Dans tous les cas,
+# relire le texte imprimé puis l'imprimer redonne ce texte.
+#
+# Forme canonique : une espace entre deux éléments, aucune après "(" ni avant
+# ")" ; mots, nombres et dates tels qu'écrits ; paramètres nommés dans leur
+# ordre ; chaînes entre guillemets avec \" pour seul échappement (une chaîne
+# finissant par \ s'écrit #n"octets) ; un symbole de prédicat, de proposition
+# ou de fonction s'écrit sans guillemets quand c'est un mot non réservé.
+#
+# Rappel : un contenu est une suite d'expressions entre parenthèses.
+# "((p a))" est la proposition (p a) ; "(p a)" est la suite des deux
+# propositions p et a.
+
+# -- SL0 : propositions ----------------------------------------------------
+
+case proposition-symbol
+accept
+| (door-open)
+
+# Deux symboles de proposition, pas p appliqué à a.
+case proposition-symbols
+accept
+| (p a)
+
+case atom
+accept
+| ((p a))
+
+case atom-terms
+accept
+| ((on block-1 table "big table" 3))
+
+case true
+accept
+| (true)
+
+case false
+accept
+| (false)
+
+case several-expressions
+accept
+| ((p a) (q b) r true)
+
+case predicate-string
+accept
+| (("is open" door))
+
+case proposition-string
+accept
+| ("door open")
+
+# Entre guillemets, un mot réservé est un symbole comme un autre.
+case predicate-reserved-quoted
+accept
+| (("and" a b))
+
+case predicate-quoted-word
+accept
+| (("p" a))
+> ((p a))
+
+case proposition-quoted-word
+accept
+| ("p")
+> (p)
+
+
+# -- SL0 : constantes ------------------------------------------------------
+
+case words
+accept
+| ((p a.b c_d e@f g/h tcp://host:8080 x=y <= + * a?b a:b a-b a#b))
+
+case words-utf8
+accept
+| ((état prêt))
+
+# En position de terme, un mot réservé nu est une constante.
+case words-reserved-as-terms
+accept
+| ((p B U I PG forall exists and or not done true false ; |))
+
+case integers
+accept
+| ((v 0 12 -3 +7 007 0x1F -0xff 0XAB))
+
+case floats
+accept
+| ((v 1.5 -2.0 .5 3. 1e10 2.5E-3 +1.0e+2 -.5e1))
+
+case datetimes
+accept
+| ((t 20261219T101500000 20261219T101500000Z -00000001T000000000 +00000000T010000000a))
+
+case string
+accept
+| ((say "hello world"))
+
+case string-empty
+accept
+| ((say ""))
+
+case string-escaped-quote
+accept
+| ((say "he said \"hi\""))
+
+# Seul \" est un échappement : les autres \ sont gardés tels quels.
+case string-backslash
+accept
+| ((path "C:\dir\file" "a\\b" "\n"))
+
+# Valeur : a, \, ", b.
+case string-backslash-quote
+accept
+| ((say "a\\"b"))
+
+case string-special
+accept
+| ((say "(not a list) ?x :p ; | #3"))
+
+case string-two-lines
+accept
+| ((say "line one
+| line two"))
+
+case string-utf8
+accept
+| ((say "café ☕"))
+
+case string-constant-stays-quoted
+accept
+| ((p "a" a))
+
+case string-number-stays-quoted
+accept
+| ((p "42" 42))
+
+case counted-string
+accept
+| ((say #5"hello))
+> ((say "hello"))
+
+case counted-string-quote
+accept
+| ((say #3"a"b))
+> ((say "a\"b"))
+
+case counted-string-paren
+accept
+| ((say #3"a)b c))
+> ((say "a)b" c))
+
+case counted-string-empty
+accept
+| ((say #0"))
+> ((say ""))
+
+# Une chaîne finissant par \ ne s'écrit qu'ainsi.
+case counted-string-backslash
+accept
+| ((path #3"C:\))
+
+case variables
+accept
+| ((p ?x ?long-name ?x1 ?X))
+
+
+# -- SL0 : termes ----------------------------------------------------------
+
+case set
+accept
+| ((p (set) (set a) (set a b 3)))
+
+case sequence
+accept
+| ((p (sequence) (sequence 1 2 (set a))))
+
+case function
+accept
+| ((p (f) (f a) (f a (g b)) (cons a b)))
+
+case function-string
+accept
+| ((p ("my function" a)))
+
+case function-quoted-word
+accept
+| ((p ("f" a)))
+> ((p (f a)))
+
+case parameters
+accept
+| ((p (point :x 1 :y 2)))
+
+case parameters-order-kept
+accept
+| ((p (point :y 2 :x 1)))
+
+case parameters-nested
+accept
+| ((p (person :name "Ann" :address (address :city Paris :zip 75000) :tags (set a b))))
+
+case parameters-variable
+accept
+| ((p (point :x ?x :y ?y)))
+
+case agent-identifier
+accept
+| ((p (agent-identifier :name alice)))
+
+case agent-identifier-full
+accept
+| ((p (agent-identifier :name alice@host :addresses (sequence tcp://host:5555 http://host/acc) :resolvers (sequence (agent-identifier :name ams@host)) :X-role seller)))
+
+case agent-identifier-string
+accept
+| ((p (agent-identifier :name "alice smith" :addresses (sequence "tcp://127.0.0.1:5555"))))
+
+case agent-identifier-empty-sequences
+accept
+| ((p (agent-identifier :name alice :addresses (sequence) :resolvers (sequence))))
+
+
+# -- SL0 : actions ---------------------------------------------------------
+
+case action
+accept
+| ((action (agent-identifier :name bob) (open door)))
+
+case action-agent-word
+accept
+| ((action bob (open door)))
+
+case action-parameters
+accept
+| ((action bob (move :from a :to b)))
+
+case action-as-term
+accept
+| ((p (action bob (open door))))
+
+case action-then-proposition
+accept
+| ((action bob (open door)) (p a))
+
+case done
+accept
+| ((done (action bob (open door))))
+
+case result
+accept
+| ((result (action bob (add 1 2)) 3))
+
+case result-terms
+accept
+| ((result (f a) b))
+
+
+# -- SL1 : not, and, or ----------------------------------------------------
+
+case not
+accept
+| ((not (p a)))
+
+case not-symbol
+accept
+| ((not p))
+
+case not-true
+accept
+| ((not true))
+
+case and
+accept
+| ((and (p a) (q b)))
+
+case or
+accept
+| ((or p q))
+
+case connectives-nested
+accept
+| ((and (or p (not q)) (and r (= a b))))
+
+case connectives-done
+accept
+| ((or (done (action bob (open door))) (not (result (f a) 1))))
+
+
+# -- SL2 : iota, all, any, = -----------------------------------------------
+
+case equals
+accept
+| ((= a b))
+
+case equals-terms
+accept
+| ((= (f ?x) 3))
+
+case iota
+accept
+| ((iota ?x (p ?x)))
+
+case all
+accept
+| ((all ?x (p ?x)))
+
+case any
+accept
+| ((any ?x (p ?x)))
+
+case all-sequence
+accept
+| ((all (sequence ?x ?y) (on ?x ?y)))
+
+case all-connectives
+accept
+| ((all ?x (and (block ?x) (not (on ?x table)))))
+
+case iota-symbol
+accept
+| ((iota ?x p))
+
+case answer-all
+accept
+| ((= (all ?x (p ?x)) (set a b)))
+
+case answer-all-empty
+accept
+| ((= (all ?x (p ?x)) (set)))
+
+case answer-iota
+accept
+| ((= (iota ?x (age ann ?x)) 42))
+
+case answer-any
+accept
+| ((= (any ?x (p ?x)) a))
+
+case answer-sequence
+accept
+| ((= (all (sequence ?x ?y) (on ?x ?y)) (set (sequence a b) (sequence b table))))
+
+case identifying-as-term
+accept
+| ((owner (iota ?x (car ?x)) ann))
+
+case identifying-as-agent
+accept
+| ((action (iota ?a (free ?a)) (open door)))
+
+case identifying-nested
+accept
+| ((all ?x (= ?x (iota ?y (next ?x ?y)))))
+
+
+# -- Espaces : texte non canonique -----------------------------------------
+
+# La deuxième ligne contient une tabulation.
+case spaces
+accept
+|   (  ( p   a )
+|     (q	b)  )
+> ((p a) (q b))
+
+case no-spaces
+accept
+| ((p(f a)b)(q c))
+> ((p (f a) b) (q c))
+
+case strings-adjacent
+accept
+| ((p "a""b"))
+> ((p "a" "b"))
+
+case lines
+accept
+| (
+| (p a)
+| )
+> ((p a))
+
+
+# -- Bornes ----------------------------------------------------------------
+
+# 64 parenthèses imbriquées, celles du contenu comprises.
+case depth-64
+accept
+| ((p (f (f (f (f (f (f (f (f (f (f (f (f (f (f (f (f (f (f (f (f (f (f (f (f (f (f (f (f (f (f (f (f (f (f (f (f (f (f (f (f (f (f (f (f (f (f (f (f (f (f (f (f (f (f (f (f (f (f (f (f (f (f a))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))
+
+case depth-65
+refuse too-deep
+at 1:191
+| ((p (f (f (f (f (f (f (f (f (f (f (f (f (f (f (f (f (f (f (f (f (f (f (f (f (f (f (f (f (f (f (f (f (f (f (f (f (f (f (f (f (f (f (f (f (f (f (f (f (f (f (f (f (f (f (f (f (f (f (f (f (f (f (f a)))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))
+
+case depth-limit-3
+accept
+limits depth=3
+| ((p (f a)))
+
+case depth-limit-3-over
+refuse too-deep
+limits depth=3
+at 1:8
+| ((p (f (g a))))
+
+case depth-limit-1
+refuse too-deep
+limits depth=1
+at 1:2
+| ((p a))
+
+case depth-limit-1-symbols
+accept
+limits depth=1
+| (p q)
+
+case bytes-limit-10
+accept
+limits bytes=10
+| ((p abcd))
+
+case bytes-limit-10-over
+refuse too-large
+limits bytes=10
+at 1:1
+| ((p abcde))
+
+# Les espaces comptent : 11 octets.
+case bytes-limit-counts-spaces
+refuse too-large
+limits bytes=10
+at 1:1
+|     ((p a))
+
+case bytes-before-depth
+refuse too-large
+limits depth=3 bytes=10
+at 1:1
+| ((p (f (g a))))
+
+
+# -- Refusés : pas encore pris en charge -----------------------------------
+
+case forall
+refuse unsupported forall
+at 1:3
+| ((forall ?x (p ?x)))
+
+case exists
+refuse unsupported exists
+at 1:3
+| ((exists ?x (p ?x)))
+
+case implies
+refuse unsupported implies
+at 1:3
+| ((implies p q))
+
+case equiv
+refuse unsupported equiv
+at 1:3
+| ((equiv p q))
+
+case feasible
+refuse unsupported feasible
+at 1:3
+| ((feasible (action bob (open door))))
+
+case feasible-formula
+refuse unsupported feasible
+at 1:3
+| ((feasible (action bob (open door)) (p a)))
+
+# done suivi d'une formule : seul (done action) est accepté.
+case done-formula
+refuse unsupported done
+at 1:3
+| ((done (action bob (open door)) (p a)))
+
+case action-sequence
+refuse unsupported ;
+at 1:3
+| ((; (action a (f)) (action b (g))))
+
+case action-alternative
+refuse unsupported |
+at 1:3
+| ((| (action a (f)) (action b (g))))
+
+case action-sequence-done
+refuse unsupported ;
+at 1:9
+| ((done (; (action a (f)) (action b (g)))))
+
+case action-alternative-done
+refuse unsupported |
+at 1:9
+| ((done (| (action a (f)) (action b (g)))))
+
+case action-sequence-term
+refuse unsupported ;
+at 1:6
+| ((p (; (action a (f)) (action b (g)))))
+
+case modal-B
+refuse unsupported B
+at 1:3
+| ((B bob (p a)))
+
+case modal-U
+refuse unsupported U
+at 1:3
+| ((U bob (p a)))
+
+case modal-I
+refuse unsupported I
+at 1:3
+| ((I bob (p a)))
+
+case modal-PG
+refuse unsupported PG
+at 1:3
+| ((PG bob (p a)))
+
+case modal-nested
+refuse unsupported B
+at 1:8
+| ((not (B bob p)))
+
+case modal-term
+refuse unsupported B
+at 1:6
+| ((p (B bob q)))
+
+case forall-nested
+refuse unsupported forall
+at 1:10
+| ((and p (forall ?x (q ?x))))
+
+case exists-in-all
+refuse unsupported exists
+at 1:11
+| ((all ?x (exists ?y (on ?x ?y))))
+
+case implies-second-line
+refuse unsupported implies
+at 2:3
+| ((p a)
+|  (implies p q))
+
+
+# -- Refusés : parenthèses et contenu --------------------------------------
+
+case empty
+refuse syntax
+at 1:1
+|
+
+case no-parenthesis
+refuse syntax
+at 1:1
+| p
+
+case no-parenthesis-string
+refuse syntax
+at 1:1
+| "text"
+
+case no-expression
+refuse syntax
+at 1:2
+| ()
+
+case empty-expression
+refuse syntax
+at 1:3
+| (())
+
+case unclosed
+refuse syntax
+at 1:7
+| ((p a)
+
+case unclosed-content
+refuse syntax
+at 1:3
+| (p
+
+case unclosed-nested
+refuse syntax
+at 1:11
+| ((p (f a))
+
+case extra-parenthesis
+refuse syntax
+at 1:8
+| ((p a)))
+
+case text-after-content
+refuse syntax
+at 1:9
+| ((p a)) q
+
+case two-contents
+refuse syntax
+at 1:9
+| ((p a)) ((q b))
+
+case closing-first
+refuse syntax
+at 1:1
+| )
+
+
+# -- Refusés : parenthèses extérieures oubliées ----------------------------
+
+case missing-outer-all
+refuse syntax
+at 1:2
+| (all ?x (p ?x))
+
+case missing-outer-equals
+refuse syntax
+at 1:2
+| (= a b)
+
+case missing-outer-not
+refuse syntax
+at 1:2
+| (not p)
+
+case missing-outer-forall
+refuse unsupported forall
+at 1:2
+| (forall ?x (p ?x))
+
+# Nu, à la place d'une formule, un mot réservé n'est pas un symbole de proposition.
+case modal-bare
+refuse unsupported B
+at 1:7
+| ((not B))
+
+case top-variable
+refuse syntax
+at 1:2
+| (?x)
+
+case top-number
+refuse syntax
+at 1:2
+| (42)
+
+case top-set
+refuse syntax
+at 1:3
+| ((set a b))
+
+case top-sequence
+refuse syntax
+at 1:3
+| ((sequence a b))
+
+
+# -- Refusés : lexèmes -----------------------------------------------------
+
+case string-unterminated
+refuse syntax
+at 1:5
+| ((p "abc))
+
+case string-unterminated-escape
+refuse syntax
+at 1:5
+| ((p "abc\"))
+
+case number-malformed
+refuse syntax
+at 1:5
+| ((p 12abc))
+
+case number-two-dots
+refuse syntax
+at 1:5
+| ((p 1.2.3))
+
+case number-hex-empty
+refuse syntax
+at 1:5
+| ((p 0x))
+
+case number-exponent-empty
+refuse syntax
+at 1:5
+| ((p 1e))
+
+case datetime-malformed
+refuse syntax
+at 1:5
+| ((p 2026121T101500000))
+
+case datetime-long
+refuse syntax
+at 1:5
+| ((p 20261219T101500000ZZ))
+
+case word-minus
+refuse syntax
+at 1:5
+| ((p -a))
+
+case word-minus-alone
+refuse syntax
+at 1:5
+| ((p -))
+
+case variable-empty
+refuse syntax
+at 1:5
+| ((p ?))
+
+case parameter-empty
+refuse syntax
+at 1:8
+| ((p (f : a)))
+
+case counted-string-too-long
+refuse syntax
+at 1:5
+| ((p #9"abc))
+
+case counted-string-no-length
+refuse syntax
+at 1:5
+| ((p #"abc))
+
+case counted-string-no-quote
+refuse syntax
+at 1:5
+| ((p #abc))
+
+
+# -- Refusés : prédicats et termes -----------------------------------------
+
+# Une proposition sans argument s'écrit p, sans parenthèses.
+case predicate-no-term
+refuse syntax
+at 1:4
+| ((p))
+
+case predicate-variable
+refuse syntax
+at 1:3
+| ((?x a))
+
+case predicate-number
+refuse syntax
+at 1:3
+| ((3 a))
+
+case predicate-list
+refuse syntax
+at 1:3
+| (((p) a))
+
+case predicate-parameters
+refuse syntax
+at 1:5
+| ((p :x 1))
+
+case function-number
+refuse syntax
+at 1:6
+| ((p (3 a)))
+
+case function-empty
+refuse syntax
+at 1:6
+| ((p ()))
+
+case parameter-no-value
+refuse syntax
+at 1:8
+| ((p (f :x)))
+
+case parameter-no-value-middle
+refuse syntax
+at 1:8
+| ((p (f :x :y 1)))
+
+case parameter-twice
+refuse syntax
+at 1:13
+| ((p (f :x 1 :x 2)))
+
+case parameter-after-argument
+refuse syntax
+at 1:10
+| ((p (f a :x 1)))
+
+case argument-after-parameter
+refuse syntax
+at 1:13
+| ((p (f :x 1 a)))
+
+case parameter-in-set
+refuse syntax
+at 1:10
+| ((p (set :x 1)))
+
+case true-parenthesis
+refuse syntax
+at 1:7
+| ((true))
+
+case true-function
+refuse syntax
+at 1:6
+| ((p (true a)))
+
+
+# -- Refusés : nombre d'arguments ------------------------------------------
+
+case not-none
+refuse syntax
+at 1:6
+| ((not))
+
+case not-two
+refuse syntax
+at 1:9
+| ((not p q))
+
+case and-none
+refuse syntax
+at 1:6
+| ((and))
+
+case and-one
+refuse syntax
+at 1:8
+| ((and p))
+
+# and et or prennent deux formules, comme dans la norme.
+case and-three
+refuse syntax
+at 1:11
+| ((and p q r))
+
+case or-three
+refuse syntax
+at 1:10
+| ((or p q r))
+
+case equals-one
+refuse syntax
+at 1:6
+| ((= a))
+
+case equals-three
+refuse syntax
+at 1:9
+| ((= a b c))
+
+case result-one
+refuse syntax
+at 1:11
+| ((result a))
+
+case result-three
+refuse syntax
+at 1:14
+| ((result a b c))
+
+case done-none
+refuse syntax
+at 1:7
+| ((done))
+
+case action-one
+refuse syntax
+at 1:13
+| ((action bob))
+
+case action-three
+refuse syntax
+at 1:18
+| ((action bob (f) (g)))
+
+case iota-one
+refuse syntax
+at 1:10
+| ((iota ?x))
+
+case all-three
+refuse syntax
+at 1:17
+| ((all ?x (p ?x) (q ?x)))
+
+case any-none
+refuse syntax
+at 1:6
+| ((any))
+
+
+# -- Refusés : formule ou terme à la mauvaise place ------------------------
+
+case term-not
+refuse syntax
+at 1:6
+| ((p (not q)))
+
+case term-and
+refuse syntax
+at 1:6
+| ((p (and a b)))
+
+case term-equals
+refuse syntax
+at 1:6
+| ((p (= a b)))
+
+case term-done
+refuse syntax
+at 1:6
+| ((p (done (action a (f)))))
+
+case term-result
+refuse syntax
+at 1:6
+| ((f (result a b)))
+
+case formula-variable
+refuse syntax
+at 1:7
+| ((not ?x))
+
+case formula-number
+refuse syntax
+at 1:7
+| ((not 3))
+
+case formula-set
+refuse syntax
+at 1:8
+| ((and (set a) p))
+
+case formula-all
+refuse syntax
+at 1:8
+| ((not (all ?x (p ?x))))
+
+case formula-action
+refuse syntax
+at 1:8
+| ((not (action a (f))))
+
+case formula-reserved
+refuse syntax
+at 1:7
+| ((not and))
+
+case formula-in-all-term
+refuse syntax
+at 1:10
+| ((all ?x ?y))
+
+case done-proposition
+refuse syntax
+at 1:8
+| ((done p))
+
+case done-function
+refuse syntax
+at 1:8
+| ((done (f a)))
+
+case done-identifying
+refuse syntax
+at 1:8
+| ((done (iota ?x (p ?x))))
+
+
+# -- Refusés : agent-identifier --------------------------------------------
+
+case agent-no-parameter
+refuse syntax
+at 1:5
+| ((p (agent-identifier)))
+
+case agent-argument
+refuse syntax
+at 1:5
+| ((p (agent-identifier alice)))
+
+case agent-no-name
+refuse syntax
+at 1:5
+| ((p (agent-identifier :addresses (sequence a))))
+
+case agent-name-term
+refuse syntax
+at 1:29
+| ((p (agent-identifier :name (f a))))
+
+case agent-addresses-word
+refuse syntax
+at 1:46
+| ((p (agent-identifier :name alice :addresses a)))
+
+case agent-addresses-set
+refuse syntax
+at 1:46
+| ((p (agent-identifier :name alice :addresses (set a))))
+
+case agent-address-number
+refuse syntax
+at 1:56
+| ((p (agent-identifier :name alice :addresses (sequence 12))))
+
+case agent-resolvers-word
+refuse syntax
+at 1:56
+| ((p (agent-identifier :name alice :resolvers (sequence ams))))
+
+case agent-unknown-parameter
+refuse syntax
+at 1:41
+| ((p (agent-identifier :name alice :role seller)))
+

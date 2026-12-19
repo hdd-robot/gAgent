@@ -88,6 +88,9 @@ add_gagent_test(test_sub_conversations test_sub_conversations.cpp)
 add_gagent_test(test_fsm_timeout       test_fsm_timeout.cpp)
 # Protocole Query et langues de contenu
 add_gagent_test(test_query_language    test_query_language.cpp)
+# Langue de contenu FIPA-SL : fichier d'exemples, arbre, Query
+add_gagent_test(test_fipa_sl           test_fipa_sl.cpp)
+target_compile_definitions(test_fipa_sl PRIVATE GAGENT_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
 # Réponse différée et annulation : Request, Contract Net
 add_gagent_test(test_deferred_reply    test_deferred_reply.cpp)
 

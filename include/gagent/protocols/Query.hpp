@@ -24,7 +24,8 @@
  * Le déroulement est celui de Request (Request.hpp) : AGREE facultatif, puis
  * INFORM, REFUSE, FAILURE ou NOT_UNDERSTOOD ; annulation, échéances, réponse
  * différée et conversations filles comprises. La forme de la réponse relève de
- * la langue de contenu : ce protocole n'en impose aucune.
+ * la langue de contenu : ce protocole n'en impose aucune. Pour FIPA-SL, voir
+ * gagent/content/SL.hpp (sl::queryRef, sl::readAnswerRef...).
  */
 
 #ifndef GAGENT_PROTOCOLS_QUERY_HPP_

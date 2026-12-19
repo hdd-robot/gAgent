@@ -63,6 +63,7 @@ set(SRCS
     python/LlmAgent.cpp
     llm/TextModel.cpp
     tools/ToolRegistry.cpp
+    content/SL.cpp
     ${BISON_FipaAclParser_OUTPUTS}
     ${FLEX_FipaAclLexer_OUTPUTS}
 )
