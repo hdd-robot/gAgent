@@ -1,5 +1,5 @@
 /*
- * SL.hpp - Langue de contenu FIPA-SL (FIPA SC00008I), sous-ensemble
+ * SL.hpp - Langue de contenu FIPA-SL (FIPA SC00008I) : SL0, SL1 et SL2
  *
  *   #include <gagent/content/SL.hpp>
  *   using namespace gagent;
@@ -16,16 +16,18 @@
  * C'est la syntaxe de FIPA-SL qui est suivie, pas sa sémantique : ni
  * conditions de faisabilité, ni effet rationnel, ni raisonnement.
  *
- * Accepté :
+ * Toute la langue est lue, par un analyseur Flex/Bison (src/content/fipa_sl.l
+ * et fipa_sl.y) :
  *   SL0  action, done, result, propositions atomiques, true, false, termes
  *        fonctionnels (arguments, ou paramètres nommés :nom valeur),
  *        agent-identifier, set, sequence, mots, chaînes, nombres, dates
  *   SL1  not, and, or
- *   SL2  iota, all, any, et l'égalité = ; variables ?x
+ *   SL2  l'égalité =, les variables ?x, iota, all, any, implies, equiv,
+ *        forall, exists, les opérateurs modaux B, U, I, PG, feasible, done
+ *        suivi d'une formule, les suites d'actions ; et les choix |
  *
- * Refusé (code "unsupported") : forall, exists, implies, equiv, feasible,
- * done avec une formule, les suites d'actions ; et |, les opérateurs modaux
- * B, U, I, PG.
+ * Un niveau (sl::Level) restreint ce qui est accepté : au-dessus, le contenu
+ * est refusé avec le code "unsupported" et le nom de la construction.
  *
  * Un contenu est une suite d'expressions entre parenthèses : "((p a))" est la
  * proposition (p a), alors que "(p a)" est la suite des deux propositions p
@@ -51,6 +53,22 @@ namespace sl {
 /** Nom de la langue, tel qu'il figure dans :language. */
 inline const char* const FIPA_SL = "fipa-sl";
 
+/**
+ * Niveau de la langue, du plus étroit au plus large. Un contenu qui emploie
+ * une construction d'un niveau plus large est refusé ("unsupported").
+ */
+enum class Level {
+    SL0,     ///< propositions atomiques, actions, done, result, termes
+    SL1,     ///< SL0, et not, and, or
+    Query,   ///< SL1, et =, variables, iota, all, any : le sous-ensemble de gAgent 3.6.0
+    SL2      ///< toute la langue
+};
+
+/** "SL0", "SL1", "query" ou "SL2". */
+const char* levelName(Level level);
+/** Le niveau de ce nom, ou nullopt. */
+std::optional<Level> levelFromName(const std::string& name);
+
 /** Bornes d'un contenu lu. */
 struct Limits {
     std::size_t max_bytes = 65536;   ///< taille du texte, en octets
@@ -71,15 +89,26 @@ struct Node {
         Sequence,   ///< (sequence ...) : children
         Function,   ///< (text ...) : children ; avec names, paramètres nommés
         Action,     ///< (action agent terme) : children[0], children[1]
+        ActionSequence,     ///< (; action action) : l'une puis l'autre
+        ActionAlternative,  ///< (| action action) : l'une ou l'autre
         // Formules
         True, False,
         Atom,       ///< text seul (symbole de proposition), ou (text termes...)
         Equals,     ///< (= a b)
         Result,     ///< (result a b)
-        Done,       ///< (done action)
+        Done,       ///< (done action) ou (done action f)
         Not,        ///< (not f)
         And,        ///< (and f g)
         Or,         ///< (or f g)
+        Implies,    ///< (implies f g)
+        Equiv,      ///< (equiv f g)
+        Forall,     ///< (forall ?x f) : children[0] la variable, children[1] la formule
+        Exists,     ///< (exists ?x f)
+        Believes,   ///< (B agent f) : children[0] l'agent, children[1] la formule
+        Uncertain,  ///< (U agent f)
+        Intends,    ///< (I agent f)
+        PersistentGoal, ///< (PG agent f)
+        Feasible,   ///< (feasible action) ou (feasible action f)
         // Expressions référentielles : children[0] le terme, children[1] la formule
         Iota, All, Any
     };
@@ -92,9 +121,11 @@ struct Node {
     /** Position dans le texte lu (à partir de 1) ; 0 pour un noeud construit. */
     int line = 0, column = 0;
 
-    bool isTerm() const        { return kind <= Kind::Action; }
-    bool isFormula() const     { return kind >= Kind::True && kind <= Kind::Or; }
+    bool isTerm() const        { return kind <= Kind::ActionAlternative; }
+    bool isFormula() const     { return kind >= Kind::True && kind <= Kind::Feasible; }
     bool isIdentifying() const { return kind >= Kind::Iota; }
+    /** Action, suite d'actions ou choix entre actions. */
+    bool isAction() const      { return kind >= Kind::Action && kind <= Kind::ActionAlternative; }
 
     /** Valeur du paramètre nommé `name` (sans le :), ou nullptr. */
     const Node* param(const std::string& name) const;
@@ -108,7 +139,8 @@ inline bool operator!=(const Node& a, const Node& b) { return !(a == b); }
 struct Error {
     /**
      * "syntax"       texte mal formé
-     * "unsupported"  construction de FIPA-SL hors du sous-ensemble : construct la nomme
+     * "unsupported"  construction au-dessus du niveau demandé : construct la nomme
+     *                (not, =, variable, forall, B, ;...)
      * "too-large"    plus de Limits::max_bytes octets
      * "too-deep"     plus de Limits::max_depth parenthèses imbriquées
      */
@@ -117,7 +149,7 @@ struct Error {
     std::string message;
     int line = 1, column = 1;   ///< colonne comptée en octets
 
-    /** "unsupported forall, ligne 1, colonne 3 : ..." */
+    /** "unsupported forall, ligne 1, colonne 3 : quantificateur forall hors du niveau SL1" */
     std::string toString() const;
 };
 
@@ -129,8 +161,17 @@ struct Parsed {
     explicit operator bool() const { return ok(); }
 };
 
-/** Lit un contenu "(expression ...)". Ne lève pas d'exception. */
+/** Lit un contenu "(expression ...)" : toute la langue (SL2). Ne lève pas d'exception. */
 Parsed parse(const std::string& text, const Limits& limits = Limits());
+/** De même, et refuse ("unsupported") ce qui dépasse <level>. */
+Parsed parse(const std::string& text, Level level, const Limits& limits = Limits());
+
+/** Le plus petit niveau qui accepte ce noeud, ce contenu. */
+Level levelOf(const Node& node);
+Level levelOf(const std::vector<Node>& content);
+/** La première construction au-dessus de <level> ("unsupported"), ou nullopt. */
+std::optional<Error> check(const Node& node, Level level);
+std::optional<Error> check(const std::vector<Node>& content, Level level);
 
 /** Texte canonique d'un noeud. */
 std::string print(const Node& node);
@@ -154,6 +195,10 @@ Node function(const std::string& name, std::vector<Node> arguments = {});
 /** Terme à paramètres nommés ; les noms sont donnés sans le ':'. */
 Node function(const std::string& name, std::vector<std::pair<std::string, Node>> parameters);
 Node action(Node agent, Node term);
+/** (; a b) : a puis b. */
+Node actionSequence(Node a, Node b);
+/** (| a b) : a ou b. */
+Node actionAlternative(Node a, Node b);
 /** (agent-identifier :name ... :addresses (sequence ...)) */
 Node agent(const AgentIdentifier& aid);
 
@@ -163,9 +208,24 @@ Node atom(const std::string& name, std::vector<Node> terms = {});
 Node equals(Node a, Node b);
 Node result(Node a, Node b);
 Node done(Node action);
+/** (done action f) : l'action vient d'être faite, et f était vraie juste avant. */
+Node done(Node action, Node f);
+Node feasible(Node action);
+/** (feasible action f) : l'action peut être faite, et f sera vraie juste après. */
+Node feasible(Node action, Node f);
 Node negation(Node f);
 Node conjunction(Node f, Node g);
 Node disjunction(Node f, Node g);
+Node implies(Node f, Node g);
+Node equiv(Node f, Node g);
+/** (forall ?x f), (exists ?x f) : <variable> est un noeud Variable. */
+Node forall(Node variable, Node f);
+Node exists(Node variable, Node f);
+/** (B agent f), (U agent f), (I agent f), (PG agent f). */
+Node believes(Node agent, Node f);
+Node uncertain(Node agent, Node f);
+Node intends(Node agent, Node f);
+Node persistentGoal(Node agent, Node f);
 
 Node iota(Node term, Node formula);
 Node all(Node term, Node formula);
@@ -210,21 +270,26 @@ std::optional<Node> single(const std::string& content, const Limits& limits = Li
 // -- Registre des langues -------------------------------------------------------------
 
 /**
- * La langue "fipa-sl" pour Agent::languages() : un contenu hors du
- * sous-ensemble reçoit NOT_UNDERSTOOD, (invalid-content <Error::toString()>).
+ * La langue "fipa-sl" pour Agent::languages() : un contenu mal formé, ou
+ * au-dessus du niveau choisi (SL2 par défaut : toute la langue), reçoit
+ * NOT_UNDERSTOOD, (invalid-content <Error::toString()>).
  */
 class Language : public messaging::ContentLanguage {
 public:
     explicit Language(const Limits& limits = Limits()) : limits_(limits) {}
+    explicit Language(Level level, const Limits& limits = Limits()) : limits_(limits), level_(level) {}
     std::string name() const override { return FIPA_SL; }
     std::string validate(const std::string& text, const std::string& ontology) const override;
 
 private:
     Limits limits_;
+    Level  level_ = Level::SL2;
 };
 
 /** languages().add(sl::language()); */
 std::shared_ptr<const messaging::ContentLanguage> language(const Limits& limits = Limits());
+/** languages().add(sl::language(sl::Level::SL1)); */
+std::shared_ptr<const messaging::ContentLanguage> language(Level level, const Limits& limits = Limits());
 
 } // namespace sl
 } // namespace gagent

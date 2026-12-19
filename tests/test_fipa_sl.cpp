@@ -2,9 +2,10 @@
  * test_fipa_sl.cpp - Langue de contenu FIPA-SL
  *
  * Le fichier tests/data/fipa-sl/examples.txt est joué en entier : chaque cas
- * accepté est lu, imprimé et relu ; chaque cas refusé l'est avec son code.
- * Puis l'arbre, les constructeurs, les bornes, le protocole Query et le
- * refus automatique (NOT_UNDERSTOOD), en temps virtuel, 10 ms par trajet.
+ * accepté est lu, imprimé et relu, à chaque niveau ; chaque cas refusé l'est
+ * avec son code. Puis l'arbre, les constructeurs, les niveaux, les bornes,
+ * plusieurs threads, le protocole Query et le refus automatique
+ * (NOT_UNDERSTOOD), en temps virtuel, 10 ms par trajet.
  */
 
 #include <gagent/content/SL.hpp>
@@ -22,6 +23,7 @@
 #include <set>
 #include <stdexcept>
 #include <string>
+#include <thread>
 #include <vector>
 
 using namespace gagent;
@@ -67,8 +69,13 @@ struct Case {
     bool has_content = false, has_printed = false;
     int line = 0, column = 0;
     sl::Limits limits;
+    sl::Level level = sl::Level::SL2;    // ligne "level"
+    sl::Level needs = sl::Level::SL0;    // ligne "needs"
+    bool has_needs = false;
     int file_line = 0;
 };
+
+static const sl::Level kLevels[] = {sl::Level::SL0, sl::Level::SL1, sl::Level::Query, sl::Level::SL2};
 
 static std::vector<std::string> words(const std::string& s)
 {
@@ -126,6 +133,11 @@ static std::vector<Case> readExamples(const std::string& path, std::vector<std::
                 else if (w[i].compare(0, 6, "bytes=") == 0) c.limits.max_bytes = std::stoul(w[i].substr(6));
                 else bad("borne inconnue " + w[i]);
             }
+        } else if ((w[0] == "level" || w[0] == "needs") && w.size() == 2) {
+            const auto level = sl::levelFromName(w[1]);
+            if (!level) bad("niveau inconnu " + w[1]);
+            else if (w[0] == "level") c.level = *level;
+            else { c.needs = *level; c.has_needs = true; }
         } else if (w[0] == "at" && w.size() == 2 && w[1].find(':') != std::string::npos) {
             c.line = std::stoi(w[1]);
             c.column = std::stoi(w[1].substr(w[1].find(':') + 1));
@@ -149,24 +161,42 @@ static void test_examples()
 
     std::set<std::string> names, codes, constructs;
     int accepted = 0, refused = 0;
+    int accepted_at[4] = {0, 0, 0, 0}, refused_at[4] = {0, 0, 0, 0};
     for (const auto& c : cases) {
         const std::string label = c.name + " (ligne " + std::to_string(c.file_line) + ")";
         if (!names.insert(c.name).second || c.name.find(' ') != std::string::npos || !c.has_content ||
-            c.expect.empty() || (c.expect == "refuse" && c.has_printed)) {
+            c.expect.empty() || (c.expect == "refuse" && (c.has_printed || c.has_needs)) || c.needs > c.level) {
             check(false, label + " : cas mal formé ou nom en double");
             continue;
         }
-        const auto r = sl::parse(c.content, c.limits);
+        const auto r = sl::parse(c.content, c.level, c.limits);
         if (c.expect == "accept") {
             ++accepted;
             if (!r) { check(false, label + " : refusé, " + r.error->toString()); continue; }
             const std::string want = c.has_printed ? c.printed : c.content;
             const std::string got = sl::print(r.expressions);
-            const auto again = sl::parse(got, c.has_printed ? sl::Limits() : c.limits);
+            const auto again = sl::parse(got, c.level, c.has_printed ? sl::Limits() : c.limits);
             const bool stable = again && sl::print(again.expressions) == got && again.expressions == r.expressions;
-            check(got == want && stable, "accepté : " + label);
+            // Le niveau : accepté à partir de "needs", refusé (unsupported) en dessous.
+            bool levels = sl::levelOf(r.expressions) == c.needs;
+            for (int i = 0; i < 4; ++i) {
+                const auto at = sl::parse(c.content, kLevels[i], c.limits);
+                const auto on_tree = sl::check(r.expressions, kLevels[i]);
+                if (kLevels[i] >= c.needs) {
+                    ++accepted_at[i];
+                    levels = levels && at.ok() && at.expressions == r.expressions && !on_tree;
+                } else {
+                    ++refused_at[i];
+                    levels = levels && !at && at.error->code == "unsupported" && !at.error->construct.empty() &&
+                             at.expressions.empty() && on_tree && on_tree->construct == at.error->construct;
+                    if (!at) constructs.insert(at.error->construct);
+                }
+            }
+            check(got == want && stable && levels, "accepté : " + label);
             if (got != want) std::cout << "    attendu '" << want << "'\n    obtenu  '" << got << "'\n";
             else if (!stable) std::cout << "    le texte imprimé ne se relit pas à l'identique\n";
+            else if (!levels) std::cout << "    niveau : " << sl::levelName(sl::levelOf(r.expressions)) << ", attendu "
+                                        << sl::levelName(c.needs) << "\n";
         } else {
             ++refused;
             if (r) { check(false, label + " : accepté, " + sl::print(r.expressions)); continue; }
@@ -180,13 +210,18 @@ static void test_examples()
                                << c.line << ":" << c.column << "\n";
         }
     }
-    check(accepted >= 80 && refused >= 100,
+    check(accepted >= 150 && refused >= 180,
           std::to_string(accepted) + " cas acceptés, " + std::to_string(refused) + " refusés");
+    for (int i = 0; i < 4; ++i)
+        check(accepted_at[i] >= 60 && (refused_at[i] >= 30 || kLevels[i] == sl::Level::SL2),
+              std::string("contenus bien formés relus au niveau ") + sl::levelName(kLevels[i]) + " : " +
+              std::to_string(accepted_at[i]) + " acceptés, " + std::to_string(refused_at[i]) + " refusés");
     check(codes == std::set<std::string>({"syntax", "unsupported", "too-large", "too-deep"}),
           "les quatre codes de refus sont couverts");
-    check(constructs == std::set<std::string>({"forall", "exists", "implies", "equiv", "feasible", "done",
+    check(constructs == std::set<std::string>({"not", "and", "or", "=", "variable", "iota", "all", "any",
+                                                "forall", "exists", "implies", "equiv", "feasible", "done",
                                                 ";", "|", "B", "U", "I", "PG"}),
-          "chaque construction non prise en charge est couverte");
+          "chaque construction propre à un niveau est couverte");
 }
 
 // -- 2. Arbre ---------------------------------------------------------------------
@@ -251,12 +286,41 @@ static void test_tree()
     copy[0].children[0].text = "z";
     check(copy != r.expressions, "un terme changé : arbres différents");
 
-    const auto e = sl::parse("((p a)\n   (forall ?x (q ?x)))");
+    const auto e = sl::parse("((p a)\n   (forall ?x (q ?x)))", sl::Level::SL1);
     check(!e && e.error->code == "unsupported" && e.error->construct == "forall" && e.error->line == 2 &&
           e.error->column == 5 && e.expressions.empty(), "erreur : code, construction, ligne et colonne");
     same(e.error ? e.error->toString() : "",
-         "unsupported forall, ligne 2, colonne 5 : quantificateur forall pas encore pris en charge",
+         "unsupported forall, ligne 2, colonne 5 : quantificateur forall hors du niveau SL1",
          "erreur : son texte");
+
+    // SL2
+    const auto s = sl::parse("((forall ?x (implies (B ?x (p a)) (exists ?y (equiv q (U bob r)))))\n"
+                             " (feasible (; (action a (f)) (| (action b (g)) (action c (h)))) (I a (PG b p)))\n"
+                             " (done (action a (f)) q) (feasible (action a (f))))");
+    check(s.ok() && s.expressions.size() == 4, "SL2 : quatre expressions lues");
+    if (!s || s.expressions.size() != 4) return;
+    const auto& fa = s.expressions[0];
+    check(fa.kind == K::Forall && fa.isFormula() && !fa.isTerm() && fa.children.size() == 2 &&
+          fa.children[0].kind == K::Variable && fa.children[0].text == "x" && fa.children[0].column == 10 &&
+          fa.line == 1 && fa.column == 2, "forall : la variable, puis la formule");
+    const auto& imp = fa.children[1];
+    check(imp.kind == K::Implies && imp.children[0].kind == K::Believes && imp.children[0].children[0].kind == K::Variable &&
+          imp.children[0].children[1].kind == K::Atom && imp.children[1].kind == K::Exists &&
+          imp.children[1].children[1].kind == K::Equiv && imp.children[1].children[1].children[1].kind == K::Uncertain,
+          "implies, B, exists, equiv, U imbriqués");
+    const auto& fe = s.expressions[1];
+    check(fe.kind == K::Feasible && fe.children.size() == 2 && fe.children[0].kind == K::ActionSequence &&
+          fe.children[0].isTerm() && fe.children[0].isAction() && !fe.children[0].isFormula() &&
+          fe.children[0].children[0].kind == K::Action && fe.children[0].children[1].kind == K::ActionAlternative &&
+          fe.children[1].kind == K::Intends && fe.children[1].children[1].kind == K::PersistentGoal &&
+          fe.line == 2 && fe.children[0].column == 12, "feasible : suite et choix d'actions, puis I et PG");
+    check(s.expressions[2].kind == K::Done && s.expressions[2].children.size() == 2 &&
+          s.expressions[2].children[1].kind == K::Atom && s.expressions[3].kind == K::Feasible &&
+          s.expressions[3].children.size() == 1 && s.expressions[3].children[0].isAction(),
+          "done suivi d'une formule ; feasible sans formule");
+    const auto m = sl::parse("((= (- 3 1) 2))");
+    check(m.ok() && m.expressions[0].children[0].kind == K::Function && m.expressions[0].children[0].text == "-",
+          "(- 3 1) : terme fonctionnel de symbole -");
 }
 
 // -- 3. Constructeurs et imprimeur --------------------------------------------------
@@ -286,6 +350,20 @@ static void test_build()
     same(print(equals(iota(variable("x"), atom("p", {variable("x")})), symbol("a"))) +
          print(any(variable("x"), atom("p"))), "(= (iota ?x (p ?x)) a)(any ?x p)", "iota, any, =");
     same(print(std::vector<Node>{atom("p", {symbol("a")}), atom("q")}), "((p a) q)", "contenu : entre parenthèses");
+    const Node f = action(symbol("a"), function("f")), g = action(symbol("b"), function("g"));
+    same(print(implies(atom("p"), equiv(atom("q"), truth(true)))), "(implies p (equiv q true))", "implies, equiv");
+    same(print(forall(variable("x"), exists(variable("y"), atom("p", {variable("x"), variable("y")})))),
+         "(forall ?x (exists ?y (p ?x ?y)))", "forall, exists");
+    same(print(believes(symbol("bob"), uncertain(symbol("al"), atom("p")))) +
+         print(intends(agent(AgentIdentifier("bob")), persistentGoal(variable("a"), atom("q")))),
+         "(B bob (U al p))(I (agent-identifier :name bob) (PG ?a q))", "B, U, I, PG");
+    same(print(feasible(f)) + print(feasible(f, atom("p"))) + print(done(g, negation(atom("p")))),
+         "(feasible (action a (f)))(feasible (action a (f)) p)(done (action b (g)) (not p))",
+         "feasible, done suivi d'une formule");
+    same(print(actionSequence(f, actionAlternative(g, f))), "(; (action a (f)) (| (action b (g)) (action a (f))))",
+         "suite et choix d'actions");
+    same(print(function("-", {integer(3), integer(1)})) + print(function("+", {integer(3), integer(1)})),
+         "(\"-\" 3 1)(+ 3 1)", "symbole - : entre guillemets, ce n'est pas un mot");
 
     // Ce qui ne peut pas s'écrire nu est mis entre guillemets, et se relit.
     same(print(atom("p", {symbol("two words"), symbol("12"), symbol(""), symbol("-a"), symbol("?x"), symbol("a(b")})),
@@ -304,6 +382,10 @@ static void test_build()
         atom("or", {function("not", {symbol("true")})}), atom("a b"), atom("true"),
         action(agent(AgentIdentifier("alice smith")), function("go", {{"to", string("")}})),
         all(sequence({variable("x"), variable("y")}), conjunction(atom("p", {variable("x")}), truth(true))),
+        forall(variable("x"), implies(believes(variable("x"), atom("forall")), feasible(actionSequence(f, g), atom("B")))),
+        actionAlternative(f, actionSequence(g, f)), done(f, exists(variable("y"), equiv(atom("p"), truth(false)))),
+        atom("p", {function("-", {real(-1.5)}), function("forall", {symbol("B"), symbol(";")}), actionSequence(f, g)}),
+        intends(function("-"), persistentGoal(symbol("|"), uncertain(string("U"), atom(";")))),
     };
     const std::string text = print(built);
     const auto back = sl::parse(text);
@@ -371,6 +453,89 @@ static void test_limits()
           "parenthèses fermantes en trop");
 }
 
+// -- 4b. Niveaux --------------------------------------------------------------------
+
+static void test_levels()
+{
+    std::cout << "\n--- 4b. Niveaux ---\n";
+    using namespace sl;
+    check(std::string(levelName(Level::SL0)) + levelName(Level::SL1) + levelName(Level::Query) + levelName(Level::SL2) ==
+          "SL0SL1querySL2" && levelFromName("SL1") == Level::SL1 && levelFromName("query") == Level::Query &&
+          !levelFromName("sl1") && !levelFromName(""), "noms des niveaux");
+    check(Level::SL0 < Level::SL1 && Level::SL1 < Level::Query && Level::Query < Level::SL2, "du plus étroit au plus large");
+
+    const Node p = atom("p", {symbol("a")});
+    const Node act = action(symbol("bob"), function("f"));
+    check(levelOf(p) == Level::SL0 && levelOf(done(act)) == Level::SL0 && levelOf(result(act, integer(1))) == Level::SL0 &&
+          levelOf(negation(p)) == Level::SL1 && levelOf(disjunction(p, p)) == Level::SL1 &&
+          levelOf(atom("p", {variable("x")})) == Level::Query && levelOf(equals(symbol("a"), symbol("b"))) == Level::Query &&
+          levelOf(any(symbol("a"), p)) == Level::Query && levelOf(implies(p, p)) == Level::SL2 &&
+          levelOf(done(act, p)) == Level::SL2 && levelOf(feasible(act)) == Level::SL2 &&
+          levelOf(atom("q", {actionSequence(act, act)})) == Level::SL2 && levelOf(believes(symbol("a"), p)) == Level::SL2,
+          "levelOf : le plus petit niveau d'un arbre");
+    check(levelOf(std::vector<Node>{p, negation(p)}) == Level::SL1 && levelOf(std::vector<Node>{}) == Level::SL0 &&
+          levelOf(std::vector<Node>{negation(p), forall(variable("x"), p), p}) == Level::SL2, "levelOf : un contenu");
+
+    const Node deep = conjunction(p, negation(exists(variable("x"), atom("q", {variable("x")}))));
+    check(!check(deep, Level::SL2), "check : rien au-dessus de SL2");
+    const auto a0 = check(deep, Level::SL0), a1 = check(deep, Level::SL1), aq = check(deep, Level::Query);
+    check(a0 && a0->code == "unsupported" && a0->construct == "and" && a1 && a1->construct == "exists" &&
+          aq && aq->construct == "exists", "check : la première construction au-dessus du niveau");
+    same(aq ? aq->toString() : "", "unsupported exists, ligne 1, colonne 1 : quantificateur exists hors du niveau query",
+         "check sur un arbre construit : pas de position");
+    const auto v = check(std::vector<Node>{p, atom("q", {variable("long-name")})}, Level::SL1);
+    same(v ? v->construct + " / " + v->message : "", "variable / variable ?long-name hors du niveau SL1", "check : une variable");
+
+    // À la lecture : la position du mot, et l'erreur de syntaxe d'abord.
+    const auto r = sl::parse("((p a)\n\t( and p (B bob q)))", Level::SL0);
+    check(!r && r.error->construct == "and" && r.error->line == 2 && r.error->column == 4, "lecture au niveau SL0 : and, en 2:4");
+    const auto r1 = sl::parse("((p a)\n\t( and p (B bob q)))", Level::SL1);
+    check(!r1 && r1.error->construct == "B" && r1.error->line == 2 && r1.error->column == 11, "au niveau SL1 : B, en 2:11");
+    check(sl::parse("((p a)\n\t( and p (B bob q)))", Level::SL2).ok() && sl::parse("((p a)\n\t( and p (B bob q)))").ok(),
+          "au niveau SL2, et sans niveau : accepté");
+    const auto syn = sl::parse("((not p)", Level::SL0);
+    check(!syn && syn.error->code == "syntax", "mal formé et au-dessus du niveau : syntax");
+    Limits small;
+    small.max_bytes = 4;
+    check(sl::parse("((not p))", Level::SL0, small).error->code == "too-large", "trop long et au-dessus du niveau : too-large");
+    const auto var = sl::parse("((p \"?y\" ?x))", Level::SL1);
+    check(!var && var.error->construct == "variable" && var.error->column == 10, "variable : sa position");
+}
+
+// -- 4c. Plusieurs threads -----------------------------------------------------------
+
+static void test_threads()
+{
+    std::cout << "\n--- 4c. Plusieurs threads ---\n";
+    const std::vector<std::string> texts = {
+        "((forall ?x (implies (B ?x (p \"a b\" #2\"c\\)) (exists ?y (q ?x ?y)))))",
+        "((= (all ?x (on ?x table)) (set a b (sequence 1 2.5 -0x1F))))",
+        "((done (; (action a (f :x 1)) (| (action b (g)) (action c (h)))) (not p)))",
+        "((p (f a)",                      // parenthèse manquante
+        "((forall x (p x)))",             // mot à la place de la variable
+        "((p (agent-identifier :name alice :addresses (sequence tcp://h:1))) (feasible (action a (f))))",
+    };
+    std::vector<std::string> want;
+    for (const auto& t : texts) want.push_back(reprint(t));
+    const int threads = 8, rounds = 200;
+    std::vector<int> wrong(threads, 0);
+    std::vector<std::thread> pool;
+    for (int i = 0; i < threads; ++i)
+        pool.emplace_back([&, i] {
+            for (int k = 0; k < rounds; ++k) {
+                const std::size_t n = static_cast<std::size_t>(i + k) % texts.size();
+                if (reprint(texts[n]) != want[n]) ++wrong[i];
+                if (sl::parse(texts[n], sl::Level::SL1).ok()) ++wrong[i];   // aucun n'est du SL1
+            }
+        });
+    for (auto& t : pool) t.join();
+    int total = 0;
+    for (int w : wrong) total += w;
+    check(total == 0, "huit threads lisent en même temps : mêmes résultats qu'un seul");
+    check(want[3].find("refus : syntax") == 0 && want[4].find("refus : syntax") == 0 && want[0][0] == '(',
+          "et ces résultats sont ceux attendus");
+}
+
 // -- 5. Aides du protocole Query -------------------------------------------------------
 
 static void test_query_helpers()
@@ -402,7 +567,8 @@ static void test_query_helpers()
           !readAnswerRef("((= (all ?x p) a) (q))") && !readAnswerRef("((= (all ?x p)") ,
           "autre forme : nullopt");
     const auto q = single("((all ?x (on ?x table)))");
-    check(q && q->isIdentifying() && *q == on && !single("(p q)") && !single("((forall ?x (p ?x)))"),
+    check(q && q->isIdentifying() && *q == on && !single("(p q)") && !single("((forall x (p x)))") &&
+          single("((forall ?x (p ?x)))") == forall(variable("x"), atom("p", {variable("x")})),
           "single : la seule expression d'un contenu");
     sl::Limits tight;
     tight.max_depth = 2;
@@ -439,12 +605,34 @@ static void test_acl_and_registry()
     m.setContent("((p a))");
     check(!r.problem(m), "contenu valide : compris");
     m.setContent("((B bob (p a)))");
-    same(r.problem(m).value_or(""),
-         "(invalid-content unsupported B, ligne 1, colonne 3 : opérateur modal B pas encore pris en charge)",
-         "contenu hors du sous-ensemble : la raison");
+    check(!r.problem(m), "toute la langue est comprise : opérateur modal");
+    m.setContent("((B bob (p a))");
+    same(r.problem(m).value_or(""), "(invalid-content syntax, ligne 1, colonne 15 : parenthèse fermante manquante)",
+         "contenu mal formé : la raison");
     m.setContent("");
     same(r.problem(m).value_or(""), "(invalid-content syntax, ligne 1, colonne 1 : contenu vide : (expression ...) attendu)",
          "contenu vide : refusé");
+
+    messaging::ContentLanguages narrow, sl0;
+    narrow.add(sl::language(sl::Level::Query));
+    sl0.add(std::make_shared<sl::Language>(sl::Level::SL0));
+    m.setContent("((B bob (p a)))");
+    same(narrow.problem(m).value_or(""),
+         "(invalid-content unsupported B, ligne 1, colonne 3 : opérateur modal B hors du niveau query)",
+         "niveau choisi à l'enregistrement : au-dessus, la raison");
+    m.setContent("((= (all ?x (p ?x)) (set a)))");
+    check(!narrow.problem(m), "niveau query : ce que lisait gAgent 3.6.0");
+    same(sl0.problem(m).value_or(""), "(invalid-content unsupported =, ligne 1, colonne 3 : égalité = hors du niveau SL0)",
+         "niveau SL0 : l'égalité est refusée");
+    sl::Limits two;
+    two.max_depth = 2;
+    messaging::ContentLanguages both;
+    both.add(sl::language(sl::Level::SL1, two));
+    m.setContent("((not p))");
+    check(!both.problem(m), "niveau et bornes ensemble : accepté");
+    m.setContent("((not (p a)))");
+    same(both.problem(m).value_or(""), "(invalid-content too-deep, ligne 1, colonne 7 : plus de 2 parenthèses imbriquées)",
+         "niveau et bornes ensemble : trop profond");
     m.setContent("((B bob (p a)))");
     m.setLanguage("");
     check(!r.problem(m), "sans :language : rien n'est vérifié");
@@ -508,13 +696,13 @@ struct Answer : QueryParticipant {
 };
 
 static std::string ask(P kind, const std::string& q, int& seen, const std::string& lang = "fipa-sl",
-                       bool registered = true)
+                       bool registered = true, sl::Level level = sl::Level::SL2)
 {
     std::string log;
     Answer* b = nullptr;
     Node_ alice("alice", [&](Agent* a) { a->addBehaviour(new Ask(a, log, kind, q, lang)); });
     Node_ bob("bob", [&](Agent* a) {
-        if (registered) a->languages().add(sl::language());
+        if (registered) a->languages().add(level == sl::Level::SL2 ? sl::language() : sl::language(level));
         a->addBehaviour(b = new Answer(a));
     });
     simulate({&alice, &bob});
@@ -539,13 +727,19 @@ static void test_end_to_end()
     same(ask(P::QUERY_REF, "((iota ?x (p ?x)))", seen), "refus @20 ", "question valide que l'agent refuse : son code décide");
     check(seen == 1, "handleQuery() est appelée");
 
-    same(ask(P::QUERY_IF, "((forall ?x (open ?x)))", seen),
-         "(invalid-content unsupported forall, ligne 1, colonne 3 : quantificateur forall pas encore pris en charge)[]@20 ",
-         "forall : not-understood");
+    same(ask(P::QUERY_IF, "((forall ?x (open ?x)))", seen), "((not (forall ?x (open ?x))))[fipa-sl]@20 ",
+         "forall : compris, la réponse");
+    check(seen == 1, "handleQuery() est appelée");
+    same(ask(P::QUERY_IF, "((forall ?x (open ?x)))", seen, "fipa-sl", true, sl::Level::Query),
+         "(invalid-content unsupported forall, ligne 1, colonne 3 : quantificateur forall hors du niveau query)[]@20 ",
+         "forall, agent au niveau query : not-understood");
     check(seen == 0, "handleQuery() n'est pas appelée");
-    same(ask(P::QUERY_IF, "((B alice (open door)))", seen),
-         "(invalid-content unsupported B, ligne 1, colonne 3 : opérateur modal B pas encore pris en charge)[]@20 ",
-         "opérateur modal : not-understood");
+    same(ask(P::QUERY_IF, "((B alice (open door)))", seen, "fipa-sl", true, sl::Level::SL1),
+         "(invalid-content unsupported B, ligne 1, colonne 3 : opérateur modal B hors du niveau SL1)[]@20 ",
+         "opérateur modal, agent au niveau SL1 : not-understood");
+    same(ask(P::QUERY_IF, "((forall x (open x)))", seen),
+         "(invalid-content syntax, ligne 1, colonne 10 : forall attend une variable et une formule)[]@20 ",
+         "forall mal formé : not-understood");
     same(ask(P::QUERY_REF, "((all ?x (on ?x table))", seen),
          "(invalid-content syntax, ligne 1, colonne 24 : parenthèse fermante manquante)[]@20 ",
          "parenthèse manquante : not-understood");
@@ -573,6 +767,8 @@ int main()
     test_tree();
     test_build();
     test_limits();
+    test_levels();
+    test_threads();
     test_query_helpers();
     test_acl_and_registry();
     test_end_to_end();

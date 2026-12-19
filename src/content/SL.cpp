@@ -1,11 +1,13 @@
 /*
- * SL.cpp - Lecteur, imprimeur et vérificateur du sous-ensemble de FIPA-SL
+ * SL.cpp - FIPA-SL : lecture, niveaux, imprimeur et constructeurs
  *
- * Lecteur à descente récursive : la profondeur d'appel suit celle des
- * parenthèses, bornée par Limits::max_depth.
+ * Le texte est lu par l'analyseur Flex/Bison (fipa_sl.l, fipa_sl.y), qui
+ * rend l'arbre. Le niveau (SL0, SL1...) est vérifié ensuite, sur l'arbre.
  */
 
 #include <gagent/content/SL.hpp>
+
+#include "SLDriver.hpp"
 
 #include <cerrno>
 #include <cmath>
@@ -21,11 +23,13 @@ namespace {
 
 using Kind = Node::Kind;
 
-// -- Lexique --------------------------------------------------------------------
+// -- Valeurs -------------------------------------------------------------------
+// La forme d'un mot ou d'un nombre, pour l'imprimeur, les constructeurs et
+// asInteger()/asNumber(), qui reçoivent des noeuds construits à la main. Le
+// texte, lui, est découpé par fipa_sl.l.
 
 bool isDigit(char c) { return c >= '0' && c <= '9'; }
 bool isHex(char c)   { return isDigit(c) || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F'); }
-bool isAlpha(char c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z'); }
 bool isSpace(char c) { return c == ' ' || c == '\t' || c == '\r' || c == '\n'; }
 /** Fin d'un mot, d'un nombre, d'une variable ou d'un nom de paramètre. */
 bool isDelimiter(char c) { return static_cast<unsigned char>(c) <= 0x20 || c == '(' || c == ')'; }
@@ -75,18 +79,6 @@ bool isFloat(const std::string& s)
     return j == s.size() && (dot || exponent);
 }
 
-/** Sign? AAAAMMJJ "T" HHMMSSmmm Lettre? */
-bool isDateTime(const std::string& s)
-{
-    std::size_t i = (!s.empty() && (s[0] == '+' || s[0] == '-')) ? 1 : 0;
-    if (s.size() < i + 18 || s.size() > i + 19) return false;
-    for (std::size_t k = 0; k < 18; ++k) {
-        const char c = s[i + k];
-        if (k == 8 ? c != 'T' : !isDigit(c)) return false;
-    }
-    return s.size() == i + 18 || isAlpha(s[i + 18]);
-}
-
 /** Vrai si <s> doit être un nombre ou une date : chiffre, ou signe ou point suivi d'un chiffre. */
 bool startsLikeNumber(const std::string& s)
 {
@@ -105,451 +97,96 @@ bool isBody(const std::string& s)
     return true;
 }
 
-struct Reserved {
-    const char* word;
-    const char* unsupported;   ///< nullptr : accepté ; sinon ce que c'est
+/** Les mots réservés : ceux de fipa_sl.l. */
+const char* const kReserved[] = {
+    "action", ";", "|", "done", "feasible", "result", "=", "not", "and", "or", "implies", "equiv",
+    "forall", "exists", "B", "U", "I", "PG", "iota", "all", "any", "set", "sequence", "true", "false",
 };
-const Reserved kReserved[] = {
-    {"action", nullptr},   {"done", nullptr},  {"result", nullptr}, {"=", nullptr},
-    {"not", nullptr},      {"and", nullptr},   {"or", nullptr},
-    {"iota", nullptr},     {"all", nullptr},   {"any", nullptr},
-    {"set", nullptr},      {"sequence", nullptr},
-    {"true", nullptr},     {"false", nullptr},
-    {"forall", "quantificateur"},  {"exists", "quantificateur"},
-    {"implies", "connecteur"},     {"equiv", "connecteur"},
-    {"feasible", "opérateur d'action"},
-    {";", "suite d'actions"},      {"|", "choix entre actions"},
-    {"B", "opérateur modal"},      {"U", "opérateur modal"},
-    {"I", "opérateur modal"},      {"PG", "opérateur modal"},
-};
-const Reserved* reserved(const std::string& w)
+bool reserved(const std::string& w)
 {
-    for (const auto& r : kReserved)
-        if (w == r.word) return &r;
+    for (const char* r : kReserved)
+        if (w == r) return true;
+    return false;
+}
+
+// -- Niveaux --------------------------------------------------------------------
+
+/** Ce qu'un noeud demande au-delà de SL0. */
+struct Construct {
+    Level       level = Level::SL0;
+    std::string name;    ///< Error::construct
+    std::string what;    ///< pour le message
+};
+
+Construct constructOf(const Node& n)
+{
+    switch (n.kind) {
+    case Kind::Not:      return {Level::SL1, "not", "connecteur not"};
+    case Kind::And:      return {Level::SL1, "and", "connecteur and"};
+    case Kind::Or:       return {Level::SL1, "or", "connecteur or"};
+    case Kind::Equals:   return {Level::Query, "=", "égalité ="};
+    case Kind::Variable: return {Level::Query, "variable", "variable ?" + n.text};
+    case Kind::Iota:     return {Level::Query, "iota", "expression référentielle iota"};
+    case Kind::All:      return {Level::Query, "all", "expression référentielle all"};
+    case Kind::Any:      return {Level::Query, "any", "expression référentielle any"};
+    case Kind::Implies:  return {Level::SL2, "implies", "connecteur implies"};
+    case Kind::Equiv:    return {Level::SL2, "equiv", "connecteur equiv"};
+    case Kind::Forall:   return {Level::SL2, "forall", "quantificateur forall"};
+    case Kind::Exists:   return {Level::SL2, "exists", "quantificateur exists"};
+    case Kind::Believes:       return {Level::SL2, "B", "opérateur modal B"};
+    case Kind::Uncertain:      return {Level::SL2, "U", "opérateur modal U"};
+    case Kind::Intends:        return {Level::SL2, "I", "opérateur modal I"};
+    case Kind::PersistentGoal: return {Level::SL2, "PG", "opérateur modal PG"};
+    case Kind::Feasible:       return {Level::SL2, "feasible", "opérateur d'action feasible"};
+    case Kind::ActionSequence:    return {Level::SL2, ";", "suite d'actions ;"};
+    case Kind::ActionAlternative: return {Level::SL2, "|", "choix entre actions |"};
+    case Kind::Done:
+        if (n.children.size() > 1) return {Level::SL2, "done", "done suivi d'une formule"};
+        return {};
+    default:
+        return {};
+    }
+}
+
+/** Le premier noeud, dans l'ordre du texte, qui dépasse <level> ; nullptr sinon. */
+const Node* firstAbove(const Node& n, Level level)
+{
+    if (constructOf(n).level > level) return &n;
+    for (const auto& c : n.children)
+        if (const Node* found = firstAbove(c, level)) return found;
     return nullptr;
 }
 
-// -- Lecteur --------------------------------------------------------------------
+Error unsupported(const Node& n, Level level)
+{
+    const Construct c = constructOf(n);
+    Error e;
+    e.code = "unsupported";
+    e.construct = c.name;
+    e.message = c.what + " hors du niveau " + levelName(level);
+    if (n.line > 0) { e.line = n.line; e.column = n.column; }
+    return e;
+}
 
-struct Fail { Error error; };
-
-struct Token {
-    enum Type { LP, RP, Word, String, Integer, Float, DateTime, Variable, Param, End };
-    Type        type = End;
-    std::string text;
-    int         line = 1, column = 1;
-};
-
-class Reader {
-public:
-    Reader(const std::string& text, const Limits& limits) : s_(text), limits_(limits) { next(); }
-
-    std::vector<Node> content()
-    {
-        if (tok_.type != Token::LP)
-            fail("syntax", "", tok_.type == Token::End
-                     ? "contenu vide : (expression ...) attendu"
-                     : "un contenu commence par une parenthèse : (expression ...)");
-        open();
-        std::vector<Node> out;
-        while (tok_.type != Token::RP) out.push_back(formula(true));
-        if (out.empty()) fail("syntax", "", "contenu sans expression");
-        close();
-        if (tok_.type != Token::End) fail("syntax", "", "texte après la fin du contenu");
-        return out;
-    }
-
-private:
-    const std::string& s_;
-    const Limits&      limits_;
-    std::size_t        pos_ = 0;
-    int                line_ = 1, column_ = 1;
-    std::size_t        depth_ = 0;
-    Token              tok_;
-
-    [[noreturn]] void failAt(int line, int column, const std::string& code,
-                             const std::string& construct, const std::string& message) const
-    {
-        Error e;
-        e.code = code; e.construct = construct; e.message = message;
-        e.line = line; e.column = column;
-        throw Fail{e};
-    }
-    [[noreturn]] void fail(const std::string& code, const std::string& construct,
-                           const std::string& message) const
-    {
-        failAt(tok_.line, tok_.column, code, construct, message);
-    }
-    [[noreturn]] void unsupported(const Token& head, const Reserved& r) const
-    {
-        failAt(head.line, head.column, "unsupported", r.word,
-               std::string(r.unsupported) + " " + r.word + " pas encore pris en charge");
-    }
-
-    // . lexèmes .
-
-    void advance()
-    {
-        if (s_[pos_] == '\n') { ++line_; column_ = 1; }
-        else ++column_;
-        ++pos_;
-    }
-
-    void next()
-    {
-        while (pos_ < s_.size() && isSpace(s_[pos_])) advance();
-        tok_ = Token();
-        tok_.line = line_; tok_.column = column_;
-        if (pos_ >= s_.size()) { tok_.type = Token::End; return; }
-        const char c = s_[pos_];
-        if (c == '(') { tok_.type = Token::LP; advance(); return; }
-        if (c == ')') { tok_.type = Token::RP; advance(); return; }
-        if (static_cast<unsigned char>(c) < 0x20) fail("syntax", "", "caractère de contrôle hors d'une chaîne");
-        if (c == '"') { quoted(); return; }
-        if (c == '#') { counted(); return; }
-
-        std::string raw;
-        while (pos_ < s_.size() && !isDelimiter(s_[pos_])) { raw += s_[pos_]; advance(); }
-        if (c == '?' || c == ':') {
-            tok_.type = c == '?' ? Token::Variable : Token::Param;
-            tok_.text = raw.substr(1);
-            if (tok_.text.empty())
-                fail("syntax", "", c == '?' ? "nom de variable attendu après ?"
-                                            : "nom de paramètre attendu après :");
-            return;
-        }
-        tok_.text = raw;
-        if (startsLikeNumber(raw)) {
-            if (isInteger(raw))       tok_.type = Token::Integer;
-            else if (isFloat(raw))    tok_.type = Token::Float;
-            else if (isDateTime(raw)) tok_.type = Token::DateTime;
-            else fail("syntax", "", "nombre ou date mal formé : " + raw);
-            return;
-        }
-        if (c == '-') fail("syntax", "", "un mot ne commence pas par - : " + raw);
-        tok_.type = Token::Word;
-    }
-
-    /** "..." : seul \" est un échappement. */
-    void quoted()
-    {
-        tok_.type = Token::String;
-        advance();
-        for (;;) {
-            if (pos_ >= s_.size()) fail("syntax", "", "chaîne non terminée");
-            const char c = s_[pos_];
-            if (c == '\\' && pos_ + 1 < s_.size() && s_[pos_ + 1] == '"') {
-                tok_.text += '"';
-                advance(); advance();
-            } else if (c == '"') {
-                advance();
-                return;
-            } else {
-                tok_.text += c;
-                advance();
-            }
-        }
-    }
-
-    /** #n"octets : chaîne de n octets, sans échappement. */
-    void counted()
-    {
-        tok_.type = Token::String;
-        advance();
-        std::size_t n = 0, count = 0;
-        while (pos_ < s_.size() && isDigit(s_[pos_])) {
-            n = n * 10 + static_cast<std::size_t>(s_[pos_] - '0');
-            if (n > s_.size()) fail("syntax", "", "chaîne à longueur : plus longue que le contenu");
-            advance(); ++count;
-        }
-        if (count == 0 || pos_ >= s_.size() || s_[pos_] != '"')
-            fail("syntax", "", "chaîne à longueur mal formée : #n\"octets attendu");
-        advance();
-        if (s_.size() - pos_ < n) fail("syntax", "", "chaîne à longueur : plus longue que le contenu");
-        for (std::size_t k = 0; k < n; ++k) { tok_.text += s_[pos_]; advance(); }
-    }
-
-    // . parenthèses .
-
-    void open()
-    {
-        if (++depth_ > limits_.max_depth)
-            fail("too-deep", "", "plus de " + std::to_string(limits_.max_depth) + " parenthèses imbriquées");
-        next();
-    }
-    void close()
-    {
-        --depth_;
-        next();
-    }
-    /** La parenthèse fermante de <what>, qui attend <expected>. */
-    void end(const Token& head, const std::string& expected)
-    {
-        if (tok_.type == Token::End) fail("syntax", "", "parenthèse fermante manquante");
-        if (tok_.type != Token::RP)
-            fail("syntax", "", head.text + " attend " + expected);
-        close();
-    }
-    void notEnd(const Token& head, const std::string& expected)
-    {
-        if (tok_.type == Token::End) fail("syntax", "", "parenthèse fermante manquante");
-        if (tok_.type == Token::RP) fail("syntax", "", head.text + " attend " + expected);
-    }
-
-    static Node at(Kind kind, const Token& t)
-    {
-        Node n;
-        n.kind = kind; n.line = t.line; n.column = t.column;
-        return n;
-    }
-
-    /** Après "(" : le symbole de tête. */
-    Token head(const char* expected)
-    {
-        if (tok_.type == Token::End) fail("syntax", "", "parenthèse fermante manquante");
-        if (tok_.type == Token::RP) fail("syntax", "", "parenthèses vides");
-        if (tok_.type != Token::Word && tok_.type != Token::String)
-            fail("syntax", "", std::string(expected) + " attendu après la parenthèse");
-        Token h = tok_;
-        next();
-        return h;
-    }
-
-    // . formules .
-
-    /** Une formule ; au premier niveau du contenu, aussi une action ou une expression référentielle. */
-    Node formula(bool top)
-    {
-        const Token start = tok_;
-        switch (tok_.type) {
-        case Token::End:
-            fail("syntax", "", "parenthèse fermante manquante");
-        case Token::Word: {
-            Node n = at(Kind::Atom, start);
-            if (start.text == "true") n.kind = Kind::True;
-            else if (start.text == "false") n.kind = Kind::False;
-            else if (const Reserved* r = reserved(start.text)) {
-                if (r->unsupported) unsupported(start, *r);
-                fail("syntax", "", "mot réservé " + start.text + " hors de sa parenthèse" +
-                     (top ? " : un contenu s'écrit ((" + start.text + " ...)), avec ses parenthèses extérieures" : ""));
-            } else n.text = start.text;
-            next();
-            return n;
-        }
-        case Token::String: {
-            Node n = at(Kind::Atom, start);
-            n.text = start.text;
-            next();
-            return n;
-        }
-        case Token::LP:
-            break;
-        default:
-            fail("syntax", "", std::string(top ? "une proposition, une action ou une expression référentielle"
-                                               : "une formule") +
-                 " est attendue, pas un terme" +
-                 (top ? " : un contenu s'écrit ((p ...)), avec ses parenthèses extérieures" : ""));
-        }
-
-        open();
-        const Token h = head("un symbole de prédicat");
-        const Reserved* r = h.type == Token::Word ? reserved(h.text) : nullptr;
-        Node n = at(Kind::Atom, start);
-        if (!r) {
-            n.text = h.text;
-            if (tok_.type == Token::RP)
-                fail("syntax", "", "prédicat sans terme : une proposition sans argument s'écrit " +
-                     h.text + ", sans parenthèses");
-            while (tok_.type != Token::RP) {
-                if (tok_.type == Token::Param)
-                    fail("syntax", "", "paramètre nommé dans un prédicat : réservé aux termes fonctionnels");
-                n.children.push_back(term());
-            }
-            close();
-            return n;
-        }
-        if (r->unsupported) unsupported(h, *r);
-        const std::string w = h.text;
-        if (w == "not") {
-            n.kind = Kind::Not;
-            notEnd(h, "une formule");
-            n.children.push_back(formula(false));
-            end(h, "une seule formule");
-        } else if (w == "and" || w == "or") {
-            n.kind = w == "and" ? Kind::And : Kind::Or;
-            notEnd(h, "deux formules");
-            n.children.push_back(formula(false));
-            notEnd(h, "deux formules");
-            n.children.push_back(formula(false));
-            end(h, "deux formules");
-        } else if (w == "=" || w == "result") {
-            n.kind = w == "=" ? Kind::Equals : Kind::Result;
-            notEnd(h, "deux termes");
-            n.children.push_back(term());
-            notEnd(h, "deux termes");
-            n.children.push_back(term());
-            end(h, "deux termes");
-        } else if (w == "done") {
-            n.kind = Kind::Done;
-            notEnd(h, "une action");
-            n.children.push_back(actionExpression());
-            if (tok_.type != Token::RP && tok_.type != Token::End)
-                failAt(h.line, h.column, "unsupported", "done",
-                       "done suivi d'une formule pas encore pris en charge");
-            end(h, "une action");
-        } else if (w == "true" || w == "false") {
-            fail("syntax", "", w + " s'écrit sans parenthèses");
-        } else if (top && w == "action") {
-            return action(start);
-        } else if (top && (w == "iota" || w == "all" || w == "any")) {
-            return identifying(start, w);
-        } else {
-            failAt(h.line, h.column, "syntax", "",
-                   "une formule est attendue, pas un terme (" + w + ")");
-        }
-        return n;
-    }
-
-    // . termes .
-
-    Node term()
-    {
-        const Token start = tok_;
-        Kind leaf = Kind::Symbol;
-        switch (tok_.type) {
-        case Token::End:      fail("syntax", "", "parenthèse fermante manquante");
-        case Token::RP:       fail("syntax", "", "un terme est attendu");
-        case Token::Param:    fail("syntax", "", "paramètre :" + start.text + " hors d'un terme fonctionnel à paramètres");
-        case Token::Word:     leaf = Kind::Symbol;   break;
-        case Token::String:   leaf = Kind::String;   break;
-        case Token::Integer:  leaf = Kind::Integer;  break;
-        case Token::Float:    leaf = Kind::Float;    break;
-        case Token::DateTime: leaf = Kind::DateTime; break;
-        case Token::Variable: leaf = Kind::Variable; break;
-        case Token::LP: {
-            open();
-            const Token h = head("un symbole de fonction");
-            const Reserved* r = h.type == Token::Word ? reserved(h.text) : nullptr;
-            if (!r) return function(start, h);
-            if (r->unsupported) unsupported(h, *r);
-            const std::string w = h.text;
-            if (w == "action") return action(start);
-            if (w == "iota" || w == "all" || w == "any") return identifying(start, w);
-            if (w == "set" || w == "sequence") {
-                Node n = at(w == "set" ? Kind::Set : Kind::Sequence, start);
-                while (tok_.type != Token::RP) n.children.push_back(term());
-                close();
-                return n;
-            }
-            failAt(h.line, h.column, "syntax", "", "un terme est attendu, pas une formule (" + w + ")");
-        }
-        }
-        Node n = at(leaf, start);
-        n.text = start.text;
-        next();
-        return n;
-    }
-
-    /** Après "(symbole" : arguments, ou paramètres nommés. */
-    Node function(const Token& start, const Token& h)
-    {
-        Node n = at(Kind::Function, start);
-        n.text = h.text;
-        if (tok_.type == Token::Param) {
-            while (tok_.type != Token::RP) {
-                if (tok_.type == Token::End) fail("syntax", "", "parenthèse fermante manquante");
-                if (tok_.type != Token::Param)
-                    fail("syntax", "", h.text + " : un nom de paramètre est attendu (:nom valeur)");
-                for (const auto& known : n.names)
-                    if (known == tok_.text) fail("syntax", "", "paramètre :" + tok_.text + " donné deux fois");
-                const Token p = tok_;
-                next();
-                if (tok_.type == Token::RP || tok_.type == Token::Param)
-                    failAt(p.line, p.column, "syntax", "", "paramètre :" + p.text + " sans valeur");
-                n.names.push_back(p.text);
-                n.children.push_back(term());
-            }
-        } else {
-            while (tok_.type != Token::RP) {
-                if (tok_.type == Token::Param)
-                    fail("syntax", "", h.text + " : arguments et paramètres nommés ne se mélangent pas");
-                n.children.push_back(term());
-            }
-        }
-        close();
-        if (n.text == "agent-identifier") checkAgent(n);
-        return n;
-    }
-
-    void checkAgent(const Node& n) const
-    {
-        auto bad = [&](const Node& where, const std::string& why) {
-            failAt(where.line, where.column, "syntax", "", "agent-identifier : " + why);
-        };
-        if (n.names.empty()) bad(n, "paramètre :name attendu");
-        bool named = false;
-        for (std::size_t i = 0; i < n.names.size(); ++i) {
-            const std::string& p = n.names[i];
-            const Node& v = n.children[i];
-            if (p == "name") {
-                named = true;
-                if (v.kind != Kind::Symbol && v.kind != Kind::String) bad(v, ":name attend un mot ou une chaîne");
-            } else if (p == "addresses") {
-                if (v.kind != Kind::Sequence) bad(v, ":addresses attend (sequence ...)");
-                for (const auto& a : v.children)
-                    if (a.kind != Kind::Symbol && a.kind != Kind::String) bad(a, "une adresse est un mot ou une chaîne");
-            } else if (p == "resolvers") {
-                if (v.kind != Kind::Sequence) bad(v, ":resolvers attend (sequence ...)");
-                for (const auto& a : v.children)
-                    if (a.kind != Kind::Function || a.text != "agent-identifier")
-                        bad(a, ":resolvers attend des agent-identifier");
-            } else if (p.compare(0, 2, "X-") != 0) {
-                bad(v, "paramètre :" + p + " inconnu (:name, :addresses, :resolvers ou :X-...)");
-            }
-        }
-        if (!named) bad(n, "paramètre :name attendu");
-    }
-
-    /** Après "(action". */
-    Node action(const Token& start)
-    {
-        Token h; h.text = "action";
-        Node n = at(Kind::Action, start);
-        notEnd(h, "un agent et un terme");
-        n.children.push_back(term());
-        notEnd(h, "un agent et un terme");
-        n.children.push_back(term());
-        end(h, "un agent et un terme");
-        return n;
-    }
-
-    /** (action agent terme) ; les suites et les choix sont refusés. */
-    Node actionExpression()
-    {
-        const Token start = tok_;
-        if (tok_.type != Token::LP) fail("syntax", "", "une action est attendue : (action agent terme)");
-        open();
-        const Token h = head("action");
-        const Reserved* r = h.type == Token::Word ? reserved(h.text) : nullptr;
-        if (r && r->unsupported) unsupported(h, *r);
-        if (h.type != Token::Word || h.text != "action")
-            failAt(start.line, start.column, "syntax", "", "une action est attendue : (action agent terme)");
-        return action(start);
-    }
-
-    /** Après "(iota", "(all" ou "(any". */
-    Node identifying(const Token& start, const std::string& w)
-    {
-        Token h; h.text = w;
-        Node n = at(w == "iota" ? Kind::Iota : w == "all" ? Kind::All : Kind::Any, start);
-        notEnd(h, "un terme et une formule");
-        n.children.push_back(term());
-        notEnd(h, "un terme et une formule");
-        n.children.push_back(formula(false));
-        end(h, "un terme et une formule");
-        return n;
-    }
-};
+/**
+ * Dans <text>, la place du mot de tête de la construction ouverte en
+ * <line>:<column> : après la parenthèse et les espaces.
+ */
+void headPosition(const std::string& text, int& line, int& column)
+{
+    int l = 1, c = 1;
+    std::size_t i = 0;
+    auto step = [&] {
+        if (text[i] == '\n') { ++l; c = 1; } else ++c;
+        ++i;
+    };
+    while (i < text.size() && (l < line || (l == line && c < column))) step();
+    if (i >= text.size() || text[i] != '(') return;
+    step();
+    while (i < text.size() && isSpace(text[i])) step();
+    line = l;
+    column = c;
+}
 
 // -- Imprimeur ------------------------------------------------------------------
 
@@ -612,6 +249,8 @@ void write(std::string& out, const Node& n)
         out += ')';
         break;
     case Kind::Action:   list(out, "action", n); break;
+    case Kind::ActionSequence:    list(out, ";", n); break;
+    case Kind::ActionAlternative: list(out, "|", n); break;
     case Kind::True:     out += "true"; break;
     case Kind::False:    out += "false"; break;
     case Kind::Atom:
@@ -627,6 +266,15 @@ void write(std::string& out, const Node& n)
     case Kind::Not:      list(out, "not", n); break;
     case Kind::And:      list(out, "and", n); break;
     case Kind::Or:       list(out, "or", n); break;
+    case Kind::Implies:  list(out, "implies", n); break;
+    case Kind::Equiv:    list(out, "equiv", n); break;
+    case Kind::Forall:   list(out, "forall", n); break;
+    case Kind::Exists:   list(out, "exists", n); break;
+    case Kind::Believes:       list(out, "B", n); break;
+    case Kind::Uncertain:      list(out, "U", n); break;
+    case Kind::Intends:        list(out, "I", n); break;
+    case Kind::PersistentGoal: list(out, "PG", n); break;
+    case Kind::Feasible: list(out, "feasible", n); break;
     case Kind::Iota:     list(out, "iota", n); break;
     case Kind::All:      list(out, "all", n); break;
     case Kind::Any:      list(out, "any", n); break;
@@ -686,13 +334,79 @@ Parsed parse(const std::string& text, const Limits& limits)
         out.error = e;
         return out;
     }
-    try {
-        out.expressions = Reader(text, limits).content();
-    } catch (const Fail& f) {
+    SLDriver driver(text, limits);
+    if (driver.parse()) out.expressions = std::move(driver.result);
+    else out.error = std::move(driver.error);
+    return out;
+}
+
+Parsed parse(const std::string& text, Level level, const Limits& limits)
+{
+    Parsed out = parse(text, limits);
+    if (!out) return out;
+    for (const auto& e : out.expressions) {
+        const Node* above = firstAbove(e, level);
+        if (!above) continue;
+        Error error = unsupported(*above, level);
+        // Comme pour une erreur de syntaxe : la place du mot, pas de sa parenthèse.
+        if (above->kind != Kind::Variable) headPosition(text, error.line, error.column);
         out.expressions.clear();
-        out.error = f.error;
+        out.error = std::move(error);
+        break;
     }
     return out;
+}
+
+const char* levelName(Level level)
+{
+    switch (level) {
+    case Level::SL0:   return "SL0";
+    case Level::SL1:   return "SL1";
+    case Level::Query: return "query";
+    case Level::SL2:   break;
+    }
+    return "SL2";
+}
+
+std::optional<Level> levelFromName(const std::string& name)
+{
+    for (Level level : {Level::SL0, Level::SL1, Level::Query, Level::SL2})
+        if (name == levelName(level)) return level;
+    return std::nullopt;
+}
+
+Level levelOf(const Node& node)
+{
+    Level level = constructOf(node).level;
+    for (const auto& c : node.children) {
+        if (level == Level::SL2) break;
+        const Level inner = levelOf(c);
+        if (inner > level) level = inner;
+    }
+    return level;
+}
+
+Level levelOf(const std::vector<Node>& content)
+{
+    Level level = Level::SL0;
+    for (const auto& e : content) {
+        const Level inner = levelOf(e);
+        if (inner > level) level = inner;
+    }
+    return level;
+}
+
+std::optional<Error> check(const Node& node, Level level)
+{
+    if (const Node* above = firstAbove(node, level)) return unsupported(*above, level);
+    return std::nullopt;
+}
+
+std::optional<Error> check(const std::vector<Node>& content, Level level)
+{
+    for (const auto& e : content)
+        if (auto error = check(e, level)) return error;
+    return std::nullopt;
 }
 
 std::string print(const Node& node)
@@ -771,6 +485,8 @@ Node function(const std::string& name, std::vector<std::pair<std::string, Node>>
 }
 
 Node action(Node agent, Node term) { return pair(Kind::Action, std::move(agent), std::move(term)); }
+Node actionSequence(Node a, Node b)    { return pair(Kind::ActionSequence, std::move(a), std::move(b)); }
+Node actionAlternative(Node a, Node b) { return pair(Kind::ActionAlternative, std::move(a), std::move(b)); }
 
 Node agent(const AgentIdentifier& aid)
 {
@@ -789,7 +505,18 @@ Node atom(const std::string& name, std::vector<Node> terms) { return make(Kind::
 Node equals(Node a, Node b)      { return pair(Kind::Equals, std::move(a), std::move(b)); }
 Node result(Node a, Node b)      { return pair(Kind::Result, std::move(a), std::move(b)); }
 Node done(Node action)           { Node n = make(Kind::Done); n.children.push_back(std::move(action)); return n; }
+Node done(Node action, Node f)   { return pair(Kind::Done, std::move(action), std::move(f)); }
+Node feasible(Node action)       { Node n = make(Kind::Feasible); n.children.push_back(std::move(action)); return n; }
+Node feasible(Node action, Node f) { return pair(Kind::Feasible, std::move(action), std::move(f)); }
 Node negation(Node f)            { Node n = make(Kind::Not); n.children.push_back(std::move(f)); return n; }
+Node implies(Node f, Node g)     { return pair(Kind::Implies, std::move(f), std::move(g)); }
+Node equiv(Node f, Node g)       { return pair(Kind::Equiv, std::move(f), std::move(g)); }
+Node forall(Node variable, Node f) { return pair(Kind::Forall, std::move(variable), std::move(f)); }
+Node exists(Node variable, Node f) { return pair(Kind::Exists, std::move(variable), std::move(f)); }
+Node believes(Node agent, Node f)       { return pair(Kind::Believes, std::move(agent), std::move(f)); }
+Node uncertain(Node agent, Node f)      { return pair(Kind::Uncertain, std::move(agent), std::move(f)); }
+Node intends(Node agent, Node f)        { return pair(Kind::Intends, std::move(agent), std::move(f)); }
+Node persistentGoal(Node agent, Node f) { return pair(Kind::PersistentGoal, std::move(agent), std::move(f)); }
 Node conjunction(Node f, Node g) { return pair(Kind::And, std::move(f), std::move(g)); }
 Node disjunction(Node f, Node g) { return pair(Kind::Or, std::move(f), std::move(g)); }
 Node iota(Node term, Node formula) { return pair(Kind::Iota, std::move(term), std::move(formula)); }
@@ -889,13 +616,18 @@ std::optional<RefAnswer> readAnswerRef(const std::string& content, const Limits&
 
 std::string Language::validate(const std::string& text, const std::string&) const
 {
-    const Parsed r = parse(text, limits_);
+    const Parsed r = parse(text, level_, limits_);
     return r ? "" : r.error->toString();
 }
 
 std::shared_ptr<const messaging::ContentLanguage> language(const Limits& limits)
 {
     return std::make_shared<Language>(limits);
+}
+
+std::shared_ptr<const messaging::ContentLanguage> language(Level level, const Limits& limits)
+{
+    return std::make_shared<Language>(level, limits);
 }
 
 } // namespace sl

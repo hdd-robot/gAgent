@@ -16,6 +16,7 @@ find_package(nlohmann_json 3.2 REQUIRED)
 
 # Le répertoire de sortie doit exister avant que Bison/Flex s'exécutent
 file(MAKE_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/messaging)
+file(MAKE_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/content)
 
 # Flex/Bison
 BISON_TARGET(FipaAclParser
@@ -29,6 +30,23 @@ FLEX_TARGET(FipaAclLexer
     ${CMAKE_CURRENT_BINARY_DIR}/messaging/fipa_acl_lexer.cpp
 )
 ADD_FLEX_BISON_DEPENDENCY(FipaAclLexer FipaAclParser)
+
+# Langue de contenu FIPA-SL. Sa grammaire demande Bison 3.6 (messages d'erreur
+# écrits par la grammaire, %define parse.error custom).
+if(BISON_VERSION VERSION_LESS 3.6)
+    message(FATAL_ERROR "Bison 3.6 ou plus récent est nécessaire (trouvé : ${BISON_VERSION})")
+endif()
+BISON_TARGET(FipaSlParser
+    content/fipa_sl.y
+    ${CMAKE_CURRENT_BINARY_DIR}/content/fipa_sl_parser.cpp
+    DEFINES_FILE ${CMAKE_CURRENT_BINARY_DIR}/content/fipa_sl_parser.hpp
+    COMPILE_FLAGS "--warnings=all"
+)
+FLEX_TARGET(FipaSlLexer
+    content/fipa_sl.l
+    ${CMAKE_CURRENT_BINARY_DIR}/content/fipa_sl_lexer.cpp
+)
+ADD_FLEX_BISON_DEPENDENCY(FipaSlLexer FipaSlParser)
 
 set(SRCS
     core/Agent.cpp
@@ -70,6 +88,8 @@ set(SRCS
     fipa/Client.cpp
     ${BISON_FipaAclParser_OUTPUTS}
     ${FLEX_FipaAclLexer_OUTPUTS}
+    ${BISON_FipaSlParser_OUTPUTS}
+    ${FLEX_FipaSlLexer_OUTPUTS}
 )
 
 add_library(gagent SHARED ${SRCS})
@@ -83,6 +103,8 @@ target_include_directories(gagent
         ${CMAKE_CURRENT_SOURCE_DIR}/messaging
         ${CMAKE_CURRENT_BINARY_DIR}
         ${CMAKE_CURRENT_BINARY_DIR}/messaging
+        ${CMAKE_CURRENT_SOURCE_DIR}/content
+        ${CMAKE_CURRENT_BINARY_DIR}/content
         ${CMAKE_SOURCE_DIR}/include/gagent/core
         ${CMAKE_SOURCE_DIR}/include/gagent/comm
         ${CMAKE_SOURCE_DIR}/include/gagent/env

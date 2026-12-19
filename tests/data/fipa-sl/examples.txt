@@ -1,9 +1,9 @@
 # Exemples de contenus FIPA-SL : acceptés et refusés
 #
-# Ce fichier est le test de conformité du sous-ensemble de FIPA-SL lu par
-# gAgent (langue "fipa-sl"). Il se lit ligne par ligne, depuis n'importe quel
-# langage : un autre programme peut le reprendre tel quel pour vérifier que
-# les contenus qu'il produit ou qu'il lit restent dans le sous-ensemble.
+# Ce fichier est le test de conformité de FIPA-SL (SL0, SL1 et SL2) tel que
+# gAgent le lit (langue "fipa-sl"). Il se lit ligne par ligne, depuis n'importe
+# quel langage : un autre programme peut le reprendre tel quel pour vérifier
+# les contenus qu'il produit ou qu'il lit, niveau par niveau.
 #
 # Format (UTF-8, fins de ligne LF) :
 #
@@ -13,7 +13,15 @@
 #   refuse <code> [<construction>]
 #                         le contenu est refusé ; <code> vaut syntax,
 #                         unsupported, too-large ou too-deep ; avec unsupported,
-#                         <construction> nomme ce qui n'est pas pris en charge
+#                         <construction> nomme ce qui dépasse le niveau : not,
+#                         and, or, =, variable, iota, all, any, implies, equiv,
+#                         forall, exists, B, U, I, PG, feasible, done, ; ou |
+#   level <niveau>        facultatif : le niveau auquel le contenu est lu, SL0,
+#                         SL1, query ou SL2. Sans cette ligne : SL2, toute la
+#                         langue
+#   needs <niveau>        facultatif, après accept : le plus petit niveau qui
+#                         accepte ce contenu. À un niveau plus étroit, il est
+#                         refusé avec le code unsupported. Sans cette ligne : SL0
 #   limits depth=N bytes=N
 #                         facultatif : bornes de ce cas (l'une, l'autre ou les
 #                         deux). Sans cette ligne : 64 parenthèses imbriquées,
@@ -34,7 +42,16 @@
 # ")" ; mots, nombres et dates tels qu'écrits ; paramètres nommés dans leur
 # ordre ; chaînes entre guillemets avec \" pour seul échappement (une chaîne
 # finissant par \ s'écrit #n"octets) ; un symbole de prédicat, de proposition
-# ou de fonction s'écrit sans guillemets quand c'est un mot non réservé.
+# ou de fonction s'écrit sans guillemets quand c'est un mot non réservé
+# (le symbole de fonction - n'est pas un mot : il s'imprime "-").
+#
+# Niveaux, du plus étroit au plus large :
+#   SL0    propositions atomiques, actions, done, result, termes, constantes
+#   SL1    SL0, et not, and, or
+#   query  SL1, et =, les variables, iota, all, any : le sous-ensemble lu par
+#          gAgent 3.6.0, ce dont le protocole Query a besoin
+#   SL2    toute la langue : implies, equiv, forall, exists, B, U, I, PG,
+#          feasible, done suivi d'une formule, ; et |
 #
 # Rappel : un contenu est une suite d'expressions entre parenthèses.
 # "((p a))" est la proposition (p a) ; "(p a)" est la suite des deux
@@ -110,6 +127,17 @@ case words-reserved-as-terms
 accept
 | ((p B U I PG forall exists and or not done true false ; |))
 
+# Les mots réservés s'écrivent ainsi, à la lettre près : b, Forall, NOT et pg
+# sont des symboles ordinaires.
+case words-reserved-case
+accept
+| ((b bob) (Forall x) (NOT p) (pg a (b c)))
+
+# Un guillemet à l'intérieur d'un mot en fait partie.
+case words-inner-quote
+accept
+| ((p a"b c"))
+
 case integers
 accept
 | ((v 0 12 -3 +7 007 0x1F -0xff 0XAB))
@@ -143,6 +171,15 @@ accept
 case string-backslash-quote
 accept
 | ((say "a\\"b"))
+
+# Valeur : a, \, \, ", b.
+case string-backslashes-quote
+accept
+| ((say "a\\\"b"))
+
+case string-only-quote
+accept
+| ((say "\""))
 
 case string-special
 accept
@@ -185,6 +222,18 @@ accept
 | ((say #0"))
 > ((say ""))
 
+case counted-string-two-lines
+accept
+| ((say #3"a
+| b))
+> ((say "a
+> b"))
+
+case counted-string-then-word
+accept
+| ((say #2"abc))
+> ((say "ab" c))
+
 # Une chaîne finissant par \ ne s'écrit qu'ainsi.
 case counted-string-backslash
 accept
@@ -192,6 +241,7 @@ accept
 
 case variables
 accept
+needs query
 | ((p ?x ?long-name ?x1 ?X))
 
 
@@ -232,6 +282,7 @@ accept
 
 case parameters-variable
 accept
+needs query
 | ((p (point :x ?x :y ?y)))
 
 case agent-identifier
@@ -290,97 +341,120 @@ accept
 
 case not
 accept
+needs SL1
 | ((not (p a)))
 
 case not-symbol
 accept
+needs SL1
 | ((not p))
 
 case not-true
 accept
+needs SL1
 | ((not true))
 
 case and
 accept
+needs SL1
 | ((and (p a) (q b)))
 
 case or
 accept
+needs SL1
 | ((or p q))
 
 case connectives-nested
 accept
+needs query
 | ((and (or p (not q)) (and r (= a b))))
 
 case connectives-done
 accept
+needs SL1
 | ((or (done (action bob (open door))) (not (result (f a) 1))))
 
 
-# -- SL2 : iota, all, any, = -----------------------------------------------
+# -- SL2, dès le niveau query : iota, all, any, =, variables ---------------
 
 case equals
 accept
+needs query
 | ((= a b))
 
 case equals-terms
 accept
+needs query
 | ((= (f ?x) 3))
 
 case iota
 accept
+needs query
 | ((iota ?x (p ?x)))
 
 case all
 accept
+needs query
 | ((all ?x (p ?x)))
 
 case any
 accept
+needs query
 | ((any ?x (p ?x)))
 
 case all-sequence
 accept
+needs query
 | ((all (sequence ?x ?y) (on ?x ?y)))
 
 case all-connectives
 accept
+needs query
 | ((all ?x (and (block ?x) (not (on ?x table)))))
 
 case iota-symbol
 accept
+needs query
 | ((iota ?x p))
 
 case answer-all
 accept
+needs query
 | ((= (all ?x (p ?x)) (set a b)))
 
 case answer-all-empty
 accept
+needs query
 | ((= (all ?x (p ?x)) (set)))
 
 case answer-iota
 accept
+needs query
 | ((= (iota ?x (age ann ?x)) 42))
 
 case answer-any
 accept
+needs query
 | ((= (any ?x (p ?x)) a))
 
 case answer-sequence
 accept
+needs query
 | ((= (all (sequence ?x ?y) (on ?x ?y)) (set (sequence a b) (sequence b table))))
 
 case identifying-as-term
 accept
+needs query
 | ((owner (iota ?x (car ?x)) ann))
 
 case identifying-as-agent
 accept
+needs query
 | ((action (iota ?a (free ?a)) (open door)))
 
 case identifying-nested
 accept
+needs query
 | ((all ?x (= ?x (iota ?y (next ?x ?y)))))
 
 
@@ -470,114 +544,368 @@ at 1:1
 | ((p (f (g a))))
 
 
-# -- Refusés : pas encore pris en charge -----------------------------------
+case depth-modal-4
+accept
+needs SL2
+limits depth=4
+| ((B a (B b (B c p))))
 
-case forall
-refuse unsupported forall
-at 1:3
-| ((forall ?x (p ?x)))
+case depth-modal-4-over
+refuse too-deep
+limits depth=3
+at 1:12
+| ((B a (B b (B c p))))
 
-case exists
-refuse unsupported exists
+case depth-sequence-over
+refuse too-deep
+limits depth=3
+at 1:15
+| ((; (action a (f)) (action b (g))))
+
+# Une parenthèse mal placée reste une erreur de syntaxe, même trop profonde.
+case depth-syntax-first
+refuse syntax
+limits depth=2
 at 1:3
-| ((exists ?x (p ?x)))
+| (((p a)))
+
+
+# -- SL2 : implies, equiv, forall, exists ----------------------------------
 
 case implies
-refuse unsupported implies
-at 1:3
+accept
+needs SL2
 | ((implies p q))
 
 case equiv
-refuse unsupported equiv
-at 1:3
+accept
+needs SL2
 | ((equiv p q))
 
-case feasible
-refuse unsupported feasible
-at 1:3
-| ((feasible (action bob (open door))))
+case implies-chain
+accept
+needs SL2
+| ((implies p (implies q r)))
 
-case feasible-formula
-refuse unsupported feasible
-at 1:3
-| ((feasible (action bob (open door)) (p a)))
+case equiv-connectives
+accept
+needs SL2
+| ((equiv (and p q) (not (or (not p) (not q)))))
 
-# done suivi d'une formule : seul (done action) est accepté.
-case done-formula
-refuse unsupported done
-at 1:3
-| ((done (action bob (open door)) (p a)))
+case implies-atoms
+accept
+needs SL2
+| ((implies (on ?x ?y) (above ?x ?y)))
 
-case action-sequence
-refuse unsupported ;
-at 1:3
-| ((; (action a (f)) (action b (g))))
+case implies-second-line
+accept
+needs SL2
+| ((p a)
+|  (implies p q))
+> ((p a) (implies p q))
 
-case action-alternative
-refuse unsupported |
-at 1:3
-| ((| (action a (f)) (action b (g))))
+case forall
+accept
+needs SL2
+| ((forall ?x (p ?x)))
 
-case action-sequence-done
-refuse unsupported ;
-at 1:9
-| ((done (; (action a (f)) (action b (g)))))
+case exists
+accept
+needs SL2
+| ((exists ?x (p ?x)))
 
-case action-alternative-done
-refuse unsupported |
-at 1:9
-| ((done (| (action a (f)) (action b (g)))))
+case forall-symbol
+accept
+needs SL2
+| ((forall ?x p))
 
-case action-sequence-term
-refuse unsupported ;
-at 1:6
-| ((p (; (action a (f)) (action b (g)))))
+case forall-implies
+accept
+needs SL2
+| ((forall ?x (implies (man ?x) (mortal ?x))))
 
-case modal-B
-refuse unsupported B
-at 1:3
-| ((B bob (p a)))
-
-case modal-U
-refuse unsupported U
-at 1:3
-| ((U bob (p a)))
-
-case modal-I
-refuse unsupported I
-at 1:3
-| ((I bob (p a)))
-
-case modal-PG
-refuse unsupported PG
-at 1:3
-| ((PG bob (p a)))
-
-case modal-nested
-refuse unsupported B
-at 1:8
-| ((not (B bob p)))
-
-case modal-term
-refuse unsupported B
-at 1:6
-| ((p (B bob q)))
+case forall-exists
+accept
+needs SL2
+| ((forall ?x (exists ?y (loves ?x ?y))))
 
 case forall-nested
-refuse unsupported forall
-at 1:10
+accept
+needs SL2
 | ((and p (forall ?x (q ?x))))
 
 case exists-in-all
-refuse unsupported exists
-at 1:11
+accept
+needs SL2
 | ((all ?x (exists ?y (on ?x ?y))))
 
-case implies-second-line
-refuse unsupported implies
-at 2:3
-| ((p a)
-|  (implies p q))
+case iota-forall
+accept
+needs SL2
+| ((iota ?x (forall ?y (le ?x ?y))))
+
+case exists-equals
+accept
+needs SL2
+| ((exists ?x (= ?x (f a))))
+
+case quantifiers-spaces
+accept
+needs SL2
+|  ( ( forall   ?x(exists ?y
+|      (p ?x ?y) ) ) )
+> ((forall ?x (exists ?y (p ?x ?y))))
+
+
+# -- SL2 : opérateurs modaux B, U, I, PG -----------------------------------
+
+case modal-B
+accept
+needs SL2
+| ((B bob (p a)))
+
+case modal-U
+accept
+needs SL2
+| ((U bob (p a)))
+
+case modal-I
+accept
+needs SL2
+| ((I bob (p a)))
+
+case modal-PG
+accept
+needs SL2
+| ((PG bob (p a)))
+
+case modal-symbol
+accept
+needs SL2
+| ((B bob p))
+
+case modal-true
+accept
+needs SL2
+| ((B bob true))
+
+case modal-nested
+accept
+needs SL2
+| ((not (B bob p)))
+
+case modal-in-modal
+accept
+needs SL2
+| ((B alice (B bob (not (I alice p)))))
+
+case modal-agent-identifier
+accept
+needs SL2
+| ((B (agent-identifier :name bob@host) (p a)))
+
+case modal-agent-variable
+accept
+needs SL2
+| ((forall ?a (B ?a p)))
+
+case modal-agent-iota
+accept
+needs SL2
+| ((I (iota ?a (boss ?a)) (done (action ?a (work)))))
+
+case modal-uncertain-or
+accept
+needs SL2
+| ((U bob (or p q)))
+
+case modal-goal-done
+accept
+needs SL2
+| ((PG bob (done (action bob (open door)))))
+
+case modal-quantified
+accept
+needs SL2
+| ((B bob (exists ?x (and (key ?x) (has alice ?x)))))
+
+case modal-answer
+accept
+needs SL2
+| ((B bob (= (all ?x (p ?x)) (set a))))
+
+case any-modal
+accept
+needs SL2
+| ((any ?x (B bob (p ?x))))
+
+# Entre guillemets, B est un symbole de prédicat : ici B appliqué à bob et p.
+case modal-quoted
+accept
+| (("B" bob p))
+
+case quantifier-quoted
+accept
+| (("forall" a) ("implies" p q))
+
+
+# -- SL2 : feasible, done suivi d'une formule ------------------------------
+
+case feasible
+accept
+needs SL2
+| ((feasible (action bob (open door))))
+
+case feasible-formula
+accept
+needs SL2
+| ((feasible (action bob (open door)) (p a)))
+
+case feasible-symbol
+accept
+needs SL2
+| ((feasible (action bob (open door)) door-open))
+
+case done-formula
+accept
+needs SL2
+| ((done (action bob (open door)) (p a)))
+
+case done-formula-connective
+accept
+needs SL2
+| ((done (action bob (open door)) (not (open door))))
+
+case feasible-nested
+accept
+needs SL2
+| ((implies (feasible (action bob (f))) (I bob (done (action bob (f))))))
+
+case feasible-done
+accept
+needs SL2
+| ((feasible (action bob (f)) (done (action bob (f)) true)))
+
+case feasible-variable-agent
+accept
+needs SL2
+| ((exists ?a (feasible (action ?a (open door)))))
+
+
+# -- SL2 : suites d'actions ; et choix | -----------------------------------
+
+case action-sequence
+accept
+needs SL2
+| ((; (action a (f)) (action b (g))))
+
+case action-alternative
+accept
+needs SL2
+| ((| (action a (f)) (action b (g))))
+
+case action-sequence-done
+accept
+needs SL2
+| ((done (; (action a (f)) (action b (g)))))
+
+case action-alternative-done
+accept
+needs SL2
+| ((done (| (action a (f)) (action b (g)))))
+
+case action-sequence-term
+accept
+needs SL2
+| ((p (; (action a (f)) (action b (g)))))
+
+case action-sequence-nested
+accept
+needs SL2
+| ((; (action a (f)) (| (action b (g)) (; (action c (h)) (action d (i))))))
+
+case action-sequence-feasible
+accept
+needs SL2
+| ((feasible (; (action a (f)) (action b (g))) (p a)))
+
+case action-alternative-done-formula
+accept
+needs SL2
+| ((done (| (action a (f)) (action b (g))) (not p)))
+
+case action-sequence-then-proposition
+accept
+needs SL2
+| ((; (action a (f)) (action b (g))) (p a))
+
+# Le terme d'une action est un terme quelconque : ici un choix.
+case action-of-alternative
+accept
+needs SL2
+| ((action a (| (action b (f)) (action c (g)))))
+
+case action-sequence-in-set
+accept
+needs SL2
+| ((plans (set (; (action a (f)) (action a (g))) (action a (h)))))
+
+case action-sequence-result
+accept
+needs SL2
+| ((result (; (action a (f)) (action a (g))) 3))
+
+case action-sequence-no-spaces
+accept
+needs SL2
+| ((;(action a (f))(action b (g))))
+> ((; (action a (f)) (action b (g))))
+
+
+# -- Fonctions de la norme : des termes fonctionnels ordinaires ------------
+
+case arithmetic
+accept
+needs query
+| ((= (+ 1 2) 3) (p (* 2 (/ 6 3)) (% 7 2)))
+
+# - n'est pas un mot : en tête d'un terme, il s'écrit nu ou entre guillemets,
+# et s'imprime entre guillemets.
+case arithmetic-minus
+accept
+needs query
+| ((= (- 3 1) 2))
+> ((= ("-" 3 1) 2))
+
+case arithmetic-minus-quoted
+accept
+needs query
+| ((= ("-" 3 1) 2))
+
+case arithmetic-minus-negative
+accept
+| ((p (- -3 -1.5)))
+> ((p ("-" -3 -1.5)))
+
+case arithmetic-minus-alone
+accept
+| ((p (-)))
+> ((p ("-")))
+
+case list-functions
+accept
+needs query
+| ((p (cons a (sequence b)) (first ?l) (rest ?l) (nth 2 ?l) (append ?a ?b)))
+
+case set-functions
+accept
+needs query
+| ((p (union ?a ?b) (intersection ?a (set 1 2)) (difference (set 1 2) (set 2))))
+
+# Le nombre d'arguments d'une fonction de la norme n'est pas vérifié.
+case function-arity-free
+accept
+| ((p (+ 1 2 3) (first) (cons a)))
 
 
 # -- Refusés : parenthèses et contenu --------------------------------------
@@ -661,13 +989,13 @@ at 1:2
 | (not p)
 
 case missing-outer-forall
-refuse unsupported forall
+refuse syntax
 at 1:2
 | (forall ?x (p ?x))
 
 # Nu, à la place d'une formule, un mot réservé n'est pas un symbole de proposition.
 case modal-bare
-refuse unsupported B
+refuse syntax
 at 1:7
 | ((not B))
 
@@ -1058,3 +1386,540 @@ refuse syntax
 at 1:41
 | ((p (agent-identifier :name alice :role seller)))
 
+
+# -- Refusés : SL2 mal formé -----------------------------------------------
+
+case forall-none
+refuse syntax
+at 1:9
+| ((forall))
+
+case forall-no-formula
+refuse syntax
+at 1:12
+| ((forall ?x))
+
+case forall-three
+refuse syntax
+at 1:15
+| ((forall ?x p q))
+
+# Un quantificateur lie une variable, pas un mot.
+case forall-word
+refuse syntax
+at 1:10
+| ((forall x (p x)))
+
+# ... ni une suite de variables : un forall par variable.
+case forall-sequence
+refuse syntax
+at 1:10
+| ((forall (sequence ?x ?y) (p ?x ?y)))
+
+case forall-two-variables
+refuse syntax
+at 1:13
+| ((forall ?x ?y (p ?x ?y)))
+
+case exists-formula-number
+refuse syntax
+at 1:13
+| ((exists ?x 3))
+
+case exists-unclosed
+refuse syntax
+at 1:20
+| ((exists ?x (p ?x))
+
+case implies-one
+refuse syntax
+at 1:12
+| ((implies p))
+
+case implies-three
+refuse syntax
+at 1:15
+| ((implies p q r))
+
+case equiv-none
+refuse syntax
+at 1:8
+| ((equiv))
+
+case equiv-term
+refuse syntax
+at 1:11
+| ((equiv p 3))
+
+case equiv-variable
+refuse syntax
+at 1:9
+| ((equiv ?x p))
+
+case modal-none
+refuse syntax
+at 1:4
+| ((B))
+
+case modal-one
+refuse syntax
+at 1:8
+| ((B bob))
+
+case modal-three
+refuse syntax
+at 1:11
+| ((B bob p q))
+
+case modal-formula-variable
+refuse syntax
+at 1:9
+| ((U bob ?x))
+
+case modal-formula-set
+refuse syntax
+at 1:10
+| ((I bob (set a)))
+
+case modal-agent-formula
+refuse syntax
+at 1:7
+| ((PG (not p) q))
+
+# Une formule n'est pas un terme.
+case modal-term
+refuse syntax
+at 1:6
+| ((p (B bob q)))
+
+case term-forall
+refuse syntax
+at 1:6
+| ((p (forall ?x (q ?x))))
+
+case term-implies
+refuse syntax
+at 1:6
+| ((p (implies a b)))
+
+case term-feasible
+refuse syntax
+at 1:6
+| ((p (feasible (action a (f)))))
+
+case formula-reserved-forall
+refuse syntax
+at 1:7
+| ((not forall))
+
+case formula-sequence
+refuse syntax
+at 1:8
+| ((not (; (action a (f)) (action b (g)))))
+
+case feasible-none
+refuse syntax
+at 1:11
+| ((feasible))
+
+case feasible-proposition
+refuse syntax
+at 1:12
+| ((feasible p))
+
+case feasible-function
+refuse syntax
+at 1:12
+| ((feasible (f a)))
+
+case feasible-three
+refuse syntax
+at 1:29
+| ((feasible (action a (f)) p q))
+
+case feasible-two-actions
+refuse syntax
+at 1:28
+| ((feasible (action a (f)) (action b (g))))
+
+case done-three
+refuse syntax
+at 1:25
+| ((done (action a (f)) p q))
+
+case done-formula-term
+refuse syntax
+at 1:23
+| ((done (action a (f)) 3))
+
+case done-formula-first
+refuse syntax
+at 1:8
+| ((done (p a) (action a (f))))
+
+case sequence-none
+refuse syntax
+at 1:4
+| ((;))
+
+case sequence-one
+refuse syntax
+at 1:19
+| ((; (action a (f))))
+
+case sequence-three
+refuse syntax
+at 1:35
+| ((; (action a (f)) (action b (g)) (action c (h))))
+
+case sequence-function
+refuse syntax
+at 1:5
+| ((; (f a) (action b (g))))
+
+case sequence-word
+refuse syntax
+at 1:5
+| ((; a b))
+
+case alternative-propositions
+refuse syntax
+at 1:5
+| ((| p q))
+
+case alternative-second-term
+refuse syntax
+at 1:20
+| ((| (action a (f)) (set a)))
+
+case alternative-identifying
+refuse syntax
+at 1:20
+| ((| (action a (f)) (iota ?x (p ?x))))
+
+case false-parenthesis
+refuse syntax
+at 1:9
+| ((false a))
+
+case minus-predicate
+refuse syntax
+at 1:3
+| ((- a b))
+
+case minus-proposition
+refuse syntax
+at 1:2
+| (-)
+
+case minus-formula
+refuse syntax
+at 1:7
+| ((not -))
+
+case minus-term
+refuse syntax
+at 1:8
+| ((p (f -)))
+
+case minus-word-head
+refuse syntax
+at 1:6
+| ((p (-a b)))
+
+# -- Niveau SL0 ------------------------------------------------------------
+
+case sl0-accept
+accept
+level SL0
+| ((done (action (agent-identifier :name bob) (move :from a :to (pos 1 2)))) (result (f a) "b") door-open true)
+
+case sl0-not
+refuse unsupported not
+level SL0
+at 1:3
+| ((not (p a)))
+
+case sl0-and
+refuse unsupported and
+level SL0
+at 1:3
+| ((and p q))
+
+case sl0-or
+refuse unsupported or
+level SL0
+at 1:3
+| ((or p q))
+
+case sl0-variable
+refuse unsupported variable
+level SL0
+at 1:7
+| ((p a ?x))
+
+case sl0-equals
+refuse unsupported =
+level SL0
+at 1:3
+| ((= a b))
+
+case sl0-all
+refuse unsupported all
+level SL0
+at 1:3
+| ((all ?x (p ?x)))
+
+case sl0-forall
+refuse unsupported forall
+level SL0
+at 1:3
+| ((forall ?x (p ?x)))
+
+case sl0-sequence
+refuse unsupported ;
+level SL0
+at 1:3
+| ((; (action a (f)) (action b (g))))
+
+# La première construction du texte est nommée : and, avant forall.
+case sl0-first-in-text
+refuse unsupported and
+level SL0
+at 1:3
+| ((and p (forall ?x (q ?x))))
+
+case sl0-second-expression
+refuse unsupported not
+level SL0
+at 2:7
+| ((p a) q
+|    (  not r))
+
+# Entre guillemets, ou nu à la place d'un terme, un mot réservé ne demande rien.
+case sl0-reserved-words
+accept
+level SL0
+| (("not" a) (p not and forall B ;))
+
+# Une erreur de syntaxe passe avant le niveau.
+case sl0-syntax-first
+refuse syntax
+level SL0
+at 1:9
+| ((not p)
+
+case sl0-depth-first
+refuse too-deep
+level SL0
+limits depth=2
+at 1:7
+| ((not (p a)))
+
+
+# -- Niveau SL1 ------------------------------------------------------------
+
+case sl1-accept
+accept
+needs SL1
+level SL1
+| ((and (or p (not q)) (done (action bob (open door)))))
+
+case sl1-equals
+refuse unsupported =
+level SL1
+at 1:3
+| ((= a b))
+
+case sl1-variable
+refuse unsupported variable
+level SL1
+at 1:12
+| ((not (p a ?x)))
+
+case sl1-iota
+refuse unsupported iota
+level SL1
+at 1:3
+| ((iota ?x (p ?x)))
+
+case sl1-all
+refuse unsupported all
+level SL1
+at 1:10
+| ((owner (all ?x (car ?x)) ann))
+
+case sl1-any
+refuse unsupported any
+level SL1
+at 1:11
+| ((action (any ?a (free ?a)) (open door)))
+
+case sl1-implies
+refuse unsupported implies
+level SL1
+at 1:3
+| ((implies p q))
+
+case sl1-forall-nested
+refuse unsupported forall
+level SL1
+at 1:10
+| ((and p (forall ?x (q ?x))))
+
+case sl1-modal
+refuse unsupported B
+level SL1
+at 1:8
+| ((not (B bob p)))
+
+case sl1-done-formula
+refuse unsupported done
+level SL1
+at 1:3
+| ((done (action bob (open door)) (p a)))
+
+case sl1-feasible
+refuse unsupported feasible
+level SL1
+at 1:3
+| ((feasible (action bob (open door))))
+
+
+# -- Niveau query : le sous-ensemble de gAgent 3.6.0 -----------------------
+# SL1, et ce dont le protocole Query a besoin : =, variables, iota, all, any.
+
+case query-accept
+accept
+needs query
+level query
+| ((= (all ?x (and (block ?x) (not (on ?x table)))) (set a b)))
+
+case query-forall
+refuse unsupported forall
+level query
+at 1:3
+| ((forall ?x (p ?x)))
+
+case query-exists
+refuse unsupported exists
+level query
+at 1:3
+| ((exists ?x (p ?x)))
+
+case query-implies
+refuse unsupported implies
+level query
+at 1:3
+| ((implies p q))
+
+case query-equiv
+refuse unsupported equiv
+level query
+at 1:3
+| ((equiv p q))
+
+case query-feasible
+refuse unsupported feasible
+level query
+at 1:3
+| ((feasible (action bob (open door))))
+
+case query-feasible-formula
+refuse unsupported feasible
+level query
+at 1:3
+| ((feasible (action bob (open door)) (p a)))
+
+case query-done-formula
+refuse unsupported done
+level query
+at 1:3
+| ((done (action bob (open door)) (p a)))
+
+case query-action-sequence
+refuse unsupported ;
+level query
+at 1:3
+| ((; (action a (f)) (action b (g))))
+
+case query-action-alternative
+refuse unsupported |
+level query
+at 1:3
+| ((| (action a (f)) (action b (g))))
+
+case query-action-sequence-done
+refuse unsupported ;
+level query
+at 1:9
+| ((done (; (action a (f)) (action b (g)))))
+
+case query-action-alternative-done
+refuse unsupported |
+level query
+at 1:9
+| ((done (| (action a (f)) (action b (g)))))
+
+case query-action-sequence-term
+refuse unsupported ;
+level query
+at 1:6
+| ((p (; (action a (f)) (action b (g)))))
+
+case query-modal-B
+refuse unsupported B
+level query
+at 1:3
+| ((B bob (p a)))
+
+case query-modal-U
+refuse unsupported U
+level query
+at 1:3
+| ((U bob (p a)))
+
+case query-modal-I
+refuse unsupported I
+level query
+at 1:3
+| ((I bob (p a)))
+
+case query-modal-PG
+refuse unsupported PG
+level query
+at 1:3
+| ((PG bob (p a)))
+
+case query-modal-nested
+refuse unsupported B
+level query
+at 1:8
+| ((not (B bob p)))
+
+case query-forall-nested
+refuse unsupported forall
+level query
+at 1:10
+| ((and p (forall ?x (q ?x))))
+
+case query-exists-in-all
+refuse unsupported exists
+level query
+at 1:11
+| ((all ?x (exists ?y (on ?x ?y))))
+
+case query-implies-second-line
+refuse unsupported implies
+level query
+at 2:3
+| ((p a)
+|  (implies p q))
+
+# La position est celle du mot, pas de sa parenthèse.
+case query-forall-spaces
+refuse unsupported forall
+level query
+at 2:4
+| ((p a) (
+|    forall ?x (p ?x)))
