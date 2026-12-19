@@ -188,15 +188,32 @@ reply; it refuses the others (``unsupported-act``). It relays the final reply
 of each agent, not its ``AGREE``.
 
 ``cancel()`` on the initiator sends ``CANCEL`` to the broker: it cancels its
-child conversations, waits for them to end, then confirms
-(``handleCancelConfirmed()``).
+child conversations and waits for them to end. If every agent confirmed, it
+confirms (``handleCancelConfirmed()``). If one of them refused to cancel, or
+did not answer, the broker answers ``FAILURE`` to the ``CANCEL``
+(``handleCancelRefused()``): the result of that agent is then relayed when it
+arrives, and the agents that did cancel are reported with
+``(failure-brokering <agent> cancelled)``. A result that arrives after the
+``CANCEL`` is never lost.
+
+An agent may be designated by its own request: the initiator of a ``PROXY``
+may be among the chosen agents, and then receives the act like the others.
+
+The broker's child conversations, and its DF searches, are freed as soon as
+they end: a long-running broker does not grow with the number of requests
+served.
 
 Recruiting: direct replies and designated receivers
 ---------------------------------------------------
 
 The recruiter passes the act on with a ``:reply-to`` (:doc:`fipa_acl`) and the
 ``conversation-id`` of the ``PROXY``: the agents' replies reach the
-initiator's behaviour directly. Any act can be passed on.
+initiator's behaviour directly. Like the broker, it passes on ``REQUEST``,
+``REQUEST_WHEN``, ``REQUEST_WHENEVER``, ``QUERY_IF``, ``QUERY_REF`` and the
+acts without a reply, and refuses the others (``unsupported-act``): the
+conversation with the recruiter ends at the first reply, which suits neither
+a ``CFP`` nor a ``SUBSCRIBE``. Override ``canForward()`` to decide otherwise.
+A ``PROXY`` without a ``:protocol`` field is accepted.
 
 To send the replies elsewhere, give the act a ``:reply-to``:
 

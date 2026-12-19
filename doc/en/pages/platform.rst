@@ -45,6 +45,15 @@ default values:
    mng_port    = "40012";
    mon_address = "127.0.0.1";   # agentmonitor UDP
    mon_port    = "40013";
+   unclaimed_limit = 1000;      # queue of the messages nobody claims
+
+``unclaimed_limit`` is the maximum size of the unclaimed-message queue of
+each mailbox (see :doc:`messaging`). The platform writes it to the file it
+generates for the agents (``/tmp/gagent.cfg``, or
+``/tmp/gagent_<instance>.cfg``), as ``unclaimed_limit=1000``;
+``PlatformConfig::unclaimedLimit()`` returns it, 1000 if the key is absent. A
+zero, negative or unreadable value leaves 1000, with the ``config_invalid``
+trace. ``Agent::setUnclaimedLimit()`` takes precedence over the file.
 
 Several platforms on one machine
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -122,6 +131,11 @@ A dead local agent (its process no longer exists, or its pid was taken by
 another process) is removed by ``LOOKUP`` and ``LIST``, and its name can be
 taken again by ``REGISTER``: an agent killed and restarted under the same
 name is accepted. An unknown pid (``-1``) is never declared dead.
+
+``REGISTER_ENDPOINT`` does not replace the address of a live local agent held
+by another process (``ERROR name_taken``); the agent itself, or the
+replacement of a dead agent, is accepted. The AMS and DF servers wait for a
+client's command five seconds at most, and refuse a line longer than 256 KiB.
 
 Valid states: ``active`` | ``suspended`` | ``waiting`` | ``deleted``
 

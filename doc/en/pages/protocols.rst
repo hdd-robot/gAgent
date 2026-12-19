@@ -556,6 +556,11 @@ example). ``setCancelTimeout(ms)``, before ``cancel()``, gives the reply to the
 timeout is ``timeout_ms``: a short timeout spots a silent agent quickly
 without taking an agent that is stopping cleanly for a silent one.
 
+A request that carries ``:reply-by`` as a FIPA date has an end of life: if it
+is still deferred at that date, the participant drops it without replying
+(``handleExpired()``, ``request_expired`` trace), and the initiator derives
+its first-reply timeout from it.
+
 Examples: ``tests/test_deferred_reply.cpp``.
 
 Subcontracting: child conversations
@@ -647,6 +652,40 @@ proposition true?) or ``QUERY_REF`` (what is this value?).
 Everything else works as in Request: same methods to override, cancellation,
 deferred reply and child conversations. The form of the answer is up to you;
 for queries and answers in FIPA-SL, see :doc:`fipa_sl`.
+
+Irregular cases
+---------------
+
+What the protocols do when the exchange does not follow the diagram:
+
+- **No conversation identifier**: a ``CFP`` or ``SUBSCRIBE`` without
+  ``:conversation-id`` receives ``REFUSE``; nothing would link what follows
+  to that exchange.
+- **Contract Net**: a single proposal and a single result count per agent;
+  the proposal of an agent that did not receive the ``CFP``, or the result
+  of an agent that was not selected, is ignored (``cnp_ignored`` trace).
+  When a winner does not return its result in time,
+  ``handleResultTimeout()`` is called for it and it receives ``CANCEL``. The
+  proposal deadline follows the ``:reply-by`` of the ``CFP`` when it is a
+  FIPA date.
+- **Iterated Contract Net**: a revised ``CFP`` carries over the language,
+  ontology, ``:reply-by``, ``:reply-to`` and ``X-`` parameters of the
+  previous one; a kept participant that does not answer a round receives
+  ``REJECT_PROPOSAL`` at the end.
+- **Subscribe**: ``SUBSCRIBE`` and ``CANCEL`` carry ``:receiver``; a
+  notification that arrives before the ``AGREE`` is kept; ``FAILURE`` ends
+  the subscription (``handleFailure()``); without an ``AGREE`` in time, the
+  subscriber sends ``CANCEL`` before giving up; the publisher always
+  confirms a ``CANCEL`` with an ``INFORM``.
+- **Propose**: the ``CANCEL`` of a proposal reaches the responder even
+  without a ``:protocol`` field; the state of answered proposals is kept for
+  the last ``ProposeResponder::MAX_ANSWERED`` (1024).
+- **Cancellation and ``:reply-to``**: the confirmation or refusal of a
+  ``CANCEL`` goes to whoever sent the ``CANCEL`` (or to its ``:reply-to``),
+  not to the receivers designated by the original request.
+- **Addressing oneself**: an initiator only claims the replies of its
+  conversation, not the act that opens it; an agent can therefore be both
+  initiator and participant of the same conversation.
 
 Content languages
 -----------------

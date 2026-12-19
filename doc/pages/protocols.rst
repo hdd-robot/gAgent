@@ -553,6 +553,11 @@ réponse au ``CANCEL`` son propre délai, compté depuis son envoi. Sans lui,
 c'est ``timeout_ms`` : un délai court repère vite un agent muet, sans prendre
 pour muet un agent qui s'arrête proprement.
 
+Une demande qui porte ``:reply-by`` en date FIPA a une fin de vie : si elle
+est encore différée à cette date, le participant l'abandonne sans répondre
+(``handleExpired()``, trace ``request_expired``), et l'initiateur en tire son
+délai de première réponse.
+
 Exemples : ``tests/test_deferred_reply.cpp``.
 
 Sous-traiter : conversations filles
@@ -644,6 +649,39 @@ proposition est-elle vraie ?) ou ``QUERY_REF`` (quelle est cette valeur ?).
 Tout le reste est comme dans Request : mêmes méthodes à surcharger, annulation,
 réponse différée et conversations filles. La forme de la réponse est libre ;
 pour des questions et des réponses en FIPA-SL, voir :doc:`fipa_sl`.
+
+Cas irréguliers
+---------------
+
+Ce que font les protocoles quand l'échange ne suit pas le schéma :
+
+- **Sans identifiant de conversation** : un ``CFP`` ou un ``SUBSCRIBE`` sans
+  ``:conversation-id`` reçoit ``REFUSE`` ; rien ne relierait la suite à cet
+  échange.
+- **Contract Net** : une seule offre et un seul résultat comptent par agent ;
+  l'offre d'un agent qui n'a pas reçu le ``CFP``, ou le résultat d'un agent
+  qui n'a pas été retenu, est ignoré (trace ``cnp_ignored``). Quand un
+  gagnant ne rend pas son résultat dans le délai, ``handleResultTimeout()``
+  est appelé pour lui et il reçoit ``CANCEL``. Le délai des offres suit
+  ``:reply-by`` du ``CFP`` quand c'est une date FIPA.
+- **Iterated Contract Net** : un ``CFP`` révisé reprend langue, ontologie,
+  ``:reply-by``, ``:reply-to`` et paramètres ``X-`` du précédent ; un
+  participant gardé qui ne répond pas à une ronde reçoit
+  ``REJECT_PROPOSAL`` à la fin.
+- **Subscribe** : ``SUBSCRIBE`` et ``CANCEL`` portent ``:receiver`` ; une
+  notification arrivée avant l'``AGREE`` est gardée ; ``FAILURE`` finit
+  l'abonnement (``handleFailure()``) ; sans ``AGREE`` dans le délai,
+  l'abonné envoie ``CANCEL`` avant d'abandonner ; le publisher confirme
+  toujours un ``CANCEL`` par un ``INFORM``.
+- **Propose** : le ``CANCEL`` d'une offre revient au répondant même sans
+  champ ``:protocol`` ; l'état des offres répondues est gardé pour les
+  ``ProposeResponder::MAX_ANSWERED`` (1024) dernières.
+- **Annulation et ``:reply-to``** : la confirmation ou le refus d'un
+  ``CANCEL`` va à celui qui a envoyé le ``CANCEL`` (ou à son ``:reply-to``),
+  pas aux destinataires désignés par la demande d'origine.
+- **S'adresser à soi-même** : un initiateur ne réclame que les réponses de sa
+  conversation, pas l'acte qui l'ouvre ; un agent peut donc être à la fois
+  initiateur et participant de la même conversation.
 
 Langues de contenu
 ------------------

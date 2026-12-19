@@ -7,6 +7,46 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Ajouté
+- `Agent::addBehaviour(std::unique_ptr<Behaviour>)` : le behaviour appartient à l'agent, qui le libère dès qu'il est fini. `addBehaviour(Behaviour*)` ne change pas : le behaviour reste à l'appelant.
+- `Agent::setUnclaimedLimit(n)`, clé `unclaimed_limit` du fichier de configuration et `PlatformConfig::unclaimedLimit()` : taille de la file des messages que personne ne réclame. `PlatformConfig::fromFile()` lit un fichier donné.
+- `MessageTemplate::conversationReplies(id, ouvertures)` : les réponses d'une conversation, sans les actes qui l'ouvrent ni `CANCEL`.
+- `ACLMessage::parse(texte, &erreur)` rend la cause d'un refus ; `ACLMessage::MAX_TEXT_SIZE` ; `AgentIdentifier::resolvers`.
+- `RequestWhenInitiator::setCancelOnTimeout()` : envoyer `CANCEL` avant d'abandonner au délai.
+- `handleExpired()` chez les participants de Request et de Request-When, `ContractNetInitiator::handleResultTimeout()`, `SubscribeInitiator::handleFailure()`.
+- `ProxyParticipant::Options::sub_condition_timeout_ms` : attente de la condition d'un `REQUEST_WHEN` transmis par un courtier (0 : sans limite).
+- `DfAgent::Options::privileged` et `registry` ; `FipaDF::releaseWhenDone()` ; `sl::isLanguageName()` et `ContentLanguage::aliases()`.
+- `tests/test_mailbox.cpp`.
+
+### Modifié
+- File des messages non réclamés bornée à 1000 messages par défaut ; au-delà, le plus ancien est jeté avec la trace `acl_drop`. Ordre de priorité : `setUnclaimedLimit()`, puis `unclaimed_limit` du fichier de configuration, puis 1000.
+- `:reply-by` en date FIPA est appliqué : délai de première réponse des initiateurs de Request et de Request-When, fin de vie d'une demande différée ou gardée chez leurs participants, délai des offres du Contract Net.
+- Le recruteur ne transmet plus `CFP`, `SUBSCRIBE` ni `PROPOSE` (`unsupported-act`), comme le courtier ; `canForward()` se surcharge.
+- Un `CFP` ou un `SUBSCRIBE` sans `:conversation-id` reçoit `REFUSE`. `MessageTemplate::conversation("")` ne réclame plus rien.
+- Subscribe : le publisher confirme toujours un `CANCEL` par un `INFORM` ; l'abonné finit donc dès cette confirmation.
+- DF par messages FIPA : `deregister` et `modify` sont réservés à l'agent inscrit et à la plateforme (`unauthorised` sinon).
+- Écriture de l'ACL : plusieurs destinataires sont écrits `:receiver (set ...)` ; toute valeur qui n'est pas un mot est entre guillemets. Lecture : mots-clés sans tenir compte de la casse, mots de la norme (`-5`, `a=b`, lettres accentuées), mots réservés acceptés comme valeurs, une chaîne dans un contenu sans guillemets garde ses guillemets, `:addresses` et `:resolvers` gardés.
+- `fipa-sl0`, `fipa-sl1` et `fipa-sl2` sont reconnus dans `:language` comme `fipa-sl`.
+- Envoi ZeroMQ : un verrou par destinataire ; file pleine, une seule attente de 2 s au plus, puis les messages vers ce destinataire sont perdus sans attendre, avec la trace `acl_drop` (avant : 2 s par message, tous les envois retenus).
+- Une exception sortie de `action()` arrête l'agent proprement (trace `behaviour_exception`, `takeDown()`, retrait de la plateforme) au lieu de tuer le processus.
+- Serveurs AMS et DF : cinq secondes au plus pour lire la commande d'un client, 256 Kio au plus par ligne ; `REGISTER_ENDPOINT` ne remplace pas l'adresse d'un agent local en vie tenu par un autre processus.
+
+### Corrigé
+- Brokering : un résultat arrivé après un `CANCEL` n'est plus perdu. Le courtier ne confirme l'annulation que si tous les agents l'ont confirmée ; sinon il répond `FAILURE` au `CANCEL`, puis relaie le résultat.
+- Brokering : un `REQUEST_WHEN` ou `REQUEST_WHENEVER` transmis par un courtier suit le vrai protocole : attente de la condition sans délai par défaut, toutes les exécutions d'un `REQUEST_WHENEVER` relayées, `CANCEL` de l'initiateur transmis, `CANCEL` envoyé à l'agent quand le courtier abandonne.
+- La confirmation d'un `CANCEL` allait aux agents du `:reply-to` de la demande d'origine ; elle va à celui qui a envoyé le `CANCEL` (Request, Request-When, Contract Net, Brokering).
+- Recruiting : l'initiateur peut faire partie des agents choisis ; plus généralement un agent peut être initiateur et participant de la même conversation. Un refus d'annuler relance le délai ; un `PROXY` sans `:protocol` est accepté.
+- Iterated Contract Net : un CFP révisé reprend langue, ontologie, `:reply-by`, `:reply-to` et paramètres `X-` ; un participant gardé mais muet reçoit `REJECT_PROPOSAL` ; un CFP révisé dans une langue non comprise reçoit `NOT_UNDERSTOOD`.
+- Contract Net : offres et résultats comptés par agent (un doublon ou un intrus ne fausse plus le compte) ; un gagnant muet est signalé et reçoit `CANCEL`.
+- Subscribe : `SUBSCRIBE` et `CANCEL` portent `:receiver` ; notification avant l'`AGREE` gardée ; `FAILURE` traité ; `CANCEL` envoyé quand l'`AGREE` n'arrive pas.
+- Request-When : un `INFORM` de `REQUEST_WHENEVER` sans `AGREE` lève le délai de première réponse ; l'acteur de l'action doit être le participant (`unexpected-actor`).
+- Propose : le `CANCEL` sans `:protocol` revient au répondant ; l'état des offres répondues est borné.
+- ACL : un nom d'agent, de protocole ou un identifiant avec un caractère spécial ou un mot réservé ne rend plus le message illisible ; `createReply()` d'un message sans expéditeur n'écrit plus de destinataire vide ; un octet nul ne coupe plus le message ; antislash suivi d'un saut de ligne accepté dans une chaîne ; lecture en temps proportionnel à la taille, bornée à 16 Mio et 512 parenthèses imbriquées ; tout message reçu illisible laisse la trace `acl_parse_error`.
+- Boîte aux lettres : l'aiguillage d'un message en attente n'est plus recalculé à chaque `receive()`.
+- Les behaviours finis sont retirés de la liste de l'agent ; les conversations filles du courtier et ses recherches au DF sont libérées à leur fin.
+- DF et AMS par messages FIPA : l'abonnement d'un agent mort est retiré ; `bob@autre` n'est plus pris pour l'agent local `bob` ; un changement d'état n'envoie un signal qu'à un processus qui l'attend.
+- `agentplatform --fipa` : un signal d'arrêt reçu pendant le lancement des agents d'accueil n'est plus perdu.
+
 ## [3.7.0] - 2026-12-19
 
 ### Ajouté

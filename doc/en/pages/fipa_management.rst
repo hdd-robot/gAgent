@@ -200,6 +200,8 @@ The DF
 
 A registration made through a message goes away with the agent process: if the
 agent dies, the DF removes it, as for a registration made with ``DFClient``.
+Likewise, the subscription of a dead agent is removed: the DF does not keep
+writing to it.
 
 Subscribing
 ~~~~~~~~~~~
@@ -296,7 +298,17 @@ Only the agent itself and the platform (``ams`` and ``df``, or the names in
 ``AmsAgent::Options::privileged``) may register, modify or remove an entry:
 the sender name is compared with the name in the description. Another agent
 receives ``REFUSE``, ``unauthorised``. Searching and reading the platform
-description are open to all. The DF restricts nothing, like its text protocol.
+description are open to all. A name from another platform (``bob@other``) is
+not taken for the local agent ``bob``.
+
+The DF applies the same rule to ``deregister`` and ``modify``: only the
+registered agent and the platform (``DfAgent::Options::privileged``) remove
+or change a registration; another agent receives ``REFUSE``,
+``unauthorised``. ``register`` and ``search`` stay open.
+
+A state change through the AMS only sends a signal to a process that expects
+it: a pid that is not a gAgent agent is refused, instead of receiving a
+signal that would kill it.
 
 Answers and errors
 ------------------

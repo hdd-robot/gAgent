@@ -204,6 +204,12 @@ Par défaut, toute la langue est acceptée. Un niveau (``sl::Level``) la
 restreint : un contenu qui emploie une construction d'un niveau plus large est
 refusé, avec le code ``unsupported`` et le nom de cette construction.
 
+Dans ``:language``, les noms des profils de la norme, ``fipa-sl0``,
+``fipa-sl1`` et ``fipa-sl2``, désignent la même langue que ``fipa-sl`` : un
+agent qui a enregistré ``sl::language()`` les comprend, dans la limite de son
+niveau (un registre SL0 ne reconnaît pas ``fipa-sl2``). Seul ``fipa-sl`` est
+publié au DF. ``sl::isLanguageName()`` reconnaît ces quatre noms.
+
 .. list-table::
    :header-rows: 1
    :widths: 22 78

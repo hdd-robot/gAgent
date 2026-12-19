@@ -72,7 +72,8 @@ Message fields
      - Reference of the message being answered
    * - ``:reply-by``
      - Deadline for the reply (``setReplyBy()``, ``setReplyByTime()``);
-       carried, not enforced by the protocols. See :ref:`below <acl-reply-by>`
+       enforced by several protocols when it is a FIPA date. See
+       :ref:`below <acl-reply-by>`
    * - ``:reply-to``
      - Agents to reply to, instead of the sender (``addReplyTo()``). See
        :ref:`below <acl-reply-to>`
@@ -234,5 +235,45 @@ days.
 instance): it is carried as is, and ``getReplyByTime()`` then returns
 ``std::nullopt``.
 
-The protocols do not enforce the deadline by themselves: it is up to the
-agent that receives the message to take it into account.
+When ``:reply-by`` holds a FIPA date, the protocols enforce it where it is
+safe: the initiator of Request and Request-When derives its first-reply
+timeout from it, the participant of these two protocols drops a deferred or
+kept request at that date (``handleExpired()``, ``request_expired`` trace, no
+reply), and the Contract Net initiator derives the proposal deadline from it,
+carried over to revised CFPs. Free text is not enforced. The participants of
+Contract Net, Propose and Subscribe do not enforce it.
+
+What is written, what is read
+-----------------------------
+
+Every simple field (agent name, addresses, ``:language``, ``:encoding``,
+``:ontology``, ``:protocol``, ``:conversation-id``, ``:reply-with``,
+``:in-reply-to``, ``X-`` parameters) is written as a word if it reads back as
+one, otherwise between quotes: a name with a space, a parenthesis, a quote,
+or a reserved word such as ``inform`` or ``set``, no longer makes the message
+unreadable. Several receivers are written ``:receiver (set ...)``; a receiver
+without a name is not written, and ``createReply()`` of a message without a
+sender has no receiver.
+
+When reading:
+
+- keywords (performatives, field names, ``agent-identifier``, ``set``,
+  ``sequence``) are recognised whatever their case; ``:X-`` parameters keep
+  their capital ``X``;
+- a reserved word is a value like any other where a value is expected,
+  including in a content written without quotes;
+- a word follows the standard: any character except blank, parenthesis and
+  quote (``-5``, ``a=b``, ``été``, ``?x``); it starts with neither ``:`` nor
+  ``#``;
+- a string in a content written without quotes stays a string:
+  ``:content (title "two words")`` yields ``(title "two words")``;
+- ``:addresses`` and ``:resolvers`` of an ``agent-identifier`` are kept
+  (``AgentIdentifier::addresses``, ``resolvers``) and written back;
+- a NUL byte in a content does not cut the message;
+- a message larger than ``ACLMessage::MAX_TEXT_SIZE`` (16 MiB), or with more
+  than 512 nested parentheses, is refused; reading time is proportional to
+  the size.
+
+``ACLMessage::parse(text, &error)`` gives the cause of a refusal. A received
+message that cannot be read leaves the ``acl_parse_error`` trace (receiver,
+size, cause).

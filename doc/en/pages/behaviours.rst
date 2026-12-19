@@ -84,6 +84,33 @@ WakerBehaviour
        }
    };
 
+Who owns a behaviour
+--------------------
+
+``addBehaviour(Behaviour*)`` leaves the behaviour to the caller: the agent
+never frees it, whether it comes from ``new``, from a ``std::unique_ptr``
+kept elsewhere or from a member of the agent; its state can therefore be read
+after it ends. Once finished, it is removed from the run list.
+
+``addBehaviour(std::unique_ptr<Behaviour>)`` hands it to the agent, which
+frees it as soon as it is finished (after ``onEnd()``), or at the latest with
+the agent: this is the form to use for behaviours created along the way, one
+per conversation, that nobody keeps. Do not keep a pointer to such a
+behaviour beyond its end. A computation started with ``runAsync()`` may end
+after its behaviour was destroyed: the wake-up then has no effect.
+
+.. code-block:: cpp
+
+   addBehaviour(std::make_unique<MyRequest>(this, "alice", "bob"));
+
+Exception in a behaviour
+------------------------
+
+An exception that leaves ``action()``, ``done()`` or ``onEnd()`` is traced
+(``behaviour_exception``, and a message on standard error), then the agent
+stops as after ``doDelete()``: ``takeDown()`` is called and the agent is
+removed from the platform. The other agents go on.
+
 Execution and parallelism
 -------------------------
 

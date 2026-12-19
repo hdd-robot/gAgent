@@ -205,6 +205,8 @@ Le DF
 
 Une inscription faite par un message part avec le processus de l'agent : si
 l'agent meurt, le DF la retire, comme pour une inscription par ``DFClient``.
+De même, l'abonnement d'un agent mort est retiré : le DF ne continue pas à
+lui écrire.
 
 S'abonner
 ~~~~~~~~~
@@ -304,8 +306,17 @@ Seuls l'agent lui-même et la plateforme (``ams`` et ``df``, ou les noms de
 ``AmsAgent::Options::privileged``) peuvent inscrire, modifier ou retirer une
 entrée : le nom de l'expéditeur est comparé au nom de la description. Un autre
 agent reçoit ``REFUSE``, ``unauthorised``. Chercher et lire la description de
-la plateforme sont ouverts à tous. Le DF, lui, ne restreint rien, comme son
-protocole texte.
+la plateforme sont ouverts à tous. Un nom d'une autre plateforme
+(``bob@autre``) n'est pas pris pour l'agent local ``bob``.
+
+Le DF applique la même règle à ``deregister`` et ``modify`` : seuls l'agent
+inscrit et la plateforme (``DfAgent::Options::privileged``) retirent ou
+changent une inscription ; un autre agent reçoit ``REFUSE``,
+``unauthorised``. ``register`` et ``search`` restent ouverts.
+
+Le changement d'état par l'AMS n'envoie un signal qu'à un processus qui
+l'attend : un pid qui n'est pas celui d'un agent gAgent est refusé, au lieu
+de recevoir un signal qui le tuerait.
 
 Réponses et erreurs
 -------------------

@@ -189,15 +189,34 @@ transmettre ``REQUEST``, ``REQUEST_WHEN``, ``REQUEST_WHENEVER``, ``QUERY_IF``,
 ``AGREE``.
 
 ``cancel()`` chez l'initiateur envoie ``CANCEL`` au courtier : il annule ses
-conversations filles, attend qu'elles soient finies, puis confirme
-(``handleCancelConfirmed()``).
+conversations filles et attend qu'elles soient finies. Si tous les agents ont
+confirmé, il confirme (``handleCancelConfirmed()``). Si l'un d'eux a refusé
+d'annuler, ou n'a pas répondu, le courtier répond ``FAILURE`` au ``CANCEL``
+(``handleCancelRefused()``) : le résultat de cet agent est alors relayé quand
+il arrive, et les agents qui avaient bien annulé sont signalés par
+``(failure-brokering <agent> cancelled)``. Un résultat arrivé après le
+``CANCEL`` n'est jamais perdu.
+
+Un agent peut être désigné par sa propre demande : l'initiateur d'un
+``PROXY`` peut faire partie des agents choisis, il reçoit alors l'acte comme
+les autres.
+
+Les conversations filles du courtier, et ses recherches au DF, sont libérées
+dès qu'elles sont finies : un courtier qui tourne longtemps ne grossit pas
+avec le nombre de demandes servies.
 
 Recruiting : réponses directes et destinataires désignés
 --------------------------------------------------------
 
 Le recruteur transmet l'acte avec un ``:reply-to`` (:doc:`fipa_acl`) et le
 ``conversation-id`` du ``PROXY`` : les réponses des agents arrivent
-directement au behaviour de l'initiateur. Tout acte peut être transmis.
+directement au behaviour de l'initiateur. Comme le courtier, il transmet
+``REQUEST``, ``REQUEST_WHEN``, ``REQUEST_WHENEVER``, ``QUERY_IF``,
+``QUERY_REF`` et les actes sans réponse, et refuse les autres
+(``unsupported-act``) : la conversation avec le recruteur finit à la première
+réponse, ce qui ne convient ni à un ``CFP`` ni à un ``SUBSCRIBE``.
+``canForward()`` se surcharge pour en décider autrement. Un ``PROXY`` sans
+champ ``:protocol`` est accepté.
 
 Pour que les réponses aillent ailleurs, donner un ``:reply-to`` à l'acte :
 

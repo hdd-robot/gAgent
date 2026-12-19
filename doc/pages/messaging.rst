@@ -172,5 +172,41 @@ Thread-safety
 
 ``PushCache`` est thread-safe : plusieurs behaviours d'un même agent
 peuvent appeler ``acl_send()`` vers la même destination simultanément
-sans risque de corruption. Le mutex est maintenu pour toute la durée
-de l'envoi ZeroMQ.
+sans risque de corruption. Chaque destinataire a son verrou : un envoi vers
+un agent ne retient pas les envois vers les autres.
+
+Destinataire absent ou trop lent
+--------------------------------
+
+Quand la file d'envoi d'un destinataire est pleine (agent mort, ou qui ne lit
+plus), ``acl_send()`` attend une fois, deux secondes au plus. Ensuite, tant que la
+file ne se vide pas, chaque message vers ce destinataire est perdu sans
+attendre : ``acl_send()`` rend faux et écrit la trace ``acl_drop``, raison
+``send-queue-full``. En cluster, si l'AMS donne une nouvelle adresse pour ce
+nom, le socket est refait. Un message envoyé à un agent pas encore démarré
+est toujours gardé et remis à son arrivée, dans la limite de la file.
+
+Messages que personne ne réclame
+--------------------------------
+
+Un message qu'aucun behaviour ne réclame attend dans la file par défaut de la
+boîte aux lettres. Cette file est bornée : **1000 messages** par défaut ;
+au-delà, le plus ancien est jeté, avec la trace ``acl_drop``, raison
+``unclaimed-limit``. Les messages réclamés par un behaviour ne sont jamais
+jetés. Il n'y a pas de limite d'âge.
+
+La limite se règle, par ordre de priorité :
+
+1. ``Agent::setUnclaimedLimit(n)`` dans le code de l'agent ;
+2. la clé ``unclaimed_limit`` du fichier de configuration de la plateforme
+   (voir :doc:`platform`) ;
+3. sinon 1000.
+
+Une valeur nulle, négative ou illisible est ignorée, avec une trace ; il n'y
+a pas de valeur « sans limite ».
+
+``MessageTemplate::conversation("")`` ne réclame rien (une conversation sans
+identifiant ne se réclame pas). ``MessageTemplate::conversationReplies(id,
+ouvertures)`` réclame les réponses d'une conversation, sans les actes qui
+l'ouvrent ni ``CANCEL`` : c'est ce qu'emploient les initiateurs, pour qu'un
+agent puisse s'adresser à lui-même.

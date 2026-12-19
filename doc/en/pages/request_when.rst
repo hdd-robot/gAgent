@@ -317,10 +317,29 @@ any other act:
    }
    // new BrokeringInitiator(this, "alice", "broker", namedAgents({"bob"}), openAct())
 
-The broker waits for the result of each agent for
-``Options::sub_result_timeout_ms``: set it to the time the condition may stay
-false. It relays a single result per agent: of a ``REQUEST_WHENEVER``, only
-the first execution is relayed.
+The broker then holds a real ``fipa-request-when`` conversation with each
+agent: it waits for the condition with no time limit
+(``Options::sub_condition_timeout_ms``, 0 by default; a positive value bounds
+the wait), and relays every result. Of a ``REQUEST_WHENEVER``, all executions
+are relayed, until cancellation. A ``CANCEL`` from the initiator is passed on
+to the agents; when the broker gives up (timeout), it sends ``CANCEL`` to the
+agent itself, which therefore does not keep the request.
+
+Lifetime, actor, giving up
+--------------------------
+
+- ``:reply-by`` (FIPA date, see :doc:`fipa_acl`) is enforced on both sides.
+  The initiator derives its first-reply timeout from it. The participant
+  stops keeping the request at that date: ``handleExpired()`` is called, the
+  ``request_expired`` trace is written, and no reply is sent.
+- The actor of the action must be the participant: a request whose action
+  names another agent receives ``REFUSE``, ``(unexpected-actor <name>)``. The
+  short name and ``name@platform`` are accepted.
+- ``setCancelOnTimeout(true)`` on the initiator: at the timeout, it sends
+  ``CANCEL`` before giving up, so that the participant does not keep a
+  request nobody waits for. False by default.
+- An ``INFORM`` of ``REQUEST_WHENEVER`` received without ``AGREE`` counts as
+  agreement: the first-reply timeout no longer runs.
 
 Compared with the standard
 --------------------------
@@ -331,9 +350,8 @@ Compared with the standard
 - The ``AGREE`` is always sent, even if the condition already holds.
 - The semantics of FIPA-SL are not followed: "the condition becomes true" is
   whatever ``conditionHolds()`` answers.
-- A kept request stays kept until someone cancels it: the participant does
-  not know whether the initiator still exists.
-- ``:reply-by`` is not enforced, as in the other protocols.
+- A kept request without ``:reply-by`` stays kept until someone cancels it:
+  the participant does not know whether the initiator still exists.
 
 Tests
 -----

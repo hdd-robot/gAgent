@@ -171,4 +171,41 @@ Thread safety
 
 ``PushCache`` is thread-safe: several behaviours of the same agent can
 call ``acl_send()`` to the same destination at the same time without
-risk of corruption. The mutex is held for the whole ZeroMQ send.
+risk of corruption. Each receiver has its own lock: a send to one agent does
+not hold back the sends to the others.
+
+Absent or slow receiver
+-----------------------
+
+When the send queue of a receiver is full (dead agent, or one that no longer
+reads), ``acl_send()`` waits once, two seconds at most. After that, as long as the
+queue does not drain, every message to that receiver is dropped without
+waiting: ``acl_send()`` returns false and writes the ``acl_drop`` trace,
+reason ``send-queue-full``. In a cluster, if the AMS gives a new address for
+that name, the socket is rebuilt. A message sent to an agent that has not
+started yet is still kept and delivered when it arrives, within the queue
+limit.
+
+Messages nobody claims
+----------------------
+
+A message no behaviour claims waits in the default queue of the mailbox. This
+queue is bounded: **1000 messages** by default; beyond that, the oldest is
+dropped, with the ``acl_drop`` trace, reason ``unclaimed-limit``. Messages
+claimed by a behaviour are never dropped. There is no age limit.
+
+The limit is set, by order of priority:
+
+1. ``Agent::setUnclaimedLimit(n)`` in the agent's code;
+2. the ``unclaimed_limit`` key of the platform configuration file (see
+   :doc:`platform`);
+3. otherwise 1000.
+
+A zero, negative or unreadable value is ignored, with a trace; there is no
+"unlimited" value.
+
+``MessageTemplate::conversation("")`` claims nothing (a conversation without
+an identifier cannot be claimed). ``MessageTemplate::conversationReplies(id,
+openers)`` claims the replies of a conversation, without the acts that open
+it nor ``CANCEL``: this is what the initiators use, so that an agent can
+address itself.

@@ -85,6 +85,33 @@ WakerBehaviour
        }
    };
 
+À qui appartient un behaviour
+-----------------------------
+
+``addBehaviour(Behaviour*)`` laisse le behaviour à l'appelant : l'agent ne le
+libère jamais, qu'il vienne de ``new``, d'un ``std::unique_ptr`` gardé
+ailleurs ou d'un membre de l'agent ; on peut donc lire son état après sa fin.
+Une fois fini, il est retiré de la liste d'exécution.
+
+``addBehaviour(std::unique_ptr<Behaviour>)`` le confie à l'agent, qui le
+libère dès qu'il est fini (après ``onEnd()``), ou au plus tard avec l'agent :
+c'est la forme à employer pour les behaviours créés en cours de route, un par
+conversation, que personne ne garde. Ne pas conserver de pointeur vers un tel
+behaviour au-delà de sa fin. Un calcul lancé par ``runAsync()`` peut finir
+après la destruction de son behaviour : le réveil est alors sans effet.
+
+.. code-block:: cpp
+
+   addBehaviour(std::make_unique<MaDemande>(this, "alice", "bob"));
+
+Exception dans un behaviour
+---------------------------
+
+Une exception qui sort de ``action()``, ``done()`` ou ``onEnd()`` est tracée
+(``behaviour_exception``, et un message sur la sortie d'erreur), puis l'agent
+s'arrête comme après ``doDelete()`` : ``takeDown()`` est appelé et l'agent
+est retiré de la plateforme. Les autres agents continuent.
+
 Exécution et parallélisme
 -------------------------
 

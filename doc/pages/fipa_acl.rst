@@ -72,7 +72,7 @@ Champs d'un message
      - Référence du message auquel on répond
    * - ``:reply-by``
      - Date limite de la réponse (``setReplyBy()``, ``setReplyByTime()``) ;
-       transportée, pas appliquée par les protocoles. Voir
+       appliquée par plusieurs protocoles quand c'est une date FIPA. Voir
        :ref:`plus bas <acl-reply-by>`
    * - ``:reply-to``
      - Agents à qui répondre, à la place de l'émetteur (``addReplyTo()``).
@@ -236,5 +236,46 @@ de 365 jours et des mois de 30 jours.
 (``2026-03-24T10:00:00.000Z``, par exemple) : il est transporté tel quel, et
 ``getReplyByTime()`` rend alors ``std::nullopt``.
 
-Les protocoles n'appliquent pas l'échéance d'eux-mêmes : c'est à l'agent qui
-reçoit le message d'en tenir compte.
+Quand ``:reply-by`` porte une date FIPA, les protocoles l'appliquent là où
+c'est sans risque : l'initiateur de Request et de Request-When en tire son
+délai de première réponse, le participant de ces deux protocoles abandonne à
+cette date une demande différée ou gardée (``handleExpired()``, trace
+``request_expired``, pas de réponse), et l'initiateur du Contract Net en tire
+le délai des offres, repris dans les CFP révisés. Un texte libre n'est pas
+appliqué. Les participants de Contract Net, Propose et Subscribe ne
+l'appliquent pas.
+
+Ce qui est écrit, ce qui est lu
+-------------------------------
+
+Tout champ simple (nom d'agent, adresses, ``:language``, ``:encoding``,
+``:ontology``, ``:protocol``, ``:conversation-id``, ``:reply-with``,
+``:in-reply-to``, paramètres ``X-``) est écrit comme un mot s'il se relit
+comme tel, sinon entre guillemets : un nom avec une espace, une parenthèse,
+un guillemet, ou un mot réservé comme ``inform`` ou ``set``, ne rend plus le
+message illisible. Plusieurs destinataires sont écrits
+``:receiver (set ...)`` ; un destinataire sans nom n'est pas écrit, et
+``createReply()`` d'un message sans expéditeur n'a aucun destinataire.
+
+À la lecture :
+
+- les mots-clés (performatives, noms de champs, ``agent-identifier``,
+  ``set``, ``sequence``) sont reconnus sans tenir compte de la casse ; les
+  paramètres ``:X-`` gardent leur ``X`` majuscule ;
+- un mot réservé est une valeur comme une autre là où une valeur est
+  attendue, y compris dans un contenu écrit sans guillemets ;
+- un mot suit la norme : tout caractère sauf blanc, parenthèse et guillemet
+  (``-5``, ``a=b``, ``été``, ``?x``) ; il ne commence ni par ``:`` ni par
+  ``#`` ;
+- une chaîne dans un contenu écrit sans guillemets reste une chaîne :
+  ``:content (titre "deux mots")`` rend ``(titre "deux mots")`` ;
+- ``:addresses`` et ``:resolvers`` d'un ``agent-identifier`` sont gardés
+  (``AgentIdentifier::addresses``, ``resolvers``) et réécrits ;
+- un octet nul dans un contenu ne coupe pas le message ;
+- un message de plus de ``ACLMessage::MAX_TEXT_SIZE`` (16 Mio), ou de plus de
+  512 parenthèses imbriquées, est refusé ; le temps de lecture est
+  proportionnel à la taille.
+
+``ACLMessage::parse(texte, &erreur)`` donne la cause d'un refus. Un message
+reçu et illisible laisse la trace ``acl_parse_error`` (destinataire, taille,
+cause).

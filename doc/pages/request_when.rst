@@ -314,10 +314,29 @@ comme un autre acte :
    }
    // new BrokeringInitiator(this, "alice", "courtier", namedAgents({"bob"}), acteOuvrir())
 
-Le courtier attend le résultat de chaque agent pendant
-``Options::sub_result_timeout_ms`` : le régler sur la durée pendant laquelle
-la condition peut rester fausse. Il relaie un seul résultat par agent : d'un
-``REQUEST_WHENEVER``, seule la première exécution est relayée.
+Le courtier mène alors avec chaque agent une vraie conversation
+``fipa-request-when`` : il attend la condition sans limite de temps
+(``Options::sub_condition_timeout_ms``, 0 par défaut ; une valeur positive
+borne l'attente), et relaie chaque résultat. D'un ``REQUEST_WHENEVER``, toutes
+les exécutions sont relayées, jusqu'à l'annulation. Un ``CANCEL`` de
+l'initiateur est transmis aux agents ; quand le courtier abandonne (délai),
+il envoie lui-même ``CANCEL`` à l'agent, qui ne garde donc pas la demande.
+
+Durée de vie, acteur, abandon
+-----------------------------
+
+- ``:reply-by`` (date FIPA, voir :doc:`fipa_acl`) est appliqué des deux
+  côtés. L'initiateur en tire son délai de première réponse. Le participant
+  cesse de garder la demande à cette date : ``handleExpired()`` est appelé,
+  la trace ``request_expired`` est écrite, et aucune réponse n'est envoyée.
+- L'acteur de l'action doit être le participant : une demande dont l'action
+  nomme un autre agent reçoit ``REFUSE``, ``(unexpected-actor <nom>)``. Le
+  nom court et ``nom@plateforme`` sont acceptés.
+- ``setCancelOnTimeout(true)`` chez l'initiateur : au délai, il envoie
+  ``CANCEL`` avant d'abandonner, pour que le participant ne garde pas une
+  demande que plus personne n'attend. Faux par défaut.
+- Un ``INFORM`` de ``REQUEST_WHENEVER`` reçu sans ``AGREE`` vaut accord : le
+  délai de première réponse ne court plus.
 
 Par rapport à la norme
 ----------------------
@@ -328,9 +347,8 @@ Par rapport à la norme
 - L'``AGREE`` est toujours envoyé, même si la condition est déjà vraie.
 - La sémantique de FIPA-SL n'est pas suivie : « la condition devient vraie »
   est ce que répond ``conditionHolds()``.
-- Une demande gardée le reste tant que personne ne l'annule : le participant
-  ne sait pas si l'initiateur existe encore.
-- ``:reply-by`` n'est pas appliqué, comme dans les autres protocoles.
+- Une demande gardée sans ``:reply-by`` le reste tant que personne ne
+  l'annule : le participant ne sait pas si l'initiateur existe encore.
 
 Tests
 -----
