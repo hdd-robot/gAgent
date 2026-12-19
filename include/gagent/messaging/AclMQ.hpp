@@ -256,77 +256,138 @@ private:
 
 // -- Cache des sockets PUSH ----------------------------------------------------
 
+/**
+ * Un socket PUSH par destinataire. Quand la file du socket est pleine
+ * (destinataire mort ou trop lent), l'envoi attend une fois, SEND_WAIT_MS au
+ * plus ; ensuite, tant que la file ne se vide pas, chaque message est perdu
+ * sans attendre, avec une trace acl_drop. Le verrou global ne sert qu'à
+ * trouver le socket : un envoi vers un agent ne retient pas les envois vers
+ * les autres.
+ */
 class PushCache {
 public:
     static PushCache& instance(); // défini dans AclMQ.cpp
 
     bool send(const std::string& to, const char* data, size_t len) {
-        std::lock_guard<std::mutex> lock(mtx_);
-        void* sock = getOrCreate(to);
-        if (!sock) return false;
-        return zmq_send(sock, data, len, 0) >= 0;
+        std::shared_ptr<Entry> e = entry(to);
+        std::lock_guard<std::mutex> lock(e->mtx);
+        if (!e->sock && !connect(to, *e)) return false;
+        if (zmq_send(e->sock, data, len, e->stalled ? ZMQ_DONTWAIT : 0) >= 0) {
+            e->stalled = false;
+            return true;
+        }
+        if (zmq_errno() != EAGAIN) { zmq_log_error("zmq_send", to); return false; }
+        e->stalled = true;
+
+        // File pleine. L'agent est peut-être reparti à une autre adresse
+        // (cluster) : un nouveau socket, une fois par seconde au plus.
+        if (moved(to, *e) && connect(to, *e)
+            && zmq_send(e->sock, data, len, ZMQ_DONTWAIT) >= 0) {
+            e->stalled = false;
+            return true;
+        }
+        ++e->dropped;
+        LOG_JSON("acl_drop", {"to", to}, {"reason", "send-queue-full"},
+                 {"dropped", std::to_string(e->dropped)});
+        return false;
     }
 
     void flush() {
-        std::lock_guard<std::mutex> lock(mtx_);
-        for (auto& [n, s] : sockets_) zmq_close(s);
-        sockets_.clear();
+        std::map<std::string, std::shared_ptr<Entry>> all;
+        {
+            std::lock_guard<std::mutex> lock(mtx_);
+            all.swap(sockets_);
+        }
+        for (auto& [n, e] : all) {
+            std::lock_guard<std::mutex> lock(e->mtx);
+            if (e->sock) zmq_close(e->sock);
+            e->sock = nullptr;
+        }
     }
 
 private:
+    struct Entry {
+        std::mutex  mtx;
+        void*       sock = nullptr;
+        std::string endpoint;
+        std::chrono::steady_clock::time_point checked{};   // dernière résolution
+        unsigned long dropped = 0;
+        bool        stalled = false;   // file pleine au dernier envoi : ne plus attendre
+    };
+
+    /** Attente d'un envoi quand la file est pleine, la première fois. */
+    static constexpr int SEND_WAIT_MS = 2000;
+
     PushCache() : pid_(::getpid()) {}
 
-    void* getOrCreate(const std::string& to) {
+    std::shared_ptr<Entry> entry(const std::string& to) {
+        std::lock_guard<std::mutex> lock(mtx_);
         pid_t cur = ::getpid();
         if (pid_ != cur) {
-            for (auto& [n, s] : sockets_) zmq_close(s);
+            // Après un fork : les sockets du parent ne sont pas à ce processus.
+            for (auto& [n, e] : sockets_)
+                if (e->sock) zmq_close(e->sock);
             sockets_.clear();
             pid_ = cur;
         }
+        auto& e = sockets_[to];
+        if (!e) e = std::make_shared<Entry>();
+        return e;
+    }
 
-        auto it = sockets_.find(to);
-        if (it != sockets_.end()) return it->second;
-
-        // Résoudre l'endpoint
-        std::string ep;
+    static std::string resolve(const std::string& to) {
         auto& cfg = gagent::platform::PlatformConfig::instance();
-
         if (cfg.isCluster()) {
             // Interroger l'AMS pour obtenir l'endpoint de l'agent cible
             gagent::platform::AMSClient ams;
             auto info = ams.lookup(to);
-            if (info && !info->address.empty())
-                ep = info->address;
-            else
-                ep = acl_endpoint_ipc(to);   // fallback IPC (agent local)
-        } else {
-            ep = acl_endpoint_ipc(to);
+            if (info && !info->address.empty()) return info->address;
         }
+        return acl_endpoint_ipc(to);   // local, ou repli (agent local)
+    }
+
+    /** Vrai si l'adresse de `to` a changé : le socket est alors fermé. Sous e.mtx. */
+    bool moved(const std::string& to, Entry& e) {
+        if (!gagent::platform::PlatformConfig::instance().isCluster()) return false;
+        const auto now = std::chrono::steady_clock::now();
+        if (now - e.checked < std::chrono::seconds(1)) return false;
+        e.checked = now;
+        if (resolve(to) == e.endpoint) return false;
+        zmq_close(e.sock);
+        e.sock = nullptr;
+        return true;
+    }
+
+    /** Crée le socket de `to`. Sous e.mtx, pas sous le verrou global. */
+    bool connect(const std::string& to, Entry& e) {
+        const std::string ep = resolve(to);
+        e.checked = std::chrono::steady_clock::now();
 
         void* sock = zmq_socket(zmq_ctx(), ZMQ_PUSH);
-        if (!sock) { zmq_log_error("zmq_socket/PUSH", to); return nullptr; }
+        if (!sock) { zmq_log_error("zmq_socket/PUSH", to); return false; }
 
         int linger = 2000;
         zmq_setsockopt(sock, ZMQ_LINGER, &linger, sizeof(linger));
 
-        int sndtmo = 2000;
+        int sndtmo = SEND_WAIT_MS;
         zmq_setsockopt(sock, ZMQ_SNDTIMEO, &sndtmo, sizeof(sndtmo));
 
         if (zmq_connect(sock, ep.c_str()) != 0) {
             zmq_log_error("zmq_connect", ep);
             zmq_close(sock);
-            return nullptr;
+            return false;
         }
 
         // Slow-joiner : laisser la connexion s'établir
         usleep(1000);
 
-        sockets_[to] = sock;
-        return sock;
+        e.sock     = sock;
+        e.endpoint = ep;
+        return true;
     }
 
     std::mutex mtx_;
-    std::map<std::string, void*> sockets_;
+    std::map<std::string, std::shared_ptr<Entry>> sockets_;
     pid_t pid_;
 };
 
@@ -486,7 +547,16 @@ inline std::optional<ACLMessage> acl_receive_direct(const std::string& my_name,
                         zmq_msg_size(&zmsg));
         zmq_msg_close(&zmsg);
 
-        auto result = ACLMessage::parse(raw);
+        std::string error;
+        auto result = ACLMessage::parse(raw, &error);
+        if (!result) {
+            // Un message illisible est perdu : il laisse au moins une trace.
+            LOG_JSON("acl_parse_error",
+                {"to",    my_name},
+                {"size",  std::to_string(raw.size())},
+                {"error", error}
+            );
+        }
         if (result) {
             LOG_JSON("acl_recv",
                 {"to",      my_name},

@@ -18,7 +18,9 @@
 #include <gagent/messaging/ACLMessage.hpp>
 #include <gagent/messaging/AgentIdentifier.hpp>
 
+#include <chrono>
 #include <iostream>
+#include <thread>
 #include <string>
 #include <atomic>
 #include <sys/mman.h>
@@ -159,6 +161,40 @@ int main()
           "aucun message corrompu");
     check(g_shared->timeouts == 0,
           "aucun timeout");
+
+    // -- Destinataire absent : l'envoi ne retient pas les autres ----------------
+    //
+    // Personne n'écoute "absent" : sa file d'envoi se remplit. Les envois
+    // suivants sont perdus sans attendre, et ceux vers un agent vivant passent.
+    {
+        const std::string absent = "absent-" + std::to_string(::getpid());
+        const std::string alive  = "vivant-" + std::to_string(::getpid());
+        acl_unlink(absent);
+        acl_unlink(alive);
+        acl_bind_direct(alive);
+
+        ACLMessage msg(ACLMessage::Performative::INFORM);
+        msg.setSender(AgentIdentifier{"sender"});
+        msg.setContent("x");
+        const auto t0 = std::chrono::steady_clock::now();
+        int lost = 0, alive_ok = 0, alive_got = 0;
+        for (int i = 0; i < 4000; ++i) {
+            if (!acl_send(absent, msg)) ++lost;
+            if (i % 100 == 0) {
+                if (acl_send(alive, msg)) ++alive_ok;
+                if (acl_receive(alive, 1000)) ++alive_got;
+            }
+        }
+        const double secs = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+        check(lost > 0 && lost < 4000,
+              "destinataire absent : file pleine, " + std::to_string(lost) + " messages perdus et signalés");
+        check(secs < 6.0, "une seule attente, pas une par message (" + std::to_string(secs) + " s)");
+        check(alive_ok == 40 && alive_got == 40,
+              "pendant ce temps, les envois vers un agent vivant passent ("
+                  + std::to_string(alive_got) + "/40)");
+        acl_unlink(alive);
+        acl_unlink(absent);
+    }
 
     std::cout << "\n-----------------------------\n";
     std::cout << "Résultat : " << ok << " OK, " << fail << " FAIL\n\n";

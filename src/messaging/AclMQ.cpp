@@ -114,7 +114,16 @@ namespace {
 
 std::optional<ACLMessage> parse_and_log(const std::string& name, const std::string& raw)
 {
-    auto result = ACLMessage::parse(raw);
+    std::string error;
+    auto result = ACLMessage::parse(raw, &error);
+    if (!result) {
+        // Un message illisible est perdu : il laisse au moins une trace.
+        LOG_JSON("acl_parse_error",
+            {"to",    name},
+            {"size",  std::to_string(raw.size())},
+            {"error", error}
+        );
+    }
     if (result) {
         LOG_JSON("acl_recv",
             {"to",      name},
