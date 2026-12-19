@@ -237,7 +237,18 @@ public:
 		std::atomic<bool>               wake{false};
 		Behaviour*                      parent = nullptr;
 		std::function<void()>           waker_override;  // ThreadedBehaviour
+		bool                            owned = false;   // libéré par l'agent à sa fin
 	} sched_;
+
+	/**
+	 * Témoin de vie : ce que garde un réveil venu d'un autre thread (fin d'un
+	 * runAsync()). Si le behaviour a été détruit entre-temps, le réveil ne
+	 * fait rien.
+	 */
+	struct Life {
+		std::mutex mtx;
+		Behaviour* self = nullptr;   // nul une fois le behaviour détruit
+	};
 
 	/** Signale qu'un événement attend ce behaviour (thread-safe). */
 	void notifyWake();
@@ -247,6 +258,7 @@ public:
 
 	/** Ferme l'Inbox (fin du behaviour) : les messages restants sont réaiguillés. */
 	void releaseInbox();
+	std::shared_ptr<Life> life_ = std::make_shared<Life>();
 
 	bool isBlocked() const { return sched_.state == RunState::Blocked; }
 

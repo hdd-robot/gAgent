@@ -6,6 +6,7 @@
 #include <gagent/platform/DFClient.hpp>
 #include <gagent/platform/EnvClient.hpp>
 #include <gagent/utils/Logger.hpp>
+#include <set>
 #include <gagent/utils/ErrorHandler.hpp>
 #include <gagent/messaging/AclMQ.hpp>
 #include <gagent/messaging/ZmqTransport.hpp>
@@ -34,6 +35,15 @@ Agent::Agent(){
 
 Agent::~Agent() {
 	stopMailboxes();
+	// Les behaviours confiés à l'agent et pas encore finis. Ceux de l'appelant
+	// ne sont pas touchés : ils ont pu être détruits avant l'agent.
+	std::set<Behaviour*> owned;
+	{
+		std::lock_guard<std::mutex> lk(posted_mtx_);
+		owned.swap(owned_);
+	}
+	for (Behaviour* b : owned) delete b;
+	behaviourList.clear();
 }
 
 void Agent::init() {
@@ -142,11 +152,32 @@ std::shared_ptr<messaging::Mailbox> Agent::mailbox(const std::string& name) {
 		if (!transport_)
 			transport_ = std::make_shared<messaging::ZmqTransport>();
 		auto& slot = mailboxes_[name];
-		if (!slot) { slot = std::make_shared<messaging::Mailbox>(transport_, name); created = true; }
+		if (!slot) {
+			slot = std::make_shared<messaging::Mailbox>(transport_, name);
+			// Limite de la file par défaut : celle de l'agent, sinon celle
+			// de la configuration de la plateforme (1000 à défaut).
+			slot->setUnclaimedLimit(unclaimed_limit_ > 0
+				? unclaimed_limit_ : platform::PlatformConfig::instance().unclaimedLimit());
+			created = true;
+		}
 		mb = slot;
 	}
 	if (created) mb->start();
 	return mb;
+}
+
+void Agent::setUnclaimedLimit(std::size_t limit) {
+	std::vector<std::shared_ptr<messaging::Mailbox>> all;
+	{
+		std::lock_guard<std::mutex> lk(mailboxes_mtx_);
+		if (limit == 0) {
+			LOG_JSON("mailbox_limit_invalid", {"agent", agentId.getAgentName()}, {"value", "0"});
+			return;
+		}
+		unclaimed_limit_ = limit;
+		for (auto& m : mailboxes_) all.push_back(m.second);
+	}
+	for (auto& mb : all) mb->setUnclaimedLimit(limit);
 }
 
 void Agent::unlinkMailbox(const std::string& name) {
@@ -320,7 +351,12 @@ bool Agent::runOnce() {
 		Behaviour* b = behaviourList[idx];
 		auto& S = b->sched_;
 
-		if (S.state == Behaviour::RunState::Done) continue;
+		if (S.state == Behaviour::RunState::Done) {
+			// Déjà fini quand il a été ajouté : il n'a rien à faire dans la liste.
+			behaviourList.erase(behaviourList.begin() + static_cast<std::ptrdiff_t>(idx));
+			rr_ = idx;
+			return true;
+		}
 		if (S.state == Behaviour::RunState::New) {
 			S.state = Behaviour::RunState::Ready;
 			b->onStart();
@@ -338,13 +374,40 @@ bool Agent::runOnce() {
 		S.block_requested = false;
 		S.block_until.reset();
 
-		b->action();
-		rr_ = idx + 1;
+		// Une exception sortie d'un behaviour ne tue pas le processus sans
+		// prévenir : elle est tracée, puis l'agent s'arrête comme après
+		// doDelete() (takeDown(), retrait de la plateforme).
+		bool ended = false;
+		try {
+			b->action();
+			rr_ = idx + 1;
+			ended = b->done();
+			if (ended) b->onEnd();
+		} catch (const std::exception& e) {
+			behaviourFailed(e.what());
+			return true;
+		} catch (...) {
+			behaviourFailed("exception inconnue");
+			return true;
+		}
 
-		if (b->done()) {
-			b->onEnd();
+		if (ended) {
 			S.state = Behaviour::RunState::Done;
 			b->releaseInbox();
+			// Fini : retiré de la liste, qui ne grossit donc pas avec le nombre
+			// de conversations passées. action() ou onEnd() ont pu la modifier.
+			auto it = std::find(behaviourList.begin(), behaviourList.end(), b);
+			if (it != behaviourList.end()) {
+				rr_ = static_cast<std::size_t>(it - behaviourList.begin());
+				behaviourList.erase(it);
+			}
+			if (S.owned) {   // S n'est plus valide après ceci
+				{
+					std::lock_guard<std::mutex> lk(posted_mtx_);
+					owned_.erase(b);
+				}
+				delete b;
+			}
 		} else if (S.block_requested) {
 			if (S.wake.load() || b->pendingMessages() > 0)
 				S.state = Behaviour::RunState::Ready;
@@ -354,6 +417,15 @@ bool Agent::runOnce() {
 		return true;
 	}
 	return did_cmds;
+}
+
+void Agent::behaviourFailed(const std::string& what) {
+	std::string name = agentId.getAgentName();
+	if (name.empty()) name = agentId.getAgentID();
+	std::cerr << "[Agent] " << name << " : exception dans un behaviour : " << what
+	          << " ; arrêt de l'agent" << std::endl;
+	LOG_JSON("behaviour_exception", {"agent", name}, {"error", what});
+	delete_requested_ = true;
 }
 
 std::optional<time::TimePoint> Agent::nextDeadline() const {
@@ -586,6 +658,19 @@ void Agent::addBehaviour(Behaviour* b) {
 		return;
 	}
 	this->behaviourList.push_back(b);
+}
+
+void Agent::addBehaviour(std::unique_ptr<Behaviour> owned) {
+	if (!owned) return;
+	Behaviour* b = owned.release();
+	// Un behaviour à thread propre est enveloppé, et son thread peut encore le
+	// lire : il n'est libéré qu'avec le processus.
+	b->sched_.owned = !b->wantsOwnThread();
+	if (b->sched_.owned) {
+		std::lock_guard<std::mutex> lk(posted_mtx_);
+		owned_.insert(b);
+	}
+	addBehaviour(b);
 }
 
 void Agent::addThreadedBehaviour(Behaviour* b) {

@@ -34,6 +34,7 @@
 
 
 #include <memory>
+#include <set>
 #include <atomic>
 #include <optional>
 #include <gagent/utils/udp_client_server.hpp>
@@ -103,7 +104,15 @@ public:
 
 	// Ajoute un behaviour (avant ou pendant l'exécution). Un behaviour dont
 	// wantsOwnThread() est vrai est enveloppé dans un ThreadedBehaviour.
+	// Ce behaviour reste à l'appelant : l'agent ne le libère jamais. Une fois
+	// fini, il est retiré de la liste d'exécution.
 	void addBehaviour(Behaviour*);
+	// Le behaviour appartient à l'agent, qui le libère dès qu'il est fini (après
+	// onEnd()) ou, au plus tard, à sa propre destruction : pour les behaviours
+	// créés en cours de route, un par conversation, que personne ne garde.
+	// Ne pas conserver de pointeur vers lui au-delà de sa fin. Un behaviour
+	// à thread propre (wantsOwnThread()) n'est libéré qu'avec le processus.
+	void addBehaviour(std::unique_ptr<Behaviour> b);
 	// Exécute b dans son propre thread (code bloquant existant).
 	void addThreadedBehaviour(Behaviour* b);
 	void removeBehaviour(Behaviour*);
@@ -123,6 +132,13 @@ public:
 	// (conversation-id, puis protocole, puis file par défaut). Appeler
 	// setTransport() avant le premier appel.
 	std::shared_ptr<messaging::Mailbox> mailbox(const std::string& name);
+
+	// Taille maximale de la file des messages non réclamés de chaque boîte de
+	// cet agent, présente ou à venir. Au-delà, le plus ancien est jeté, avec
+	// une trace "acl_drop". Sans cet appel : la clé unclaimed_limit de la
+	// configuration de la plateforme, sinon 1000. Zéro est refusé (trace).
+	// Thread-safe.
+	void setUnclaimedLimit(std::size_t limit);
 
 	// Ferme la file <name> : boîte débranchée, socket fermé, AMS informé.
 	void unlinkMailbox(const std::string& name);
@@ -222,13 +238,17 @@ private:
 	mutable std::mutex mailboxes_mtx_;
 	std::vector<std::function<void()>> stop_hooks_;   // sous mailboxes_mtx_
 	std::map<std::string, std::shared_ptr<messaging::Mailbox>> mailboxes_;
+	std::size_t unclaimed_limit_ = 0;   // 0 : celle de la configuration ; sous mailboxes_mtx_
 
 	Executor* executor_ = nullptr;
 	mutable std::mutex posted_mtx_;
 	std::vector<std::function<void()>> posted_;
 	std::size_t rr_ = 0;
+	std::set<Behaviour*> owned_;   // behaviours confiés à l'agent ; sous posted_mtx_
 	bool paused_ = false;
 	std::atomic<bool> delete_requested_{false};
+	// Exception sortie d'un behaviour : trace, puis arrêt propre de l'agent.
+	void behaviourFailed(const std::string& what);
 	std::atomic<std::uint64_t> conversation_seq_{0};
 	std::shared_ptr<protocols::SubConversations> sub_conversations_ =
 		std::make_shared<protocols::SubConversations>();

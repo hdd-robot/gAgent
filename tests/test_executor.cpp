@@ -202,6 +202,118 @@ static void test_virtual()
     check(refused, "ThreadedBehaviour refusé par SimExecutor");
 }
 
+// -- Behaviours finis : retirés, et libérés s'ils sont à l'agent ---------------
+
+static void test_ownership()
+{
+    std::cout << "\n--- Behaviours finis (SimExecutor) ---\n";
+    auto net = std::make_shared<MockBus>();
+
+    static int destroyed = 0;
+    destroyed = 0;
+    struct Counted : Lambda {
+        using Lambda::Lambda;
+        ~Counted() override { ++destroyed; }
+    };
+    auto until = [](std::int64_t end_ms) {
+        return [end_ms](Lambda& b) {
+            if (ms(b.now()) >= end_ms) { b.step = 1; b.finish(); return; }
+            b.blockUntil(time::fromMicros(end_ms * 1000));
+        };
+    };
+
+    struct Owner : Agent {
+        std::function<void(Owner&)> fill;
+        Owner(std::shared_ptr<ITransport> t, std::function<void(Owner&)> f) : fill(std::move(f)) {
+            setAgentName("owner");
+            setTransport(std::move(t));
+        }
+        void setup() override { fill(*this); }
+        using Agent::addBehaviour;
+    };
+
+    Lambda* raw = nullptr;                       // à l'appelant, par new
+    std::unique_ptr<Lambda> kept;                // à l'appelant, par unique_ptr
+    int destroyed_at_end = -1;
+    std::size_t active_at_end = 99;
+    std::shared_ptr<AsyncResult<int>> job;
+    {
+        Owner owner(std::make_shared<MockTransport>(net), [&](Owner& a) {
+            raw  = new Lambda(&a, until(100));
+            kept = std::make_unique<Lambda>(&a, until(100));
+            a.addBehaviour(raw);
+            a.addBehaviour(kept.get());
+            a.addBehaviour(std::make_unique<Counted>(&a, until(100)));
+            // Lance un calcul de 250 ms puis finit aussitôt : détruit avant la fin du calcul.
+            a.addBehaviour(std::make_unique<Counted>(&a, [&](Lambda& b) {
+                AsyncOptions o; o.sim_duration = laws::constant(250ms);
+                job = b.runAsync([] { return 7; }, o);
+                b.finish();
+            }));
+            // Pas encore fini quand la simulation s'arrête : libéré avec l'agent.
+            a.addBehaviour(std::make_unique<Counted>(&a, until(5000)));
+        });
+        SimExecutor sim(SimExecutor::Options{3});
+        sim.add(owner);
+        sim.runUntil(time::fromMicros(600'000));
+        destroyed_at_end = destroyed;
+        active_at_end    = owner.activeBehaviourCount();
+    }
+    check(destroyed_at_end == 2, "behaviours confiés à l'agent : libérés dès leur fin ("
+                                     + std::to_string(destroyed_at_end) + ")");
+    check(job && job->ready(), "calcul fini après la destruction de son behaviour : aucun réveil perdu, aucun accès");
+    check(active_at_end == 1, "les behaviours finis ne sont plus dans la liste de l'agent");
+    check(raw && raw->step == 1 && kept && kept->step == 1,
+          "behaviours de l'appelant (new, unique_ptr) : jamais libérés par l'agent, lisibles après leur fin");
+    check(destroyed == 3, "behaviour confié et pas fini : libéré avec l'agent");
+    delete raw;
+}
+
+// -- Exception dans un behaviour : l'agent s'arrête proprement -----------------
+
+static void test_exception()
+{
+    std::cout << "\n--- Exception dans action() (SimExecutor) ---\n";
+    auto bus = std::make_shared<MockBus>();
+
+    struct Fragile : Agent {
+        bool down = false;
+        int  after = 0;
+        Fragile(std::shared_ptr<ITransport> t) { setAgentName("fragile"); setTransport(std::move(t)); }
+        void setup() override {
+            addBehaviour(new Lambda(this, [](Lambda& b) {
+                if (ms(b.now()) < 100) { b.blockUntil(time::fromMicros(100'000)); return; }
+                throw std::runtime_error("panne");
+            }));
+            addBehaviour(new Lambda(this, [this](Lambda& b) {
+                if (ms(b.now()) >= 200) { ++after; b.finish(); return; }
+                b.blockUntil(time::fromMicros(200'000));
+            }));
+        }
+        void takeDown() override { down = true; }
+    };
+    std::int64_t other_end = -1;
+    Fragile fragile(std::make_shared<MockTransport>(bus));
+    FnAgent other("autre", std::make_shared<MockTransport>(bus), {
+        [&](Agent* a) { return new Lambda(a, [&](Lambda& b) {
+            if (ms(b.now()) >= 300) { other_end = ms(b.now()); b.finish(); return; }
+            b.blockUntil(time::fromMicros(300'000));
+        }); },
+    });
+
+    bool thrown = false;
+    try {
+        SimExecutor sim(SimExecutor::Options{5});
+        sim.add(fragile);
+        sim.add(other);
+        sim.run();
+    } catch (...) { thrown = true; }
+    check(!thrown, "l'exception ne sort pas de l'exécuteur");
+    check(fragile.down && fragile.after == 0,
+          "l'agent fautif s'arrête : takeDown() appelé, ses autres behaviours ne tournent plus");
+    check(other_end == 300, "les autres agents continuent (fin à 300 ms)");
+}
+
 // -- 7-8 : temps réel, dans ce processus --------------------------------------
 
 static void test_real()
@@ -390,6 +502,8 @@ int main()
 {
     std::cout << "=== test_executor ===\n";
     test_virtual();
+    test_ownership();
+    test_exception();
     test_real();
     test_process_threads();
     std::cout << "\n=== " << g_ok << " OK, " << g_fail << " FAIL ===\n";

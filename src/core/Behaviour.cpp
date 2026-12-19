@@ -35,10 +35,12 @@ std::chrono::steady_clock::time_point to_steady(time::TimePoint t)
 
 Behaviour::Behaviour() {
 	this_agent = NULL;
+	life_->self = this;
 }
 
 Behaviour::Behaviour(Agent* ag) {
 	this_agent = ag;
+	life_->self = this;
 }
 
 void Behaviour::action() {
@@ -58,6 +60,11 @@ void Behaviour::onEnd() {
 }
 
 Behaviour::~Behaviour() {
+	{
+		// Après ceci, un réveil encore en route ne touche plus ce behaviour.
+		std::lock_guard<std::mutex> lk(life_->mtx);
+		life_->self = nullptr;
+	}
 	releaseInbox();
 }
 
@@ -190,12 +197,14 @@ void Behaviour::releaseInbox() {
 
 void Behaviour::submitAsync(std::function<void()> job, std::function<void()> publish,
                             AsyncOptions opt) {
-	Behaviour* self = this;
 	// Le résultat n'est visible qu'à la livraison : en simulation, à
 	// t + delta, même si le behaviour se réveille plus tôt pour autre chose.
-	std::function<void()> done = [self, publish = std::move(publish)] {
+	// Le témoin de vie : un behaviour détruit avant la fin du travail n'est
+	// pas réveillé.
+	std::function<void()> done = [life = life_, publish = std::move(publish)] {
 		publish();
-		self->notifyWake();
+		std::lock_guard<std::mutex> lk(life->mtx);
+		if (life->self) life->self->notifyWake();
 	};
 	Executor* ex = this_agent ? this_agent->executor() : nullptr;
 	if (!ex) {   // hors exécuteur (tests manuels) : sur place
