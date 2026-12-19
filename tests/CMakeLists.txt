@@ -102,6 +102,16 @@ if(BUILD_PLATFORM)
     add_dependencies(test_fipa_platform gAgentPlatform)
     set_tests_properties(test_fipa_platform PROPERTIES TIMEOUT 120)
 endif()
+# Brokering et Recruiting (SC00033H, SC00034H), :reply-to dans les participants
+add_gagent_test(test_brokering         test_brokering.cpp)
+# Les mêmes protocoles sur une vraie plateforme (agentplatform --fipa)
+if(BUILD_PLATFORM)
+    add_gagent_test(test_brokering_platform test_brokering_platform.cpp)
+    target_compile_definitions(test_brokering_platform PRIVATE
+        GAGENT_PLATFORM_BIN="$<TARGET_FILE:gAgentPlatform>")
+    add_dependencies(test_brokering_platform gAgentPlatform)
+    set_tests_properties(test_brokering_platform PROPERTIES TIMEOUT 120)
+endif()
 # Réponse différée et annulation : Request, Contract Net
 add_gagent_test(test_deferred_reply    test_deferred_reply.cpp)
 

@@ -86,6 +86,7 @@ set(SRCS
     fipa/Directory.cpp
     fipa/Agents.cpp
     fipa/Client.cpp
+    protocols/Proxy.cpp
     ${BISON_FipaAclParser_OUTPUTS}
     ${FLEX_FipaAclLexer_OUTPUTS}
     ${BISON_FipaSlParser_OUTPUTS}
