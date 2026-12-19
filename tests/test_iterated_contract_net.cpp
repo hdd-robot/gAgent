@@ -1,0 +1,355 @@
+/*
+ * test_iterated_contract_net.cpp - Protocole FIPA Iterated Contract Net
+ *
+ * Simulation (10 ms par trajet, instants virtuels exacts) :
+ *   1. accord dès la première ronde
+ *   2. accord à la troisième ronde, avec les deux meilleurs seulement
+ *   3. la ronde suivante vers une partie des offres : les autres sont rejetées
+ *   4. nombre maximal de rondes atteint ; arrêt demandé ; relance sans personne
+ *   5. refus à une ronde suivante ; silence à une ronde suivante (délai)
+ *   6. annulation pendant la deuxième ronde
+ *   7. le participant de Contract Net simple sert les deux protocoles
+ *   8. deux négociations en même temps ; trace identique d'un lancement à l'autre
+ */
+
+#include <gagent/core/Agent.hpp>
+#include <gagent/core/Executor.hpp>
+#include <gagent/protocols/IteratedContractNet.hpp>
+#include <gagent/utils/Logger.hpp>
+
+#include <algorithm>
+#include <chrono>
+#include <functional>
+#include <iostream>
+#include <map>
+#include <memory>
+#include <sstream>
+#include <string>
+#include <vector>
+
+using namespace gagent;
+using namespace gagent::protocols;
+using namespace std::chrono_literals;
+using Perf = ACLMessage::Performative;
+
+static int g_ok = 0, g_fail = 0;
+static void check(bool cond, const std::string& label)
+{
+    std::cout << "  [" << (cond ? "OK  " : "FAIL") << "] " << label << "\n";
+    cond ? g_ok++ : g_fail++;
+}
+static void same(const std::string& got, const std::string& want, const std::string& label)
+{
+    check(got == want, label + (got == want ? "" : " : obtenu '" + got + "', attendu '" + want + "'"));
+}
+static std::int64_t ms(time::TimePoint t) { return time::toMicros(t) / 1000; }
+static time::TimePoint at(std::int64_t t) { return time::fromMicros(t * 1000); }
+
+class Node : public Agent {
+public:
+    using Setup = std::function<void(Agent*)>;
+    Node(std::string name, Setup s) : s_(std::move(s)) { setAgentName(name); }
+    void setup() override { s_(this); }
+private:
+    Setup s_;
+};
+
+static SimExecutor::Options options()
+{
+    SimExecutor::Options o;
+    o.seed = 7;
+    o.default_link = messaging::LinkModel{laws::constant(10ms)};
+    return o;
+}
+
+static int price(const ACLMessage& m) { return std::stoi(m.getContent().substr(5)); }   // "prix N"
+
+// -- Vendeur : baisse son prix à chaque ronde, refuse sous son plancher --------
+
+struct Seller : ContractNetParticipant {
+    int start, step, floor;
+    int cfps = 0, executed = 0;
+    std::string* trace;
+    Seller(Agent* a, const std::string& name, int s, int st, int f, std::string* t)
+        : ContractNetParticipant(a, name, 60000), start(s), step(st), floor(f), trace(t) {}
+    ACLMessage prepareProposal(const ACLMessage& cfp) override {
+        ++cfps;
+        const int p = start - step * (cfps - 1);
+        if (trace) *trace += this_agent->getAgentId().getAgentName() + ":cfp" + std::to_string(cfps)
+                           + "(" + cfp.getProtocol() + "," + cfp.getContent() + ") ";
+        if (p < floor) { ACLMessage r(Perf::REFUSE); r.setContent("trop bas"); return r; }
+        ACLMessage r(Perf::PROPOSE);
+        r.setContent("prix " + std::to_string(p));
+        return r;
+    }
+    ACLMessage executeTask(const ACLMessage&) override {
+        ++executed;
+        ACLMessage r(Perf::INFORM);
+        r.setContent("livré par " + this_agent->getAgentId().getAgentName());
+        return r;
+    }
+    bool handleCancel(const ACLMessage&) override { return true; }
+};
+
+/** Répond à la première ronde seulement, puis se tait. */
+struct Mute : Behaviour {
+    std::string me; int seen = 0;
+    Mute(Agent* a, std::string n) : Behaviour(a), me(std::move(n)) { listen(me); }
+    void onStart() override {
+        claim(messaging::MessageTemplate::forPerformatives({Perf::CFP}));
+    }
+    void action() override {
+        while (auto m = receive()) {
+            if (m->getPerformative() != Perf::CFP) continue;
+            if (++seen > 1) continue;
+            claim(messaging::MessageTemplate::conversation(m->getConversationId()));
+            ACLMessage r = m->createReply(Perf::PROPOSE);
+            r.setSender(AgentIdentifier{me});
+            r.setContent("prix 50");
+            this_agent->transport().send(m->getSender().name, r);
+        }
+        block();
+    }
+    bool done() override { return false; }
+};
+
+// -- Acheteur ------------------------------------------------------------------
+
+/** Règle : accepter la moins chère si <= budget ; sinon relancer les `keep`
+ *  meilleures ; `rule` peut tout remplacer. */
+struct Buyer : IteratedContractNetInitiator {
+    int budget; std::size_t keep;
+    std::string log;
+    std::function<Round(int, const std::vector<ACLMessage>&)> rule;
+    int no_agreement = -1;
+
+    Buyer(Agent* a, std::vector<std::string> sellers, int b, std::size_t k, int max_rounds = 10,
+          const std::string& me = "acheteur")
+        : IteratedContractNetInitiator(a, me, cfp("livrer 10 caisses"), ids(sellers), 1000, 5000, max_rounds),
+          budget(b), keep(k) {}
+
+    static ACLMessage cfp(const std::string& content) {
+        ACLMessage c(Perf::CFP); c.setContent(content); return c;
+    }
+    static std::vector<AgentIdentifier> ids(const std::vector<std::string>& v) {
+        std::vector<AgentIdentifier> r;
+        for (const auto& n : v) r.emplace_back(n);
+        return r;
+    }
+    void note(const std::string& s) { log += s + "@" + std::to_string(ms(now())) + " "; }
+
+    Round decideRound(int round, const std::vector<ACLMessage>& offers) override {
+        std::vector<ACLMessage> v = offers;
+        std::sort(v.begin(), v.end(), [](const ACLMessage& x, const ACLMessage& y) {
+            return price(x) != price(y) ? price(x) < price(y) : x.getSender().name < y.getSender().name;
+        });
+        std::string s = "r" + std::to_string(round) + ":";
+        for (const auto& o : v) s += o.getSender().name + "=" + std::to_string(price(o)) + ",";
+        note(s);
+        if (rule) return rule(round, v);
+        if (!v.empty() && price(v[0]) <= budget) return Round::accept({v[0].getSender().name});
+        std::vector<std::string> best;
+        for (std::size_t i = 0; i < v.size() && i < keep; ++i) best.push_back(v[i].getSender().name);
+        return Round::iterate(best, cfp("budget " + std::to_string(budget)));
+    }
+    void handleInform (const ACLMessage& m) override { note("inform:" + m.getContent()); }
+    void handleFailure(const ACLMessage& m) override { note("failure:" + m.getContent()); }
+    void handleRefuse (const ACLMessage& m) override { note("refuse:" + m.getSender().name); }
+    void handleNoAgreement(int r) override { no_agreement = r; note("sans-accord" + std::to_string(r)); }
+    void handleCancelConfirmed(const ACLMessage& m) override { note("annulé:" + m.getSender().name); }
+};
+
+struct SellerSpec { std::string name; int start, step, floor; };
+
+struct Run {
+    std::string log, trace;
+    std::map<std::string, int> cfps, executed;
+    std::map<std::string, bool> finished;
+    int no_agreement = -1;
+    bool done = false;
+};
+
+static Run negotiate(const std::vector<SellerSpec>& specs, int budget, std::size_t keep, int max_rounds = 10,
+                     std::function<IteratedContractNetInitiator::Round(int, const std::vector<ACLMessage>&)> rule = nullptr,
+                     int cancel_at = -1, bool mute_c = false)
+{
+    Run out;
+    std::vector<std::unique_ptr<Seller>> sellers;
+    std::vector<std::unique_ptr<Node>> nodes;
+    std::vector<std::string> names;
+    std::unique_ptr<Mute> mute;
+    for (const auto& sp : specs) {
+        names.push_back(sp.name);
+        if (mute_c && sp.name == "c") {
+            nodes.push_back(std::make_unique<Node>(sp.name, [&](Agent* a) {
+                mute = std::make_unique<Mute>(a, "c"); a->addBehaviour(mute.get());
+            }));
+            continue;
+        }
+        nodes.push_back(std::make_unique<Node>(sp.name, [&, sp](Agent* a) {
+            sellers.push_back(std::make_unique<Seller>(a, sp.name, sp.start, sp.step, sp.floor, &out.trace));
+            a->addBehaviour(sellers.back().get());
+        }));
+    }
+    std::unique_ptr<Buyer> buyer;
+    nodes.push_back(std::make_unique<Node>("acheteur", [&](Agent* a) {
+        buyer = std::make_unique<Buyer>(a, names, budget, keep, max_rounds);
+        buyer->rule = rule;
+        a->addBehaviour(buyer.get());
+    }));
+    SimExecutor sim(options());
+    for (auto& n : nodes) sim.add(*n);
+    if (cancel_at >= 0) sim.schedule(at(cancel_at), [&] { buyer->cancel(); });
+    sim.runUntil(at(200'000));
+    out.log = buyer->log;
+    out.no_agreement = buyer->no_agreement;
+    out.done = buyer->done();
+    for (auto& s : sellers) {
+        const std::string n = s->this_agent->getAgentId().getAgentName();
+        out.cfps[n] = s->cfps; out.executed[n] = s->executed; out.finished[n] = s->done();
+    }
+    return out;
+}
+
+static void test_rounds()
+{
+    std::cout << "\n--- 1. Accord dès la première ronde ---\n";
+    auto r = negotiate({{"a", 90, 10, 0}, {"b", 80, 10, 0}}, 85, 2);
+    same(r.log, "r1:b=80,a=90,@20 inform:livré par b@40 ", "la moins chère dans le budget est acceptée");
+    check(r.done && r.cfps["a"] == 1 && r.executed["b"] == 1 && r.executed["a"] == 0,
+          "une seule ronde, b exécute, a est rejeté");
+
+    std::cout << "\n--- 2. Accord à la troisième ronde ---\n";
+    r = negotiate({{"a", 100, 10, 0}, {"b", 95, 10, 0}, {"c", 120, 5, 0}}, 76, 2);
+    same(r.log, "r1:b=95,a=100,c=120,@20 r2:b=85,a=90,@40 r3:b=75,a=80,@60 inform:livré par b@80 ",
+         "trois rondes de 20 ms, puis le résultat");
+    check(r.cfps["a"] == 3 && r.cfps["b"] == 3 && r.cfps["c"] == 1,
+          "c n'est relancé qu'une fois : il n'est pas parmi les deux meilleurs");
+    check(r.trace.find("a:cfp2(fipa-iterated-contract-net,budget 76)") != std::string::npos,
+          "le CFP révisé porte son contenu et le protocole fipa-iterated-contract-net");
+    check(r.finished["a"] && r.finished["b"] && r.finished["c"], "les trois vendeurs ont fini (rejet ou exécution)");
+
+    std::cout << "\n--- 3. Ronde suivante vers une partie des offres ---\n";
+    r = negotiate({{"a", 100, 10, 0}, {"b", 95, 10, 0}, {"c", 120, 5, 0}}, 0, 1, 2);
+    same(r.log, "r1:b=95,a=100,c=120,@20 r2:b=85,@40 sans-accord2@40 ",
+         "seul b est relancé ; à la ronde maximale, pas d'accord");
+    check(r.cfps["a"] == 1 && r.cfps["c"] == 1 && r.finished["a"] && r.finished["c"],
+          "a et c reçoivent REJECT_PROPOSAL dès la fin de la ronde 1");
+    check(r.no_agreement == 2 && r.executed["b"] == 0 && r.finished["b"], "b est rejeté à la fin");
+}
+
+static void test_stops()
+{
+    std::cout << "\n--- 4. Arrêts ---\n";
+    auto r = negotiate({{"a", 100, 10, 0}, {"b", 95, 10, 0}}, 0, 2, 3);
+    same(r.log, "r1:b=95,a=100,@20 r2:b=85,a=90,@40 r3:b=75,a=80,@60 sans-accord3@60 ",
+         "max_rounds = 3 : la relance demandée à la ronde 3 n'a pas lieu");
+    check(r.cfps["a"] == 3 && r.finished["a"] && r.finished["b"], "tous rejetés, tous finis");
+
+    r = negotiate({{"a", 100, 10, 0}}, 0, 1, 10,
+                  [](int, const std::vector<ACLMessage>&) { return IteratedContractNetInitiator::Round::stop(); });
+    same(r.log, "r1:a=100,@20 sans-accord1@20 ", "stop() : arrêt sans accord");
+    check(r.finished["a"], "le vendeur reçoit REJECT_PROPOSAL");
+
+    r = negotiate({{"a", 100, 10, 0}}, 0, 1, 10, [](int, const std::vector<ACLMessage>&) {
+        ACLMessage c(Perf::CFP); c.setContent("x");
+        return IteratedContractNetInitiator::Round::iterate({"inconnu"}, c);
+    });
+    same(r.log, "r1:a=100,@20 sans-accord1@20 ", "relance vers personne qui a proposé : arrêt");
+}
+
+static void test_partial()
+{
+    std::cout << "\n--- 5. Refus et silence à une ronde suivante ---\n";
+    auto r = negotiate({{"a", 100, 10, 0}, {"b", 95, 30, 80}}, 50, 2, 3);
+    same(r.log, "r1:b=95,a=100,@20 refuse:b@40 r2:a=90,@40 r3:a=80,@60 sans-accord3@60 ",
+         "b refuse le CFP révisé (sous son plancher) ; la négociation continue avec a");
+    check(r.cfps["b"] == 2 && r.finished["b"], "b a fini après son refus");
+
+    r = negotiate({{"a", 100, 10, 0}, {"c", 0, 0, 0}}, 0, 2, 2, nullptr, -1, true);
+    same(r.log, "r1:c=50,a=100,@20 r2:a=90,@1020 sans-accord2@1020 ",
+         "c se tait à la ronde 2 : elle se ferme au délai des offres (1 s)");
+}
+
+static void test_cancel()
+{
+    std::cout << "\n--- 6. Annulation pendant la deuxième ronde ---\n";
+    auto r = negotiate({{"a", 100, 10, 0}, {"c", 0, 0, 0}}, 0, 2, 5, nullptr, 500, true);
+    same(r.log, "r1:c=50,a=100,@20 annulé:a@520 ",
+         "CANCEL vers les invités de la ronde 2 ; a confirme, c se tait");
+    check(r.done && r.finished["a"], "la négociation et le vendeur a ont fini");
+}
+
+static void test_plain()
+{
+    std::cout << "\n--- 7. Contract Net simple inchangé ---\n";
+    struct Plain : ContractNetInitiator {
+        std::string log;
+        Plain(Agent* a) : ContractNetInitiator(a, "acheteur", Buyer::cfp("x"), Buyer::ids({"a", "b"}), 1000, 5000) {}
+        std::vector<std::string> selectProposals(const std::vector<ACLMessage>& v) override {
+            std::string best; int bp = 1 << 30;
+            for (const auto& m : v) if (price(m) < bp) { bp = price(m); best = m.getSender().name; }
+            return {best};
+        }
+        void handleInform(const ACLMessage& m) override { log += m.getContent() + "@" + std::to_string(ms(now())); }
+    };
+    std::string trace;
+    std::unique_ptr<Seller> sa, sb; std::unique_ptr<Plain> pl;
+    Node na("a", [&](Agent* a) { sa = std::make_unique<Seller>(a, "a", 90, 0, 0, &trace); a->addBehaviour(sa.get()); });
+    Node nb("b", [&](Agent* a) { sb = std::make_unique<Seller>(a, "b", 80, 0, 0, &trace); a->addBehaviour(sb.get()); });
+    Node nc("acheteur", [&](Agent* a) { pl = std::make_unique<Plain>(a); a->addBehaviour(pl.get()); });
+    SimExecutor sim(options());
+    sim.add(na); sim.add(nb); sim.add(nc);
+    sim.runUntil(at(100'000));
+    same(pl->log, "livré par b@40", "même déroulement qu'avant");
+    check(trace.find("(fipa-contract-net,x)") != std::string::npos, "le CFP garde le protocole fipa-contract-net");
+}
+
+static std::string two_at_once()
+{
+    std::string trace;
+    std::vector<std::unique_ptr<Seller>> sellers;
+    std::unique_ptr<Buyer> b1, b2;
+    auto seller = [&](const std::string& n, int p) {
+        return std::make_unique<Node>(n, [&, n, p](Agent* a) {
+            sellers.push_back(std::make_unique<Seller>(a, n, p, 10, 0, &trace));
+            a->addBehaviour(sellers.back().get());
+        });
+    };
+    auto s1 = seller("a", 100), s2 = seller("b", 90), s3 = seller("c", 70), s4 = seller("d", 60);
+    Node n1("acheteur1", [&](Agent* a) {
+        b1 = std::make_unique<Buyer>(a, std::vector<std::string>{"a", "b"}, 75, 2, 10, "acheteur1");
+        a->addBehaviour(b1.get());
+    });
+    Node n2("acheteur2", [&](Agent* a) {
+        b2 = std::make_unique<Buyer>(a, std::vector<std::string>{"c", "d"}, 45, 2, 10, "acheteur2");
+        a->addBehaviour(b2.get());
+    });
+    SimExecutor sim(options());
+    sim.add(*s1); sim.add(*s2); sim.add(*s3); sim.add(*s4); sim.add(n1); sim.add(n2);
+    sim.runUntil(at(100'000));
+    return b1->log + "| " + b2->log;
+}
+
+static void test_concurrent()
+{
+    std::cout << "\n--- 8. Deux négociations en même temps ---\n";
+    const std::string a = two_at_once();
+    same(a, "r1:b=90,a=100,@20 r2:b=80,a=90,@40 r3:b=70,a=80,@60 inform:livré par b@80 "
+            "| r1:d=60,c=70,@20 r2:d=50,c=60,@40 r3:d=40,c=50,@60 inform:livré par d@80 ",
+         "chaque négociation suit ses propres rondes");
+    check(two_at_once() == a, "trace identique d'un lancement à l'autre");
+}
+
+int main()
+{
+    std::cout << "=== test_iterated_contract_net ===\n";
+    test_rounds();
+    test_stops();
+    test_partial();
+    test_cancel();
+    test_plain();
+    test_concurrent();
+    std::cout << "\n=== " << g_ok << " OK, " << g_fail << " FAIL ===\n";
+    return g_fail == 0 ? 0 : 1;
+}

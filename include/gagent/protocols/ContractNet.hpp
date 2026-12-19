@@ -26,6 +26,11 @@
  *      |<-- INFORM ---------|   résultat de l'exécution
  *      |<-- FAILURE --------|   (si la tâche a échoué)
  *
+ *  Contract Net itéré (IteratedContractNet.hpp) : au lieu de choisir, une
+ *  nouvelle ronde de CFP part vers une partie de ceux qui ont proposé ; les
+ *  autres reçoivent REJECT_PROPOSAL. Le participant ci-dessous répond aux
+ *  rondes suivantes dans la même conversation.
+ *
  *  Annulation par l'initiateur (cancel()), avant le résultat :
  *      |-- CANCEL --------->|
  *      |<-- INFORM ---------|   confirmée (:in-reply-to du CANCEL)
@@ -179,8 +184,8 @@ public:
                 if (conv_id_.empty()) conv_id_ = makeConversationId(this_agent, "cnp", my_name_);
                 cfp_.setConversationId(conv_id_);
                 cfp_.setSender(AgentIdentifier{my_name_});
-                cfp_.setReplyWith("cfp-" + conv_id_);
-                cfp_.setProtocol("fipa-contract-net");
+                cfp_.setReplyWith(cfpTag());
+                cfp_.setProtocol(protocol_);
 
                 // Réclamer la conversation avant d'envoyer le CFP : les
                 // réponses (PROPOSE, REFUSE, INFORM...) nous sont aiguillées.
@@ -199,6 +204,7 @@ public:
                 while (responded_ < (int)participants_.size()) {
                     auto opt = receive();
                     if (!opt) break;
+                    if (round_ > 1 && !answersThisRound(*opt)) continue;   // ronde passée
                     auto p = opt->getPerformative();
                     if (p == ACLMessage::Performative::PROPOSE) {
                         proposals_.push_back(*opt);
@@ -251,8 +257,14 @@ public:
             }
 
             case State::HANDLE_PROPOSALS: {
-                auto accepted_names = selectProposals(proposals_);
-                std::set<std::string> accept_set(accepted_names.begin(), accepted_names.end());
+                RoundChoice choice = chooseRound(proposals_);
+                if (choice.iterate && startNextRound(choice)) {
+                    state_ = State::WAIT_PROPOSALS;
+                    continue;
+                }
+                std::set<std::string> accept_set;
+                if (!choice.iterate)
+                    accept_set.insert(choice.accept.begin(), choice.accept.end());
 
                 // Envoyer accept / reject aux participants qui ont proposé
                 for (auto& prop : proposals_) {
@@ -344,8 +356,84 @@ public:
                              [this] { cancel(); });
     }
 
+protected:
+    /** Issue d'une ronde : accepter des offres, ou relancer une ronde. */
+    struct RoundChoice {
+        std::vector<std::string> accept;    ///< offres acceptées (les autres sont rejetées)
+        bool                     iterate = false;
+        std::vector<std::string> again;     ///< ronde suivante : parmi ceux qui ont proposé
+        ACLMessage               cfp;       ///< CFP de la ronde suivante
+    };
+
+    /**
+     * Décide d'une ronde. Par défaut : selectProposals(), sans nouvelle
+     * ronde. IteratedContractNetInitiator la remplace.
+     */
+    virtual RoundChoice chooseRound(const std::vector<ACLMessage>& proposals) {
+        RoundChoice c;
+        c.accept = selectProposals(proposals);
+        return c;
+    }
+
+    /** Protocole écrit dans le CFP et le CANCEL ; avant l'envoi du CFP. */
+    void setProtocolName(std::string protocol) { protocol_ = std::move(protocol); }
+
+    /** Numéro de la ronde en cours, à partir de 1. */
+    int currentRound() const { return round_; }
+
 private:
     std::string cancelTag() const { return "cancel-" + conv_id_; }
+
+    /** :reply-with du CFP de la ronde en cours ; la première garde "cfp-<conv>". */
+    std::string cfpTag() const {
+        return round_ == 1 ? "cfp-" + conv_id_ : "cfp-" + conv_id_ + "-" + std::to_string(round_);
+    }
+
+    /** Vrai si `msg` répond au CFP de la ronde en cours. */
+    bool answersThisRound(const ACLMessage& msg) const {
+        const std::string who = msg.getSender().name;
+        bool invited = false;
+        for (const auto& p : participants_) invited = invited || p.name == who;
+        if (!invited) return false;
+        return msg.getInReplyTo().empty() || msg.getInReplyTo() == cfpTag();
+    }
+
+    /**
+     * Ronde suivante : REJECT_PROPOSAL à ceux qui ont proposé sans être
+     * retenus, nouveau CFP aux autres, dans la même conversation.
+     * @return faux si personne n'est retenu (la négociation s'arrête)
+     */
+    bool startNextRound(const RoundChoice& choice) {
+        std::set<std::string> keep;
+        for (const auto& prop : proposals_)
+            if (std::find(choice.again.begin(), choice.again.end(), prop.getSender().name)
+                    != choice.again.end())
+                keep.insert(prop.getSender().name);
+        if (keep.empty()) return false;
+
+        for (const auto& prop : proposals_) {
+            if (keep.count(prop.getSender().name)) continue;
+            ACLMessage rej = prop.createReply(ACLMessage::Performative::REJECT_PROPOSAL);
+            rej.setSender(AgentIdentifier{my_name_});
+            sendReply(this_agent, prop, rej);
+        }
+
+        ++round_;
+        cfp_ = choice.cfp;
+        cfp_.setConversationId(conv_id_);
+        cfp_.setSender(AgentIdentifier{my_name_});
+        cfp_.setReplyWith(cfpTag());
+        cfp_.setProtocol(protocol_);
+        participants_.clear();
+        for (const auto& name : keep) {
+            participants_.push_back(AgentIdentifier{name});
+            this_agent->transport().send(name, cfp_);
+        }
+        proposals_.clear();
+        responded_ = 0;
+        deadline_  = now() + std::chrono::milliseconds(proposal_timeout_ms_);
+        return true;
+    }
 
     void sendCancel(const std::string& who) {
         ACLMessage c(ACLMessage::Performative::CANCEL);
@@ -353,7 +441,7 @@ private:
         c.addReceiver(AgentIdentifier{who});
         c.setConversationId(conv_id_);
         c.setReplyWith(cancelTag());
-        c.setProtocol("fipa-contract-net");
+        c.setProtocol(protocol_);
         this_agent->transport().send(who, c);
         cancelling_.insert(who);
     }
@@ -371,6 +459,8 @@ private:
     std::atomic<bool> cancel_requested_{false};
     std::string       conv_id_;
     SubConversation   sub_;
+    std::string       protocol_ = "fipa-contract-net";
+    int               round_    = 1;
 
     std::vector<ACLMessage> proposals_;
     std::vector<std::string> accepted_;
@@ -513,6 +603,7 @@ public:
                 // autre CFP revient à un autre behaviour (ou à la file par défaut).
                 claim(messaging::MessageTemplate::conversation(conv_id_));
                 unclaim(cfpRule());
+                unclaim(iteratedCfpRule());
                 unclaim(cfpFallbackRule());
                 sendTo(this_agent, initiator_, resp);
 
@@ -561,6 +652,18 @@ public:
                     finish();
                     return;
                 }
+                if (p == ACLMessage::Performative::CFP) {   // nouvelle ronde (Contract Net itéré)
+                    ACLMessage resp = prepareProposal(msg);
+                    resp.setSender(AgentIdentifier{my_name_});
+                    resp.setConversationId(conv_id_);
+                    resp.setInReplyTo(msg.getReplyWith());
+                    answer(msg, resp);
+                    if (resp.getPerformative() == ACLMessage::Performative::REFUSE) {
+                        finish();
+                        return;
+                    }
+                    deadline_ = now() + std::chrono::milliseconds(timeout_ms_);
+                }
             }
             if (now() >= *deadline_) { finish(); return; }   // pas de décision
             blockUntil(*deadline_);
@@ -600,6 +703,10 @@ private:
         return messaging::MessageTemplate::forProtocol(
             "fipa-contract-net", {ACLMessage::Performative::CFP});
     }
+    static messaging::MessageTemplate iteratedCfpRule() {
+        return messaging::MessageTemplate::forProtocol(
+            "fipa-iterated-contract-net", {ACLMessage::Performative::CFP});
+    }
     // Compatibilité : CFP envoyé sans champ :protocol.
     static messaging::MessageTemplate cfpFallbackRule() {
         return messaging::MessageTemplate::forPerformatives(
@@ -610,6 +717,7 @@ private:
         if (claimed_) return;
         claimed_ = true;
         claim(cfpRule());
+        claim(iteratedCfpRule());
         claim(cfpFallbackRule());
     }
 

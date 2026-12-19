@@ -54,6 +54,8 @@ if(BUILD_PLATFORM)
     set_tests_properties(test_platform_watch PROPERTIES TIMEOUT 60)
 endif()
 add_gagent_test(test_contract_net      test_contract_net.cpp)
+# Iterated Contract Net (SC00030H) : rondes de CFP révisés, simulation
+add_gagent_test(test_iterated_contract_net test_iterated_contract_net.cpp)
 add_gagent_test(test_subscribe_notify  test_subscribe_notify.cpp)
 add_gagent_test(test_request           test_request.cpp)
 add_gagent_test(test_concurrent_send   test_concurrent_send.cpp)
@@ -114,6 +116,8 @@ if(BUILD_PLATFORM)
 endif()
 # Réponse différée et annulation : Request, Contract Net
 add_gagent_test(test_deferred_reply    test_deferred_reply.cpp)
+# Request-When et Request-Whenever (SC00028H) : action faite quand une condition devient vraie
+add_gagent_test(test_request_when      test_request_when.cpp)
 
 # Projet extérieur : gAgent installé, find_package(gAgent) et gAgent::gagent
 # seuls suffisent (libzmq transmis par la cible exportée).
