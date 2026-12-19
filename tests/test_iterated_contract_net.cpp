@@ -305,6 +305,172 @@ static void test_plain()
     check(trace.find("(fipa-contract-net,x)") != std::string::npos, "le CFP garde le protocole fipa-contract-net");
 }
 
+// -- 9. Champs du CFP révisé, retenu muet, CFP révisé incompris -------------------
+
+/** Vendeur qui note les champs de chaque CFP reçu. */
+struct Curious : Seller {
+    std::string fields;
+    using Seller::Seller;
+    ACLMessage prepareProposal(const ACLMessage& cfp) override {
+        fields += cfp.getContent() + "[" + cfp.getLanguage() + "," + cfp.getOntology() + "," +
+                  cfp.getEncoding() + "," + cfp.getReplyBy() + "," +
+                  cfp.getUserParameter("X-lot").value_or("-") + "," +
+                  cfp.getUserParameter("X-ronde").value_or("-") + "] ";
+        return Seller::prepareProposal(cfp);
+    }
+};
+
+/** Acheteur dont le premier CFP porte tous les champs ; `second` est le CFP révisé. */
+struct Fielded : IteratedContractNetInitiator {
+    ACLMessage  second;
+    std::string log;
+    static ACLMessage first() {
+        ACLMessage c(Perf::CFP);
+        c.setContent("livrer 10 caisses");
+        c.setLanguage("offres");
+        c.setOntology("commerce");
+        c.setEncoding("utf-8");
+        c.setReplyBy("20270101T000000000Z");
+        c.setUserParameter("X-lot", "7");
+        return c;
+    }
+    Fielded(Agent* a, std::vector<std::string> sellers, ACLMessage second_)
+        : IteratedContractNetInitiator(a, "acheteur", first(), Buyer::ids(sellers), 1000, 5000, 2)
+        , second(std::move(second_)) {}
+    Round decideRound(int round, const std::vector<ACLMessage>& offers) override {
+        log += "r" + std::to_string(round) + ":" + std::to_string(offers.size()) + "@" + std::to_string(ms(now())) + " ";
+        std::vector<std::string> names;
+        for (const auto& o : offers) names.push_back(o.getSender().name);
+        if (round == 1) return Round::iterate(names, second);
+        return Round::accept({});
+    }
+    void handleRefuse(const ACLMessage& m) override {
+        log += ACLMessage::performativeToString(m.getPerformative()) + ":" + m.getSender().name + "@" +
+               std::to_string(ms(now())) + " ";
+    }
+};
+
+/**
+ * Vendeur écrit à la main : offre à la ronde 1, puis rejoue cette offre à
+ * 100 ms (en retard d'une ronde), et ne répond à la ronde 2 qu'à 1025 ms,
+ * après le délai des offres. Note ce qu'il reçoit.
+ */
+struct Late : Behaviour {
+    std::string me, log;
+    ACLMessage  first_offer, second_cfp;
+    Late(Agent* a, std::string n) : Behaviour(a), me(std::move(n)) { listen(me); }
+    void onStart() override { claim(messaging::MessageTemplate::forPerformatives({Perf::CFP})); }
+    void offer(const ACLMessage& cfp, const std::string& content) {
+        ACLMessage r = cfp.createReply(Perf::PROPOSE);
+        r.setSender(AgentIdentifier{me});
+        r.setContent(content);
+        this_agent->transport().send(cfp.getSender().name, r);
+    }
+    void action() override {
+        while (auto m = receive()) {
+            log += ACLMessage::performativeToString(m->getPerformative()) + "@" + std::to_string(ms(now())) + " ";
+            if (m->getPerformative() != Perf::CFP) continue;
+            if (first_offer.getContent().empty()) {
+                claim(messaging::MessageTemplate::conversation(m->getConversationId()));
+                first_offer = *m;
+                offer(*m, "prix 50");
+            } else {
+                second_cfp = *m;
+            }
+        }
+        const auto t = ms(now());
+        if (t < 100)       blockUntil(at(100));
+        else if (t == 100) { offer(first_offer, "prix 50"); blockUntil(at(1025)); }   // ronde passée
+        else if (t == 1025) { offer(second_cfp, "prix 1"); block(); }                 // trop tard
+        else block();
+    }
+    bool done() override { return false; }
+};
+
+static void test_revised_cfp()
+{
+    std::cout << "\n--- 9. CFP révisé : champs repris, retenu muet, CFP incompris ---\n";
+    auto languages = [](Agent* a) {
+        a->languages().add("offres", [](const std::string& text, const std::string&) {
+            return text.find("???") == std::string::npos ? std::string() : std::string("illisible");
+        });
+    };
+    {
+        // Le CFP révisé ne donne qu'un contenu, une ontologie et un X- de plus.
+        ACLMessage second(Perf::CFP);
+        second.setContent("budget 80");
+        second.setOntology("commerce-2");
+        second.setUserParameter("X-ronde", "2");
+        std::unique_ptr<Curious> seller; std::unique_ptr<Fielded> buyer;
+        Node na("a", [&](Agent* a) {
+            languages(a);
+            seller = std::make_unique<Curious>(a, "a", 100, 10, 0, nullptr);
+            a->addBehaviour(seller.get());
+        });
+        Node nb("acheteur", [&](Agent* a) {
+            buyer = std::make_unique<Fielded>(a, std::vector<std::string>{"a"}, second);
+            a->addBehaviour(buyer.get());
+        });
+        SimExecutor sim(options());
+        sim.add(na); sim.add(nb);
+        sim.runUntil(at(10'000));
+        same(seller->fields,
+             "livrer 10 caisses[offres,commerce,utf-8,20270101T000000000Z,7,-] "
+             "budget 80[offres,commerce-2,utf-8,20270101T000000000Z,7,2] ",
+             "le CFP révisé reprend langue, encodage, :reply-by et X- du premier ; ce qu'il donne est gardé");
+        same(buyer->log, "r1:1@20 r2:1@40 ", "deux rondes");
+    }
+    {
+        // b ne comprend pas le CFP révisé : NOT_UNDERSTOOD, et il finit.
+        ACLMessage second(Perf::CFP);
+        second.setContent("budget ???");
+        std::unique_ptr<Curious> sa, sb; std::unique_ptr<Fielded> buyer;
+        Node na("a", [&](Agent* a) {
+            sa = std::make_unique<Curious>(a, "a", 100, 10, 0, nullptr); a->addBehaviour(sa.get());
+        });
+        Node nbb("b", [&](Agent* a) {
+            languages(a);
+            sb = std::make_unique<Curious>(a, "b", 90, 10, 0, nullptr); a->addBehaviour(sb.get());
+        });
+        Node nb("acheteur", [&](Agent* a) {
+            buyer = std::make_unique<Fielded>(a, std::vector<std::string>{"a", "b"}, second);
+            a->addBehaviour(buyer.get());
+        });
+        SimExecutor sim(options());
+        sim.add(na); sim.add(nbb); sim.add(nb);
+        sim.runUntil(at(10'000));
+        same(buyer->log, "r1:2@20 not-understood:b@40 r2:1@40 ",
+             "CFP révisé incompris : NOT_UNDERSTOOD, comme au premier CFP");
+        check(sb->cfps == 1 && sb->done(), "b n'a pas vu le CFP incompris, et il a fini");
+        check(sa->cfps == 2 && sa->done(), "a, sans langue enregistrée, a répondu aux deux rondes et fini");
+    }
+    {
+        // c est retenu pour la ronde 2 et n'y répond pas à temps.
+        std::unique_ptr<Seller> sa; std::unique_ptr<Late> late; std::unique_ptr<Buyer> buyer;
+        Node na("a", [&](Agent* a) {
+            sa = std::make_unique<Seller>(a, "a", 100, 10, 0, nullptr); a->addBehaviour(sa.get());
+        });
+        Node nc("c", [&](Agent* a) { late = std::make_unique<Late>(a, "c"); a->addBehaviour(late.get()); });
+        Node nb("acheteur", [&](Agent* a) {
+            buyer = std::make_unique<Buyer>(a, std::vector<std::string>{"a", "c"}, 0, 2, 2);
+            buyer->rule = [](int round, const std::vector<ACLMessage>& v) {
+                using Round = IteratedContractNetInitiator::Round;
+                if (round == 1) return Round::iterate({"a", "c"}, Buyer::cfp("budget 0"));
+                return Round::accept({v.front().getSender().name});
+            };
+            a->addBehaviour(buyer.get());
+        });
+        SimExecutor sim(options());
+        sim.add(na); sim.add(nc); sim.add(nb);
+        sim.runUntil(at(10'000));
+        same(buyer->log, "r1:c=50,a=100,@20 r2:a=90,@1020 inform:livré par a@1040 ",
+             "l'offre rejouée de la ronde 1 n'est pas comptée à la ronde 2 ; l'offre trop tardive est ignorée");
+        same(late->log, "cfp@10 cfp@30 reject-proposal@1030 ",
+             "c, retenu puis muet, reçoit REJECT_PROPOSAL à la fin de la ronde");
+        check(buyer->done() && sa->executed == 1, "la négociation finit, a exécute la tâche une fois");
+    }
+}
+
 static std::string two_at_once()
 {
     std::string trace;
@@ -350,6 +516,7 @@ int main()
     test_cancel();
     test_plain();
     test_concurrent();
+    test_revised_cfp();
     std::cout << "\n=== " << g_ok << " OK, " << g_fail << " FAIL ===\n";
     return g_fail == 0 ? 0 : 1;
 }

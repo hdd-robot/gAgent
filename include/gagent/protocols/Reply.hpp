@@ -21,6 +21,10 @@
 #include <gagent/core/Agent.hpp>
 #include <gagent/messaging/ACLMessage.hpp>
 
+#include <gagent/time/Clock.hpp>
+
+#include <chrono>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -47,6 +51,27 @@ inline bool sendTo(Agent* ag, const std::vector<std::string>& names, const ACLMe
 inline bool sendReply(Agent* ag, const ACLMessage& to, const ACLMessage& reply)
 {
     return sendTo(ag, replyNames(to), reply);
+}
+
+/**
+ * L'échéance de :reply-by dans le temps de l'exécuteur, ou nullopt si le
+ * message n'en porte pas, ou pas sous la forme d'une date FIPA. `now` est
+ * l'instant courant du behaviour (Behaviour::now()). En simulation, la date
+ * est comptée depuis l'époque 0, comme l'horodatage des traces.
+ *
+ * Les initiateurs en tirent le délai de la première réponse ; les
+ * participants qui gardent une demande l'abandonnent à cette échéance.
+ */
+inline std::optional<time::TimePoint> replyDeadline(const ACLMessage& msg, time::TimePoint now)
+{
+    if (msg.getReplyBy().empty()) return std::nullopt;
+    using Wall = std::chrono::system_clock;
+    const Wall::time_point wall = time::currentClock().isDeterministic()
+        ? Wall::time_point(std::chrono::duration_cast<Wall::duration>(now.time_since_epoch()))
+        : Wall::now();
+    const auto by = msg.getReplyByTime(wall);
+    if (!by) return std::nullopt;
+    return now + std::chrono::duration_cast<time::Duration>(*by - wall);
 }
 
 } // namespace protocols

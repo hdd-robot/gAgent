@@ -8,6 +8,8 @@
  *   - brokering et recruiting : un agent, plusieurs, aucun, refus, échec d'un
  *     agent, délais, annulation, destinataire désigné, conversations
  *     simultanées ;
+ *   - courtier : annulation qu'un agent refuse, ou que son résultat croise ;
+ *   - recruteur : l'initiateur fait partie des agents choisis ;
  *   - trace : le même scénario rejoué donne la même suite d'événements.
  */
 
@@ -616,6 +618,20 @@ static Trace recruiting_scenario()
         a->addBehaviour(new Recruited(a, "alice", "recruteur", skilled("fenetre"), request("a2"), "sim-a2"));
     });
     bob.at_ms(2000, [b] { b->addBehaviour(new Recruited(b, "bob", "recruteur", skilled("porte", Which::Any), request("b1"), "sim-b1")); });
+    // Acte qui ouvre un échange long : refusé, comme par le courtier.
+    alice.at_ms(2200, [a] {
+        ACLMessage cfp(P::CFP);
+        cfp.setContent("x");
+        a->addBehaviour(new Recruited(a, "alice", "recruteur", skilled("porte"), cfp, "cfp"));
+    });
+    // PROXY sans champ :protocol : le recruteur le prend quand même.
+    alice.at_ms(2250, [a] {
+        struct Bare : Recruited {
+            using Recruited::Recruited;
+            void prepareProxy(ACLMessage& p) override { p.setProtocol(""); }
+        };
+        a->addBehaviour(new Bare(a, "alice", "recruteur", skilled("porte", Which::Any), request("nu"), "sans-protocole"));
+    });
 
     std::size_t left = 99;
     alice.at_ms(2400, [&] { left = w.recruiter->pendingCount(); });
@@ -653,6 +669,9 @@ static void test_recruiting()
     same(events(t, "tot"), "cancel | agree | annulation confirmee par recruteur",
          "annulation pendant la recherche : confirmée par le recruteur");
     check(events(t, "w1").find("tard") == std::string::npos, "annulée à temps : l'acte n'est pas parti");
+    same(events(t, "cfp"), "refuse (unsupported-act cfp)", "CFP : le recruteur refuse un acte qu'il ne sait pas suivre");
+    same(events(t, "sans-protocole"), "agree | targets w1 | reply w1 inform nu fait par w1 | fini",
+         "PROXY sans :protocol : servi par la règle de repli");
     same(events(t, "sim-a1"),
          "agree | targets w1,w2 | reply w1 inform a1 fait par w1 | reply w2 inform a1 fait par w2 | fini",
          "simultanées : la première d'alice ne reçoit que ses réponses");
@@ -668,6 +687,190 @@ static void test_recruiting()
           + std::to_string(t.size()) + " événements)");
 }
 
+// -- Annulation par un courtier : un agent n'annule pas -----------------------------------
+
+/**
+ * Garde chaque demande. Sur CANCEL : confirme, refuse, ou ne dit rien, selon
+ * `on_cancel`. finishNow() rend le résultat.
+ */
+struct Keeper : RequestParticipant {
+    enum class OnCancel { Confirm, Refuse };
+    OnCancel    on_cancel;
+    std::string last;
+    Keeper(Agent* a, const std::string& n, OnCancel c) : RequestParticipant(a, n, 0), on_cancel(c) {}
+    Decision decide(const ACLMessage&) override { return Decision::Defer; }
+    void handleDeferred(const ACLMessage& r) override { last = r.getConversationId(); }
+    bool handleCancel(const ACLMessage& c) override {
+        note(my_name_, on_cancel == OnCancel::Confirm ? "annule" : "refuse d'annuler");
+        return on_cancel == OnCancel::Confirm && confirmCancel(c.getConversationId());
+    }
+    void finishNow() {
+        ACLMessage r(P::INFORM);
+        r.setContent("fait par " + my_name_);
+        note(my_name_, respond(last, r) ? "finit" : "finit trop tard");
+    }
+};
+
+struct CancelRun { Trace trace; std::size_t left = 99; };
+
+/**
+ * alice confie "ouvre" à `agents` par le courtier à 10 ms et annule à 50 ms.
+ * Chaque agent de `finish_at` rend son résultat à l'instant donné.
+ */
+static CancelRun broker_cancel(const std::vector<std::pair<std::string, Keeper::OnCancel>>& agents,
+                               const std::map<std::string, std::int64_t>& finish_at)
+{
+    CancelRun out;
+    std::map<std::string, Keeper*> keepers;
+    std::vector<std::unique_ptr<Node>> nodes;
+    std::vector<std::string> names;
+    BrokeringParticipant* broker = nullptr;
+    Brokered* init = nullptr;
+    for (const auto& [name, mode] : agents) {
+        names.push_back(name);
+        nodes.push_back(std::make_unique<Node>(name, [&keepers, name = name, mode = mode](Agent* a) {
+            a->addBehaviour(keepers[name] = new Keeper(a, name, mode));
+        }));
+        auto it = finish_at.find(name);
+        if (it != finish_at.end())
+            nodes.back()->at_ms(it->second, [&keepers, name = name] { keepers[name]->finishNow(); });
+    }
+    Node courtier("courtier", [&](Agent* a) {
+        a->languages().add(sl::language());
+        ProxyParticipant::Options o;
+        o.tick_ms = 0;
+        o.sub_timeout_ms = 200;
+        o.sub_result_timeout_ms = 2000;
+        a->addBehaviour(broker = new BrokeringParticipant(a, "courtier", o));
+        a->addBehaviour(new Collector(a, "courtier"));
+    });
+    Node alice("alice", [](Agent* a) { a->addBehaviour(new Collector(a, "alice")); });
+    alice.at_ms(10, [&] {
+        alice.addBehaviour(init = new Brokered(&alice, "alice", "courtier", namedAgents(names),
+                                               request("ouvre"), "init", 1000, 3000));
+    });
+    alice.at_ms(50, [&] { note("init", init->cancel() ? "cancel" : "cancel impossible"); });
+    alice.at_ms(3900, [&] { out.left = broker->pendingCount(); });
+
+    g_trace = &out.trace;
+    {
+        SimExecutor sim(options());
+        for (auto& n : nodes) sim.add(*n);
+        sim.add(courtier);
+        sim.add(alice);
+        sim.runUntil(at(4000));
+    }
+    g_trace = nullptr;
+    return out;
+}
+
+static void test_broker_cancel()
+{
+    std::cout << "\n--- Courtier : annulation qu'un agent ne confirme pas ---\n";
+    using C = Keeper::OnCancel;
+    {
+        const CancelRun r = broker_cancel({{"w", C::Refuse}}, {{"w", 100}});
+        if (std::getenv("GAGENT_TRACE")) std::cout << joined(r.trace);
+        same(joined(r.trace),
+             "12 init agree\n12 init targets w\n50 init cancel\n52 w refuse d'annuler\n"
+             "54 init annulation refusee\n100 w finit\n102 init reply w inform fait par w\n102 init fini\n",
+             "l'agent refuse d'annuler : CANCEL refusé (FAILURE), puis son résultat est relayé");
+        check(r.left == 0, "le courtier a fermé la conversation");
+    }
+    {
+        const CancelRun r = broker_cancel({{"w", C::Refuse}}, {{"w", 51}});
+        if (std::getenv("GAGENT_TRACE")) std::cout << joined(r.trace);
+        same(joined(r.trace),
+             "12 init agree\n12 init targets w\n50 init cancel\n51 w finit\n"
+             "53 init annulation refusee\n53 init reply w inform fait par w\n53 init fini\n",
+             "le résultat croise le CANCEL : CANCEL refusé, le résultat suit, rien n'est perdu");
+        check(r.left == 0, "le courtier a fermé la conversation");
+    }
+    {
+        const CancelRun r = broker_cancel({{"w1", C::Confirm}, {"w2", C::Refuse}}, {{"w2", 100}});
+        if (std::getenv("GAGENT_TRACE")) std::cout << joined(r.trace);
+        same(events(r.trace, "init"),
+             "agree | targets w1,w2 | cancel | annulation refusee | "
+             "brokering-failure w1 (failure-brokering w1 cancelled) | reply w2 inform fait par w2 | fini",
+             "un agent annule, l'autre non : CANCEL refusé, l'agent annulé est signalé, le résultat relayé");
+        check(r.left == 0, "le courtier a fermé la conversation");
+    }
+    {
+        const CancelRun r = broker_cancel({{"w1", C::Confirm}, {"w2", C::Confirm}}, {});
+        same(events(r.trace, "init"),
+             "agree | targets w1,w2 | cancel | annulation confirmee par courtier",
+             "tous les agents annulent : une seule confirmation");
+        check(r.left == 0, "le courtier a fermé la conversation");
+    }
+    {
+        // w ne répond pas au CANCEL (il le refuse, et son FAILURE est tout
+        // ce qu'il dira) : son résultat ne vient jamais.
+        const CancelRun r = broker_cancel({{"w", C::Refuse}}, {});
+        same(events(r.trace, "init"),
+             "agree | targets w | cancel | annulation refusee | "
+             "brokering-failure w (failure-brokering w timeout) | fini",
+             "annulation refusée puis pas de résultat : failure-brokering au délai du courtier");
+        check(events(r.trace, "alice").empty() && events(r.trace, "courtier").empty(),
+              "aucun message non réclamé");
+    }
+}
+
+// -- Recruiting : l'initiateur fait partie des agents choisis ------------------------------
+
+static void test_recruiting_self()
+{
+    std::cout << "\n--- Recruiting : l'initiateur parmi les agents choisis ---\n";
+    Trace trace;
+    Recruited* held = nullptr;
+    Keeper* own = nullptr;
+    Node w("w", [](Agent* a) { a->addBehaviour(new Worker(a, "w", Worker::Mood::Ok)); });
+    Node rec("recruteur", [](Agent* a) {
+        a->languages().add(sl::language());
+        ProxyParticipant::Options o;
+        o.tick_ms = 0;
+        a->addBehaviour(new RecruitingParticipant(a, "recruteur", o));
+    });
+    Node alice("alice", [](Agent* a) {
+        a->addBehaviour(new Worker(a, "alice", Worker::Mood::Ok));
+        a->addBehaviour(new Collector(a, "alice"));
+    });
+    // carol garde les demandes : son propre CANCEL doit aussi lui revenir.
+    Node carol("carol", [&](Agent* a) {
+        a->addBehaviour(own = new Keeper(a, "carol", Keeper::OnCancel::Confirm));
+        a->addBehaviour(new Collector(a, "carol"));
+    });
+    alice.at_ms(10, [&] {
+        alice.addBehaviour(new Recruited(&alice, "alice", "recruteur", namedAgents({"w", "alice"}),
+                                         request("ouvre"), "soi", 500));
+    });
+    carol.at_ms(100, [&] {
+        carol.addBehaviour(held = new Recruited(&carol, "carol", "recruteur", namedAgents({"carol"}),
+                                                request("garde"), "garde", 500));
+    });
+    carol.at_ms(150, [&] { note("garde", held->cancel() ? "cancel" : "cancel impossible"); });
+
+    g_trace = &trace;
+    {
+        SimExecutor sim(options());
+        for (Node* n : {&w, &rec, &alice, &carol}) sim.add(*n);
+        sim.runUntil(at(1000));
+    }
+    g_trace = nullptr;
+    if (std::getenv("GAGENT_TRACE")) std::cout << joined(trace);
+
+    same(events(trace, "soi"),
+         "agree | targets w,alice | reply alice inform ouvre fait par alice | "
+         "reply w inform ouvre fait par w | fini",
+         "l'initiateur reçoit sa propre réponse et celle de l'autre agent");
+    check(events(trace, "alice").find("recoit ouvre de recruteur") == 0,
+          "sa copie de l'acte est arrivée à son RequestParticipant");
+    same(events(trace, "garde"),
+         "agree | targets carol | reply carol agree  | cancel | annulation confirmee par carol",
+         "demande gardée par soi-même : AGREE reçu, CANCEL remis au participant, confirmation reçue");
+    check(events(trace, "carol").find("annule") != std::string::npos, "son participant a traité le CANCEL");
+    check(own && own->pendingCount() == 0, "plus aucune demande gardée");
+}
+
 int main()
 {
     std::cout << "=== Brokering et Recruiting ===\n";
@@ -675,6 +878,8 @@ int main()
     test_reply_to();
     test_brokering();
     test_recruiting();
+    test_broker_cancel();
+    test_recruiting_self();
     std::cout << "\nRésultat : " << g_ok << " OK, " << g_fail << " FAIL\n";
     return g_fail > 0 ? 1 : 0;
 }

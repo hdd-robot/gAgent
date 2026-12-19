@@ -156,6 +156,7 @@ struct Recorder : Base {
     std::string garbage;                 // contenu envoyé à la place du contenu normal
     std::string language = "fipa-sl";
     std::string reply_to;
+    std::string reply_by;
     Recorder(Node* ag, std::string tag_, sl::Node action, sl::Node condition,
              int timeout_ms = 1000, int result_timeout_ms = 0, const std::string& target = "bob")
         : Base(ag, ag->name, target, std::move(action), std::move(condition), "",
@@ -166,6 +167,7 @@ struct Recorder : Base {
         if (!garbage.empty()) req.setContent(garbage);
         req.setLanguage(language);
         if (!reply_to.empty()) req.addReplyTo(AgentIdentifier{reply_to});
+        if (!reply_by.empty()) req.setReplyBy(reply_by);
     }
     void handleAgree(const ACLMessage&) override            { note(tag, "agree"); }
     void handleInform(const ACLMessage& m) override         { note(tag, "inform " + m.getContent()); }
@@ -246,6 +248,9 @@ public:
     }
     void handleWithdrawn(const ACLMessage& req) override {
         note(my_name_, "retire " + req.getSender().name);
+    }
+    void handleExpired(const ACLMessage& req) override {
+        note(my_name_, "expire " + req.getSender().name);
     }
 };
 
@@ -623,8 +628,9 @@ static void test_whenever()
 template <class Base>
 struct ViaProxy : Base {
     std::string tag;
-    ViaProxy(Agent* ag, std::string tag_, const ACLMessage& act)
-        : Base(ag, "alice", "courtier", namedAgents({"bob"}), act, 1000, 10000), tag(std::move(tag_)) {}
+    ViaProxy(Agent* ag, std::string tag_, const ACLMessage& act, int result_timeout_ms = 10000)
+        : Base(ag, "alice", "courtier", namedAgents({"bob"}), act, 1000, result_timeout_ms)
+        , tag(std::move(tag_)) {}
     void handleAgree(const ACLMessage&) override { note(tag, "agree"); }
     void handleTargets(const std::vector<AgentIdentifier>& t) override {
         note(tag, "targets " + std::to_string(t.size()));
@@ -633,11 +639,13 @@ struct ViaProxy : Base {
         note(tag, "reply " + target + " " + ACLMessage::performativeToString(r.getPerformative()) +
                       " " + r.getContent());
     }
-    void handleBrokeringFailure(const std::string& target, const ACLMessage&) override {
-        note(tag, "brokering-failure " + target);
+    void handleBrokeringFailure(const std::string& target, const ACLMessage& m) override {
+        note(tag, "brokering-failure " + target + " " + fipa::readReply(m).error.toString());
     }
     void handleAllReplies() override { note(tag, "fini"); }
     void handleTimeout() override    { note(tag, "timeout"); }
+    void handleCancelConfirmed(const ACLMessage& m) override { note(tag, "annulation confirmee par " + m.getSender().name); }
+    void handleCancelRefused(const ACLMessage&) override     { note(tag, "annulation refusee"); }
 };
 using Brokered  = ViaProxy<BrokeringInitiator>;
 using Recruited = ViaProxy<RecruitingInitiator>;
@@ -690,6 +698,219 @@ static void test_reply_to_and_broker()
         same(events(t, "bob"), "2000 fait (ouvrir porte) | 2000 fait (ouvrir volet)",
              "bob fait les actions quand la condition est vraie");
         same(events(t, "bilan"), "8000 gardees 0", "plus aucune demande gardée");
+    }
+}
+
+// -- 9. Courtier : durée, répétitions, annulation, abandon ----------------------------------------
+
+/** Un acte REQUEST_WHEN ou REQUEST_WHENEVER pour bob. */
+static ACLMessage guarded(P performative, const sl::Node& action, const sl::Node& condition)
+{
+    ACLMessage m(performative);
+    m.setContent(requestWhenContent(action, condition));
+    m.setLanguage(sl::FIPA_SL);
+    m.setProtocol(FIPA_REQUEST_WHEN);
+    return m;
+}
+
+/** Ajoute "courtier" (courtier et recruteur) au monde. */
+static void add_broker(World& w, int condition_timeout_ms = 0)
+{
+    w.add("courtier", [condition_timeout_ms](Agent* a) {
+        a->languages().add(sl::language());
+        ProxyParticipant::Options o;
+        o.tick_ms = 0;
+        o.sub_timeout_ms = 500;
+        o.sub_condition_timeout_ms = condition_timeout_ms;
+        a->addBehaviour(new BrokeringParticipant(a, "courtier", o));
+        a->addBehaviour(new RecruitingParticipant(a, "courtier", o));
+        a->addBehaviour(new Collector(a, "courtier"));
+    });
+}
+
+static void test_broker_guarded()
+{
+    std::cout << "\n--- 9. Courtier : durée, répétitions, annulation, abandon ---\n";
+    {
+        // La condition reste fausse 60 s : bien plus que les délais du courtier.
+        World w;
+        add_broker(w);
+        w.start<Brokered>(w.alice, 0, [&] {
+            return new Brokered(w.alice, "long", guarded(P::REQUEST_WHEN, act("ouvrir"), fact("jour")), 100000);
+        });
+        w.learn(60000, "jour");
+        const Trace t = w.run(70000);
+        same(events(t, "long"),
+             "20 agree | 20 targets 1 | 60020 reply bob inform " + done_of(act("ouvrir")) + " | 60020 fini",
+             "REQUEST_WHEN : pas de limite par défaut, le résultat est relayé après 60 s");
+        same(events(t, "bob"), "60000 fait (ouvrir porte)", "l'action est faite une fois");
+        same(events(t, "courtier"), "", "aucun message non réclamé chez le courtier");
+    }
+    {
+        // REQUEST_WHENEVER : chaque exécution est relayée ; alice annule à 3 s.
+        World w;
+        add_broker(w);
+        Brokered* b = nullptr;
+        w.start<Brokered>(w.alice, 0, [&] {
+            return new Brokered(w.alice, "repete", guarded(P::REQUEST_WHENEVER, act("ouvrir"), fact("jour")), 100000);
+        }, &b);
+        w.learn(1000, "jour");
+        w.learn(1500, "jour", false);
+        w.learn(2000, "jour");
+        w.alice->at_ms(3000, [&] { note("repete", b->cancel() ? "cancel" : "cancel impossible"); });
+        w.learn(3500, "jour", false);
+        w.learn(4000, "jour");
+        const Trace t = w.run(6000);
+        const std::string inform = "reply bob inform " + done_of(act("ouvrir"));
+        same(events(t, "repete"),
+             "20 agree | 20 targets 1 | 1020 " + inform + " | 2020 " + inform +
+             " | 3000 cancel | 3040 annulation confirmee par courtier",
+             "REQUEST_WHENEVER : chaque INFORM est relayé, puis le CANCEL d'alice est confirmé");
+        same(events(t, "bob"), "1000 fait (ouvrir porte) | 2000 fait (ouvrir porte) | 3020 retire courtier",
+             "le CANCEL est transmis à bob : la demande n'est plus gardée, l'action n'est plus refaite");
+        same(events(t, "bilan"), "6000 gardees 0", "plus aucune demande gardée");
+        same(events(t, "courtier"), "", "aucun message non réclamé chez le courtier");
+    }
+    {
+        // Le courtier abandonne au bout de 2 s : il envoie CANCEL à bob.
+        World w;
+        add_broker(w, 2000);
+        w.start<Brokered>(w.alice, 0, [&] {
+            return new Brokered(w.alice, "abandon", guarded(P::REQUEST_WHEN, act("ouvrir"), fact("jour")), 100000);
+        });
+        w.learn(5000, "jour");
+        const Trace t = w.run(8000);
+        same(events(t, "abandon"),
+             "20 agree | 20 targets 1 | 2060 brokering-failure bob (failure-brokering bob timeout) | 2060 fini",
+             "délai du courtier : failure-brokering, une fois le CANCEL confirmé par bob");
+        same(events(t, "bob"), "2040 retire courtier",
+             "bob a reçu le CANCEL : il ne garde plus la demande et ne fait pas l'action");
+        same(events(t, "bilan"), "8000 gardees 0", "plus aucune demande gardée");
+        same(events(t, "courtier"), "", "aucun message non réclamé chez le courtier");
+    }
+    {
+        // Abandon pendant l'action, que bob n'arrête pas : le CANCEL est
+        // refusé, le courtier attend de nouveau, et le résultat est relayé.
+        World w;
+        add_broker(w, 2000);
+        w.start<Brokered>(w.alice, 0, [&] {
+            return new Brokered(w.alice, "tard", guarded(P::REQUEST_WHEN, wait_ms(1000), fact("jour")), 100000);
+        });
+        w.learn(1500, "jour");
+        const Trace t = w.run(8000);
+        same(events(t, "tard"),
+             "20 agree | 20 targets 1 | 2520 reply bob inform " + done_of(wait_ms(1000)) + " | 2520 fini",
+             "abandon refusé par bob (action en cours) : le résultat arrive et il est relayé");
+        same(events(t, "bob"), "1500 fait (attendre 1000) | 2040 continue", "bob continue l'action");
+    }
+    {
+        // Par un recruteur, alice suit elle-même le REQUEST_WHENEVER.
+        World w;
+        add_broker(w);
+        Recruited* r = nullptr;
+        w.start<Recruited>(w.alice, 0, [&] {
+            return new Recruited(w.alice, "direct", guarded(P::REQUEST_WHENEVER, act("ouvrir"), fact("jour")), 100000);
+        }, &r);
+        w.learn(1000, "jour");
+        w.learn(1500, "jour", false);
+        w.learn(2000, "jour");
+        w.alice->at_ms(3000, [&] { note("direct", r->cancel() ? "cancel" : "cancel impossible"); });
+        const Trace t = w.run(5000);
+        const std::string inform = "reply bob inform " + done_of(act("ouvrir"));
+        same(events(t, "direct"),
+             "20 agree | 20 targets 1 | 30 reply bob agree  | 1010 " + inform + " | 2010 " + inform +
+             " | 3000 cancel | 3020 annulation confirmee par bob",
+             "par un recruteur : chaque INFORM arrive, la conversation dure jusqu'au CANCEL");
+        same(events(t, "bilan"), "5000 gardees 0", "plus aucune demande gardée");
+    }
+}
+
+// -- 9 bis. Acteur de l'action, fin de vie, INFORM sans AGREE ----------------------------------
+
+static void test_lifetime()
+{
+    std::cout << "\n--- 9 bis. Acteur de l'action, :reply-by, INFORM sans AGREE ---\n";
+    {
+        World w;
+        w.when(w.alice, 0, "autre", act("ouvrir", "porte", "carol"), fact("jour"));
+        w.when(w.carol, 0, "global", act("ouvrir", "porte", "bob@ailleurs"), sl::truth(true));
+        w.start<When>(w.mallory, 0, [&] {
+            return new When(w.mallory, "suite", sl::actionSequence(act("ouvrir"), act("ouvrir", "porte", "dave")),
+                            fact("jour"));
+        });
+        w.learn(500, "jour");
+        const Trace t = w.run(2000);
+        same(events(t, "autre"), "20 refuse (unexpected-actor carol)",
+             "l'action est celle d'un autre agent : REFUSE");
+        same(events(t, "global"), "20 agree | 20 inform " + done_of(act("ouvrir", "porte", "bob@ailleurs")),
+             "le nom global de l'agent est accepté");
+        same(events(t, "suite"), "20 refuse (unexpected-actor dave)",
+             "suite d'actions : un acteur étranger suffit à refuser");
+        same(events(t, "bob"), "10 fait (ouvrir porte)", "seule l'action de bob est faite");
+    }
+    {
+        // Demande gardée 2 s au plus ; la condition ne devient vraie qu'à 3 s.
+        World w;
+        w.start<When>(w.alice, 0, [&] {
+            auto* b = new When(w.alice, "bornee", act("ouvrir"), fact("jour"), 300);
+            b->reply_by = "+00000000T000002000";
+            return b;
+        });
+        w.start<When>(w.carol, 0, [&] {
+            auto* b = new When(w.carol, "a-temps", act("mesurer"), fact("nuit"), 300);
+            b->reply_by = "+00000000T000002000";
+            return b;
+        });
+        w.learn(1000, "nuit");
+        w.learn(3000, "jour");
+        std::size_t kept = 99;
+        w.bob->at_ms(2500, [&] { kept = w.guard->pendingCount(); });
+        const Trace t = w.run(5000);
+        same(events(t, "bob"), "1000 fait (mesurer porte) | 2010 expire alice",
+             ":reply-by passé avant la condition : la demande n'est plus gardée, l'action n'est pas faite");
+        check(kept == 0, "plus aucune demande gardée après l'échéance");
+        same(events(t, "bornee"), "20 agree", "l'initiateur a reçu l'AGREE ; :reply-by, plus long que 300 ms, est son délai");
+        check(events(t, "a-temps").find("1010 inform") != std::string::npos,
+              "une condition vraie avant l'échéance : l'action est faite");
+    }
+    {
+        // :reply-by plus court que la réponse : l'initiateur en tire son délai.
+        World w;
+        w.start<When>(w.alice, 0, [&] {
+            auto* b = new When(w.alice, "court", act("ouvrir"), fact("jour"), 5000, 0, "personne");
+            b->reply_by = "+00000000T000000200";
+            return b;
+        });
+        const Trace t = w.run(1000);
+        same(events(t, "court"), "200 timeout", ":reply-by donné : c'est le délai de la première réponse");
+    }
+    {
+        // Un participant qui envoie INFORM sans AGREE avant lui.
+        struct Terse : Behaviour {
+            ACLMessage req;
+            Terse(Agent* a) : Behaviour(a) { listen("terse"); }
+            void onStart() override { claim(messaging::MessageTemplate::forPerformatives({P::REQUEST_WHENEVER})); }
+            void inform() {
+                ACLMessage r = req.createReply(P::INFORM);
+                r.setSender(AgentIdentifier{"terse"});
+                r.setContent("fait");
+                this_agent->transport().send(req.getSender().name, r);
+            }
+            void action() override {
+                if (auto m = receive()) { req = *m; inform(); blockUntil(at(2000)); return; }
+                if (ms(now()) == 2000) inform();
+                block();
+            }
+            bool done() override { return false; }
+        };
+        World w;
+        w.add("terse", [](Agent* a) { a->addBehaviour(new Terse(a)); });
+        w.start<Whenever>(w.alice, 0, [&] {
+            return new Whenever(w.alice, "sans-agree", act("ouvrir", "porte", "terse"), fact("jour"), 1000, 0, "terse");
+        });
+        const Trace t = w.run(5000);
+        same(events(t, "sans-agree"), "20 inform fait | 2010 inform fait",
+             "REQUEST_WHENEVER : un INFORM sans AGREE lève le délai de la première réponse");
     }
 }
 
@@ -798,6 +1019,8 @@ int main()
     test_concurrent();
     test_whenever();
     test_reply_to_and_broker();
+    test_broker_guarded();
+    test_lifetime();
     test_threads();
     std::cout << "\nRésultat : " << g_ok << " OK, " << g_fail << " FAIL\n";
     return g_fail > 0 ? 1 : 0;

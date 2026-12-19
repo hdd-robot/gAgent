@@ -354,11 +354,143 @@ static void test_contract_net()
     same(trade({"p1"}, 5000, true, 0), "", "annulé avant l'envoi : rien ne part");
 }
 
+// -- :reply-to et CANCEL ---------------------------------------------------------
+
+/** Note tout message que personne ne réclame : "perf:expéditeur:contenu@instant ". */
+struct Ear : Behaviour {
+    std::string log;
+    Ear(Agent* a, const std::string& name) : Behaviour(a) { listen(name); }
+    void action() override {
+        while (auto m = receiveUnclaimed())
+            log += ACLMessage::performativeToString(m->getPerformative()) + ":" + m->getSender().name +
+                   ":" + m->getContent() + "@" + std::to_string(ms(now())) + " ";
+        block();
+    }
+    bool done() override { return false; }
+};
+
+static void test_cancel_reply_to()
+{
+    std::cout << "\n--- 9. :reply-to : la réponse à un CANCEL revient à celui qui annule ---\n";
+    {
+        // Request : les réponses vont à carol, la confirmation du CANCEL à boss.
+        struct Designating : Asker {
+            using Asker::Asker;
+            void prepareRequest(ACLMessage& r) override { r.addReplyTo(AgentIdentifier{"carol"}); }
+        };
+        for (OnCancel mode : {OnCancel::Confirm, OnCancel::ConfirmLater, OnCancel::Refuse}) {
+            Worker* w = nullptr; Designating* q = nullptr; Ear* ear = nullptr;
+            SimExecutor* simp = nullptr;
+            Node nw("worker", [&](Agent* a) { a->addBehaviour(w = new Worker(a, *simp, mode)); });
+            Node nc("carol",  [&](Agent* a) { a->addBehaviour(ear = new Ear(a, "carol")); });
+            Node nb("boss",   [&](Agent* a) { a->addBehaviour(q = new Designating(a, "never", 5000, 2000)); });
+            SimExecutor sim(options());
+            simp = &sim;
+            sim.add(nw); sim.add(nc); sim.add(nb);
+            sim.schedule(at(1000), [&] { q->cancel(); });
+            sim.runUntil(at(20'000));
+            if (mode == OnCancel::Confirm)
+                same(q->log, "cancelled:cancelled@1020 ", "Request : la confirmation revient à l'initiateur");
+            else if (mode == OnCancel::ConfirmLater)
+                same(q->log, "cancelled:arrêté@1520 ", "Request : la confirmation différée aussi");
+            else
+                same(q->log, "cancel-refused@1020 timeout@3020 ", "Request : le refus du CANCEL aussi");
+            same(ear->log, "agree:worker:@20 ", "carol, désignée par :reply-to, ne reçoit que l'AGREE");
+        }
+    }
+    {
+        // Contract Net : boss lance un CFP dont les réponses vont à carol,
+        // puis annule, avant et après l'attribution.
+        for (bool accepted : {false, true}) {
+            Seller* seller = nullptr; Ear *boss = nullptr, *carol = nullptr;
+            SimExecutor* simp = nullptr;
+            Node p1("p1", [&](Agent* a) { a->addBehaviour(seller = new Seller(a, *simp, "p1", 5000, true)); });
+            Node nc("carol", [&](Agent* a) { a->addBehaviour(carol = new Ear(a, "carol")); });
+            Node nb("boss",  [&](Agent* a) { a->addBehaviour(boss = new Ear(a, "boss")); });
+            SimExecutor sim(options());
+            simp = &sim;
+            sim.add(p1); sim.add(nc); sim.add(nb);
+            auto send = [&](Perf p, bool reply_to) {
+                ACLMessage m(p);
+                m.setSender(AgentIdentifier{"boss"});
+                m.addReceiver(AgentIdentifier{"p1"});
+                m.setConversationId("cnp-boss-1");
+                m.setProtocol("fipa-contract-net");
+                m.setReplyWith(p == Perf::CANCEL ? "annule" : "");
+                if (reply_to) m.addReplyTo(AgentIdentifier{"carol"});
+                nb.transport().send("p1", m);
+            };
+            sim.schedule(at(0), [&] { send(Perf::CFP, true); });
+            if (accepted) sim.schedule(at(100), [&] { send(Perf::ACCEPT_PROPOSAL, false); });
+            sim.schedule(at(1000), [&] { send(Perf::CANCEL, false); });
+            sim.runUntil(at(20'000));
+            same(boss->log, "inform:p1:cancelled@1020 ",
+                 accepted ? "Contract Net, tâche en cours : la confirmation revient à celui qui annule"
+                          : "Contract Net, avant l'attribution : la confirmation revient à celui qui annule");
+            same(carol->log, "propose:p1:@20 ", "carol, désignée par le CFP, ne reçoit que l'offre");
+            check(seller->done(), "le participant a fini");
+        }
+    }
+}
+
+// -- :reply-by -------------------------------------------------------------------
+
+static void test_reply_by()
+{
+    std::cout << "\n--- 9 bis. :reply-by : échéance d'une demande différée ---\n";
+    struct Dated : Asker {
+        std::string by;
+        Dated(Agent* a, const std::string& content, std::string by_, int agree_ms, int result_ms)
+            : Asker(a, content, agree_ms, result_ms), by(std::move(by_)) {}
+        void prepareRequest(ACLMessage& r) override { r.setReplyBy(by); }
+    };
+    struct Noting : Worker {
+        std::string expired;
+        using Worker::Worker;
+        void handleExpired(const ACLMessage& q) override {
+            expired += q.getContent() + "@" + std::to_string(ms(now())) + " ";
+        }
+    };
+    auto run = [](const std::string& content, const std::string& by, int agree_ms, std::string& expired,
+                  int& late, std::size_t& pending) {
+        Noting* w = nullptr; Dated* q = nullptr; SimExecutor* simp = nullptr;
+        Node nw("worker", [&](Agent* a) { a->addBehaviour(w = new Noting(a, *simp)); });
+        Node nb("boss",   [&](Agent* a) { a->addBehaviour(q = new Dated(a, content, by, agree_ms, 3000)); });
+        SimExecutor sim(options());
+        simp = &sim;
+        sim.add(nw); sim.add(nb);
+        sim.runUntil(at(60'000));
+        expired = w->expired; late = w->late; pending = w->pendingCount();
+        return q->log;
+    };
+    std::string expired; int late = 0; std::size_t pending = 9;
+    // Travail de 5 s, réponse voulue sous 2 s : le participant abandonne à 2010 ms.
+    same(run("long 5000", "+00000000T000002000", 5000, expired, late, pending), "agree@20 timeout@3020 ",
+         "l'initiateur n'a pas de résultat");
+    same(expired, "long 5000@2010 ", "le participant abandonne la demande à l'échéance");
+    check(late == 1 && pending == 0, "respond() après l'échéance rend faux ; plus rien n'est gardé");
+    // Travail de 1 s : il finit avant l'échéance.
+    same(run("long 1000", "+00000000T000002000", 5000, expired, late, pending), "agree@20 inform:long-done@1020 ",
+         "réponse avant l'échéance : rien ne change");
+    check(expired.empty() && late == 0 && pending == 0, "aucun abandon");
+    // :reply-by plus court que le délai d'AGREE donné : il le remplace.
+    Asker* q = nullptr;
+    struct Short : Asker {
+        using Asker::Asker;
+        void prepareRequest(ACLMessage& r) override { r.setReplyBy("+00000000T000000300"); }
+    };
+    Node nb("boss", [&](Agent* a) { a->addBehaviour(q = new Short(a, "x", 5000, 5000, "personne")); });
+    SimExecutor sim(options());
+    sim.add(nb);
+    sim.runUntil(at(10'000));
+    same(q->log, "timeout@300 ", "initiateur : :reply-by est le délai de la première réponse");
+}
+
 // -- Temps réel -----------------------------------------------------------------
 
 static void test_threads()
 {
-    std::cout << "\n--- 9. Autres threads, temps réel ---\n";
+    std::cout << "\n--- 10. Autres threads, temps réel ---\n";
     constexpr int N = 60;
 
     struct ThreadedWorker : RequestParticipant {
@@ -426,6 +558,8 @@ int main()
     std::cout << "=== test_deferred_reply ===\n";
     test_request();
     test_contract_net();
+    test_cancel_reply_to();
+    test_reply_by();
     test_threads();
     std::cout << "\n=== " << g_ok << " OK, " << g_fail << " FAIL ===\n";
     return g_fail == 0 ? 0 : 1;

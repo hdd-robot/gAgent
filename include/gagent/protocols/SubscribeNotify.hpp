@@ -133,6 +133,12 @@ public:
     virtual void handleRefuse(const ACLMessage& msg) {}
 
     /**
+     * Appelé si le publisher répond FAILURE, à la place de l'AGREE ou plus
+     * tard : il n'y aura pas, ou plus, de notification. L'abonnement finit.
+     */
+    virtual void handleFailure(const ACLMessage& /*msg*/) {}
+
+    /**
      * Évaluée à chaque réveil (et au plus tard toutes les cancelPollMs()).
      * Retourner true pour envoyer CANCEL et se désabonner.
      */
@@ -166,10 +172,11 @@ public:
 
             case State::SEND_SUBSCRIBE: {
                 if (conv_id_.empty()) conv_id_ = makeConversationId(this_agent, "snp", my_name_);
-                claim(messaging::MessageTemplate::conversation(conv_id_));
+                claim(messaging::MessageTemplate::conversationReplies(conv_id_, {ACLMessage::Performative::SUBSCRIBE}));
 
                 ACLMessage sub(ACLMessage::Performative::SUBSCRIBE);
                 sub.setSender(AgentIdentifier{my_name_});
+                sub.addReceiver(AgentIdentifier{publisher_});
                 sub.setContent(topic_);
                 if (!ontology_.empty()) sub.setOntology(ontology_);
                 sub.setConversationId(conv_id_);
@@ -198,12 +205,27 @@ public:
                         finish();
                         return;
                     }
+                    if (p == ACLMessage::Performative::FAILURE) {
+                        handleFailure(*opt);
+                        finish();
+                        return;
+                    }
+                    // Une notification arrivée avant l'AGREE est gardée.
+                    if (p == ACLMessage::Performative::INFORM) early_.push_back(*opt);
                 }
-                if (state_ == State::WAIT_NOTIFY) continue;
+                if (state_ == State::WAIT_NOTIFY) {
+                    for (const auto& m : early_) handleNotify(m);
+                    early_.clear();
+                    continue;
+                }
                 if (now() >= deadline_) {
                     std::cerr << "[SubscribeInitiator] timeout AGREE\n";
-                    finish();
-                    return;
+                    // Le publisher a peut-être pris l'abonnement : CANCEL,
+                    // pour qu'il ne notifie pas dans le vide.
+                    early_.clear();
+                    abandoned_ = true;
+                    sendCancel();
+                    continue;
                 }
                 blockUntil(deadline_);
                 return;
@@ -211,17 +233,17 @@ public:
 
             case State::WAIT_NOTIFY: {
                 while (auto opt = receive()) {
-                    if (opt->getPerformative() == ACLMessage::Performative::INFORM)
+                    const auto p = opt->getPerformative();
+                    if (p == ACLMessage::Performative::INFORM) {
                         handleNotify(*opt);
+                    } else if (p == ACLMessage::Performative::FAILURE) {
+                        handleFailure(*opt);   // l'abonnement est rompu
+                        finish();
+                        return;
+                    }
                 }
                 if (cancel_requested_ || shouldCancel()) {
-                    ACLMessage cancel(ACLMessage::Performative::CANCEL);
-                    cancel.setSender(AgentIdentifier{my_name_});
-                    cancel.setConversationId(conv_id_);
-                    cancel.setProtocol("fipa-subscribe");
-                    this_agent->transport().send(publisher_, cancel);
-                    deadline_ = now() + std::chrono::milliseconds(2000);
-                    state_ = State::WAIT_CANCEL_ACK;
+                    sendCancel();
                     continue;
                 }
                 if (cancel_poll_ms_ > 0) block(std::chrono::milliseconds(cancel_poll_ms_));
@@ -230,11 +252,16 @@ public:
             }
 
             case State::WAIT_CANCEL_ACK: {
-                if (auto opt = receive()) {
-                    if (opt->getPerformative() == ACLMessage::Performative::INFORM)
-                        handleNotify(*opt);   // dernier INFORM éventuel
-                    finish();
-                    return;
+                while (auto opt = receive()) {
+                    const bool inform = opt->getPerformative() == ACLMessage::Performative::INFORM;
+                    if (opt->getInReplyTo() == cancelTag()) {   // la confirmation
+                        // Son contenu, s'il y en a un, est le dernier message du publisher.
+                        if (inform && !abandoned_ && !opt->getContent().empty()) handleNotify(*opt);
+                        finish();
+                        return;
+                    }
+                    // Une notification qui a croisé le CANCEL.
+                    if (inform && !abandoned_) handleNotify(*opt);
                 }
                 if (now() >= deadline_) { finish(); return; }
                 blockUntil(deadline_);
@@ -253,6 +280,20 @@ private:
         sub_.close();
     }
 
+    std::string cancelTag() const { return "cancel-" + conv_id_; }
+
+    void sendCancel() {
+        ACLMessage cancel(ACLMessage::Performative::CANCEL);
+        cancel.setSender(AgentIdentifier{my_name_});
+        cancel.addReceiver(AgentIdentifier{publisher_});
+        cancel.setConversationId(conv_id_);
+        cancel.setReplyWith(cancelTag());
+        cancel.setProtocol("fipa-subscribe");
+        this_agent->transport().send(publisher_, cancel);
+        deadline_ = now() + std::chrono::milliseconds(2000);
+        state_ = State::WAIT_CANCEL_ACK;
+    }
+
     enum class State { SEND_SUBSCRIBE, WAIT_AGREE, WAIT_NOTIFY, WAIT_CANCEL_ACK };
 
     std::string my_name_;
@@ -265,9 +306,11 @@ private:
     State  state_   = State::SEND_SUBSCRIBE;
     bool   done_    = false;
     bool   cancel_requested_ = false;
+    bool   abandoned_        = false;   // CANCEL envoyé faute d'AGREE : plus rien n'est signalé
     std::string conv_id_;
     SubConversation sub_;
     time::TimePoint deadline_{};
+    std::vector<ACLMessage> early_;     // notifications reçues avant l'AGREE
 };
 
 
@@ -355,6 +398,16 @@ public:
 
         if (p == ACLMessage::Performative::SUBSCRIBE) {
             if (answeredNotUnderstood(this_agent, my_name_, msg)) return;
+            if (msg.getConversationId().empty()) {
+                // Rien ne relierait les notifications à cet abonnement, ni
+                // son CANCEL à lui seul.
+                ACLMessage refuse = msg.createReply(ACLMessage::Performative::REFUSE);
+                refuse.setSender(AgentIdentifier{my_name_});
+                refuse.setProtocol("fipa-subscribe");
+                refuse.setContent("conversation-id manquant");
+                sendReply(this_agent, msg, refuse);
+                return;
+            }
             bool accepted = handleSubscribe(msg);
             if (accepted) {
                 ACLMessage agree = msg.createReply(ACLMessage::Performative::AGREE);
@@ -379,15 +432,15 @@ public:
             }
 
         } else if (p == ACLMessage::Performative::CANCEL) {
+            // Le CANCEL est toujours confirmé (INFORM, :in-reply-to du
+            // CANCEL) ; le contenu est le dernier message de handleCancel(),
+            // s'il y en a un.
             std::string last = handleCancel(sender);
-            if (!last.empty()) {
-                ACLMessage inf(ACLMessage::Performative::INFORM);
-                inf.setSender(AgentIdentifier{my_name_});
-                inf.setContent(last);
-                inf.setConversationId(msg.getConversationId());
-                inf.setProtocol("fipa-subscribe");
-                sendReply(this_agent, msg, inf);
-            }
+            ACLMessage inf = msg.createReply(ACLMessage::Performative::INFORM);
+            inf.setSender(AgentIdentifier{my_name_});
+            inf.setContent(last);
+            inf.setProtocol("fipa-subscribe");
+            sendReply(this_agent, msg, inf);
             // Sans conversation-id : tous les abonnements de cet agent.
             const std::string conv = msg.getConversationId();
             for (auto it = subscriptions_.begin(); it != subscriptions_.end(); ) {

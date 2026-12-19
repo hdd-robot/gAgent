@@ -239,7 +239,9 @@ public:
             req.setConversationId(conv_id_);
 
             this_agent->transport().send(target_, req);
-            waitFor(timeout_ms_);
+            // :reply-by, s'il est donné, est le délai de la première réponse.
+            deadline_ = replyDeadline(req, now()).value_or(
+                now() + std::chrono::milliseconds(timeout_ms_));
             state_ = WAIT_RESPONSE;
         }
 
@@ -248,11 +250,14 @@ public:
             if (cancel_sent_ && msg.getInReplyTo() == cancelTag()) {
                 // Réponse au CANCEL, et non à la demande.
                 if (msg.getPerformative() == ACLMessage::Performative::INFORM) {
-                    handleCancelConfirmed(msg);
+                    // Abandon (setCancelOnTimeout) : c'est le délai qui finit.
+                    if (giving_up_) handleTimeout();
+                    else            handleCancelConfirmed(msg);
                     finish();
                     return;
                 }
                 cancel_sent_ = false;   // refusée : le résultat viendra
+                giving_up_   = false;
                 waitForResult();
                 handleCancelRefused(msg);
                 continue;
@@ -267,7 +272,10 @@ public:
             case ACLMessage::Performative::INFORM:
                 handleInform(msg);
                 if (!exchange_.repeats) { finish(); return; }
-                // REQUEST_WHENEVER : d'autres suivront, le délai repart
+                // REQUEST_WHENEVER : d'autres suivront, le délai repart. Un
+                // INFORM sans AGREE avant lui vaut accord : le délai de la
+                // première réponse ne court plus.
+                agreed_ = true;
                 if (!cancel_sent_) waitForResult();
                 break;
             case ACLMessage::Performative::REFUSE:
@@ -282,20 +290,20 @@ public:
         }
 
         if (cancel_requested_.exchange(false) && !cancel_sent_) {
-            ACLMessage c(ACLMessage::Performative::CANCEL);
-            c.setSender(AgentIdentifier{my_name_});
-            c.addReceiver(AgentIdentifier{target_});
-            c.setConversationId(conv_id_);
-            c.setReplyWith(cancelTag());
-            c.setProtocol(FIPA_REQUEST_WHEN);
-            if (!ontology_.empty()) c.setOntology(ontology_);
-            this_agent->transport().send(target_, c);
-            cancel_sent_ = true;
-            waitFor(cancel_timeout_ms_ < 0 ? timeout_ms_ : cancel_timeout_ms_);
+            giving_up_ = false;   // annulation demandée : elle l'emporte sur un abandon
+            sendCancel();
         }
 
         if (!deadline_) { block(); return; }
         if (now() >= *deadline_) {
+            if (cancel_on_timeout_ && !cancel_sent_) {
+                // Abandon : le participant garderait la demande. CANCEL,
+                // puis sa réponse est attendue avant handleTimeout().
+                giving_up_ = true;
+                sendCancel();
+                blockUntil(*deadline_);
+                return;
+            }
             handleTimeout();
             finish();
             return;
@@ -321,6 +329,17 @@ public:
 
     /** Délai de réponse à un CANCEL, compté depuis son envoi ; négatif (défaut) : timeout_ms. */
     void setCancelTimeout(int ms) { cancel_timeout_ms_ = ms; }
+
+    /**
+     * Quand un délai est dépassé (première réponse ou résultat), envoyer
+     * CANCEL au participant avant d'abandonner : sans lui, il garde la
+     * demande et fera l'action. La réponse au CANCEL est attendue (délai d'un
+     * CANCEL) : confirmée ou absente, handleTimeout() est appelé et la
+     * conversation finit ; refusée (l'action est en cours),
+     * handleCancelRefused() est appelé et le résultat est attendu de nouveau.
+     * Faux par défaut. Avant addBehaviour().
+     */
+    void setCancelOnTimeout(bool on) { cancel_on_timeout_ = on; }
 
     /**
      * Ouvre cette conversation au sein de 'parent' : elle sera annulée avec
@@ -368,7 +387,7 @@ protected:
     void ensureClaimed() {
         if (claimed_) return;
         claimed_ = true;
-        claim(messaging::MessageTemplate::conversation(conv_id_));
+        claim(messaging::MessageTemplate::conversationReplies(conv_id_, {exchange_.performative}));
     }
 
     /** Termine le behaviour et libère la conversation. */
@@ -392,6 +411,19 @@ private:
 
     void waitFor(int ms) { deadline_ = now() + std::chrono::milliseconds(ms); }
 
+    void sendCancel() {
+        ACLMessage c(ACLMessage::Performative::CANCEL);
+        c.setSender(AgentIdentifier{my_name_});
+        c.addReceiver(AgentIdentifier{target_});
+        c.setConversationId(conv_id_);
+        c.setReplyWith(cancelTag());
+        c.setProtocol(FIPA_REQUEST_WHEN);
+        if (!ontology_.empty()) c.setOntology(ontology_);
+        this_agent->transport().send(target_, c);
+        cancel_sent_ = true;
+        waitFor(cancel_timeout_ms_ < 0 ? timeout_ms_ : cancel_timeout_ms_);
+    }
+
     /** Délai du résultat ; avant l'AGREE, celui de la première réponse reste. */
     void waitForResult() {
         if (!agreed_) return;
@@ -406,6 +438,8 @@ private:
     SubConversation   sub_;
     bool              claimed_ = false;
     bool              agreed_  = false;
+    bool              cancel_on_timeout_ = false;
+    bool              giving_up_ = false;   // le CANCEL en cours suit un délai dépassé
     std::atomic<bool> done_{false};
     std::atomic<bool> cancel_requested_{false};
     std::atomic<bool> cancel_sent_{false};
@@ -481,6 +515,18 @@ public:
             sendReady();
         }
 
+        // Fin de vie : une demande dont l'échéance (:reply-by) est passée
+        // avant que sa condition soit vraie n'est plus gardée.
+        for (std::size_t i = 0; i < pending_.size();) {
+            Pending& e = pending_[i];
+            if (e.running || !e.expires || now() < *e.expires) { ++i; continue; }
+            const ACLMessage request = e.request;
+            drop(request.getConversationId());
+            LOG_JSON("request_expired", {"agent", my_name_}, {"from", request.getSender().name},
+                     {"conv", request.getConversationId()});
+            handleExpired(request);
+        }
+
         // Conditions : toutes après conditionChanged(), sinon celles dont la
         // période est écoulée ; dans l'ordre d'arrivée des demandes.
         const bool changed = changed_.exchange(false);
@@ -495,9 +541,11 @@ public:
         sendReady();   // réponses données dans performAction()
 
         std::optional<time::TimePoint> next;
-        if (poll_ms_ > 0)
-            for (const Pending& e : pending_)
-                if (!e.running && (!next || e.next_poll < *next)) next = e.next_poll;
+        for (const Pending& e : pending_) {
+            if (e.running) continue;
+            if (poll_ms_ > 0 && (!next || e.next_poll < *next)) next = e.next_poll;
+            if (e.expires && (!next || *e.expires < *next))     next = *e.expires;
+        }
         if (next) blockUntil(*next);
         else      block();
     }
@@ -602,6 +650,14 @@ public:
      */
     virtual void handleWithdrawn(const ACLMessage& /*req*/) {}
 
+    /**
+     * L'échéance (:reply-by) de la demande est passée avant que sa condition
+     * soit vraie : elle n'est plus gardée, rien n'est répondu. Pour un
+     * REQUEST_WHENEVER, l'échéance vaut aussi entre deux exécutions. Une
+     * action en cours va à son terme.
+     */
+    virtual void handleExpired(const ACLMessage& /*req*/) {}
+
 protected:
     /**
      * Demandes du protocole ; à défaut d'un autre preneur, celles sans champ
@@ -629,6 +685,7 @@ private:
         bool                      running  = false;   // performAction() appelée, résultat attendu
         bool                      held     = false;   // REQUEST_WHENEVER : la condition était vraie
         time::TimePoint           next_poll{};
+        std::optional<time::TimePoint> expires;       // fin de vie (:reply-by)
         std::optional<ACLMessage> stop_after;         // CANCEL à confirmer après le résultat
     };
 
@@ -637,6 +694,26 @@ private:
         r.setLanguage(sl::FIPA_SL);
         r.setContent(sl::print(content));
         return r;
+    }
+
+    /**
+     * Le nom d'un agent autre que celui-ci chargé d'une action de
+     * l'expression (action simple, suite ou choix), ou nullopt. Le nom court
+     * et le nom global (bob@plateforme) désignent le même agent.
+     */
+    std::optional<std::string> foreignActor(const sl::Node& action) const {
+        if (action.kind == sl::Node::Kind::Action) {
+            if (action.children.empty()) return std::nullopt;
+            const auto who = sl::asAgent(action.children[0]);
+            if (!who) return std::nullopt;   // variable ou autre terme : à l'application
+            const std::string name = who->name.substr(0, who->name.find('@'));
+            if (name == my_name_) return std::nullopt;
+            return who->name;
+        }
+        for (const auto& part : action.children)
+            if (part.isAction())
+                if (auto other = foreignActor(part)) return other;
+        return std::nullopt;
     }
 
     Pending* find(const std::string& conv) {
@@ -667,7 +744,7 @@ private:
         if (answeredNotUnderstood(this_agent, my_name_, msg)) return;
         std::string why;
         std::optional<RequestWhen> content;
-        if (!msg.getLanguage().empty() && msg.getLanguage() != sl::FIPA_SL) {
+        if (!msg.getLanguage().empty() && !sl::isLanguageName(msg.getLanguage())) {
             why = "(unsupported-language " + msg.getLanguage() + ")";
         } else {
             content = readRequestWhenContent(msg.getContent(), &why);
@@ -693,6 +770,11 @@ private:
             LOG_JSON("request_duplicate", {"agent", my_name_}, {"conv", conv});
             return;   // déjà gardée
         }
+        // L'action est celle d'un autre agent : ce n'est pas à nous de la faire.
+        if (const auto actor = foreignActor(content->action)) {
+            answer(msg, ACLMessage::Performative::REFUSE, "(unexpected-actor " + *actor + ")");
+            return;
+        }
         why.clear();
         if (!acceptRequest(msg, *content, why)) {
             answer(msg, ACLMessage::Performative::REFUSE, why);
@@ -707,6 +789,7 @@ private:
         e.content   = std::move(*content);
         e.whenever  = msg.getPerformative() == ACLMessage::Performative::REQUEST_WHENEVER;
         e.next_poll = now() + std::chrono::milliseconds(poll_ms_);
+        e.expires   = replyDeadline(msg, now());
         pending_.push_back(std::move(e));
         count_ = pending_.size();
         evaluate(pending_.back());
@@ -738,8 +821,10 @@ private:
                 std::lock_guard<std::mutex> lk(m_);
                 cancelled = cancelled_.erase(conv) != 0;
             }
+            // Un résultat va aux agents que la demande désigne ; une
+            // annulation confirmée, à celui qui a envoyé le CANCEL.
             if (r.reply.getReceivers().empty())
-                for (auto& a : r.request.replyDestinations()) r.reply.addReceiver(std::move(a));
+                for (auto& a : r.to.replyDestinations()) r.reply.addReceiver(std::move(a));
             if (r.reply.getProtocol().empty()) r.reply.setProtocol(r.request.getProtocol());
             r.reply.setSender(AgentIdentifier{my_name_});
             r.reply.setConversationId(conv);
@@ -752,7 +837,7 @@ private:
             std::optional<ACLMessage> stop;
             if (again) stop = e->stop_after;
             if (e && (!again || stop)) { drop(conv); e = nullptr; }
-            sendReply(this_agent, r.request, r.reply);
+            sendReply(this_agent, r.to, r.reply);
             if (stop) {   // annulée pendant l'action : elle n'est pas refaite
                 answer(*stop, ACLMessage::Performative::INFORM, "cancelled");
                 continue;

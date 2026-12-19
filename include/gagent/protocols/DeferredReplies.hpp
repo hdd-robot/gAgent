@@ -9,6 +9,11 @@
  * Une annulation confirmée se distingue d'un résultat par :in-reply-to, qui
  * reprend le :reply-with du CANCEL. Un résultat déposé après un CANCEL reste
  * donc un résultat.
+ *
+ * Une réponse prête dit à quel message elle répond (Ready::to) : la demande
+ * pour un résultat, le CANCEL pour une annulation confirmée. Elle part vers
+ * les agents que ce message désigne (sendReply()) : la confirmation revient à
+ * celui qui annule, même si la demande portait un :reply-to.
  */
 
 #ifndef GAGENT_PROTOCOLS_DEFERREDREPLIES_HPP_
@@ -32,6 +37,8 @@ public:
     struct Ready {
         ACLMessage request;
         ACLMessage reply;
+        ACLMessage to;                  ///< le message auquel `reply` répond : la demande, ou son CANCEL
+        bool       cancelled = false;   ///< `reply` confirme une annulation
     };
 
     /** Ouvre une demande ; faux si sa conversation est déjà ouverte. */
@@ -44,6 +51,18 @@ public:
     void forget(const std::string& conv) {
         std::lock_guard<std::mutex> lk(m_);
         entries_.erase(conv);
+    }
+
+    /**
+     * Abandonne une demande dont l'échéance est passée ; faux si elle est
+     * inconnue ou a déjà sa réponse (elle partira).
+     */
+    bool expire(const std::string& conv) {
+        std::lock_guard<std::mutex> lk(m_);
+        auto it = entries_.find(conv);
+        if (it == entries_.end() || it->second.answered) return false;
+        entries_.erase(it);
+        return true;
     }
 
     /** Note un CANCEL ; faux si la demande est inconnue ou a déjà sa réponse. */
@@ -68,7 +87,7 @@ public:
         auto it = entries_.find(conv);
         if (it == entries_.end() || it->second.answered) return false;
         it->second.answered = true;
-        ready_.emplace_back(conv, std::move(reply));
+        ready_.push_back({conv, std::move(reply), false});
         return true;
     }
 
@@ -80,7 +99,7 @@ public:
         ACLMessage reply = it->second.cancel->createReply(ACLMessage::Performative::INFORM);
         reply.setContent(content);
         it->second.answered = true;
-        ready_.emplace_back(conv, std::move(reply));
+        ready_.push_back({conv, std::move(reply), true});
         return true;
     }
 
@@ -88,10 +107,13 @@ public:
     std::vector<Ready> takeReady() {
         std::lock_guard<std::mutex> lk(m_);
         std::vector<Ready> out;
-        for (auto& [conv, reply] : ready_) {
-            auto it = entries_.find(conv);
+        for (auto& w : ready_) {
+            auto it = entries_.find(w.conv);
             if (it == entries_.end()) continue;   // forget() entre-temps
-            out.push_back({std::move(it->second.request), std::move(reply)});
+            Entry& e = it->second;
+            const bool cancelled = w.cancelled && e.cancel;
+            ACLMessage to = cancelled ? *e.cancel : e.request;
+            out.push_back({std::move(e.request), std::move(w.reply), std::move(to), cancelled});
             entries_.erase(it);
         }
         ready_.clear();
@@ -111,9 +133,15 @@ private:
         bool                      answered = false;
     };
 
-    mutable std::mutex                               m_;
-    std::map<std::string, Entry>                     entries_;
-    std::vector<std::pair<std::string, ACLMessage>>  ready_;
+    struct Waiting {
+        std::string conv;
+        ACLMessage  reply;
+        bool        cancelled = false;
+    };
+
+    mutable std::mutex           m_;
+    std::map<std::string, Entry> entries_;
+    std::vector<Waiting>         ready_;
 };
 
 } // namespace protocols

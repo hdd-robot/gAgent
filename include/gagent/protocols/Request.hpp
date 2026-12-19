@@ -108,6 +108,8 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <map>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -203,7 +205,9 @@ public:
             req.setConversationId(conv_id_);
 
             this_agent->transport().send(target_, req);
-            deadline_ = now() + std::chrono::milliseconds(timeout_ms_);
+            // :reply-by, s'il est donné, est le délai de la première réponse.
+            deadline_ = replyDeadline(req, now()).value_or(
+                now() + std::chrono::milliseconds(timeout_ms_));
             state_ = WAIT_RESPONSE;
         }
 
@@ -343,7 +347,7 @@ protected:
     void ensureClaimed() {
         if (claimed_) return;
         claimed_ = true;
-        claim(messaging::MessageTemplate::conversation(conv_id_));
+        claim(messaging::MessageTemplate::conversationReplies(conv_id_, {exchange_.performative}));
     }
 
     /** Termine le behaviour et libère la conversation. */
@@ -431,10 +435,16 @@ public:
     void action() override {
         ensureClaimed();
         sendReady();
+        expire();
         auto opt = receive();
         if (!opt) {
-            if (tick_ms_ > 0) block(std::chrono::milliseconds(tick_ms_));
-            else              block();
+            // Réveil au rythme de tick_ms, et à la prochaine échéance.
+            std::optional<time::TimePoint> next;
+            if (tick_ms_ > 0) next = now() + std::chrono::milliseconds(tick_ms_);
+            for (const auto& e : expiries_)
+                if (!next || e.second.first < *next) next = e.second.first;
+            if (next) blockUntil(*next);
+            else      block();
             return;
         }
         const ACLMessage& msg = *opt;
@@ -467,6 +477,8 @@ public:
             ACLMessage agree = msg.createReply(ACLMessage::Performative::AGREE);
             agree.setSender(AgentIdentifier{my_name_});
             sendReply(this_agent, msg, agree);
+            // :reply-by : passé cette échéance, plus personne n'attend la réponse.
+            if (const auto by = replyDeadline(msg, now())) expiries_[conv] = {*by, msg};
             handleDeferred(msg);
             return;
         }
@@ -559,6 +571,13 @@ public:
     virtual bool handleCancel(const ACLMessage& /*cancel*/) { return false; }
 
     /**
+     * L'échéance (:reply-by) d'une demande différée est passée sans
+     * réponse : la demande est abandonnée, respond() rendra faux. À
+     * l'application d'arrêter le travail.
+     */
+    virtual void handleExpired(const ACLMessage& /*req*/) {}
+
+    /**
      * Appelé avant handleRequest() (pas pour une demande différée, qui
      * envoie toujours AGREE).
      *
@@ -603,12 +622,30 @@ private:
         for (auto& r : deferred_.takeReady()) {
             const std::string conv = r.request.getConversationId();
             unclaim(messaging::MessageTemplate::conversation(conv));
+            expiries_.erase(conv);
+            // Un résultat va aux agents que la demande désigne ; une
+            // annulation confirmée, à celui qui a envoyé le CANCEL.
             if (r.reply.getReceivers().empty())
-                for (auto& a : r.request.replyDestinations()) r.reply.addReceiver(std::move(a));
+                for (auto& a : r.to.replyDestinations()) r.reply.addReceiver(std::move(a));
             if (r.reply.getProtocol().empty())  r.reply.setProtocol(r.request.getProtocol());
             r.reply.setSender(AgentIdentifier{my_name_});
             r.reply.setConversationId(conv);
-            sendReply(this_agent, r.request, r.reply);
+            sendReply(this_agent, r.to, r.reply);
+        }
+    }
+
+    /** Abandonne les demandes différées dont l'échéance (:reply-by) est passée. */
+    void expire() {
+        for (auto it = expiries_.begin(); it != expiries_.end();) {
+            if (now() < it->second.first) { ++it; continue; }
+            const std::string conv = it->first;
+            const ACLMessage  req  = std::move(it->second.second);
+            it = expiries_.erase(it);
+            if (!deferred_.expire(conv)) continue;   // sa réponse est déposée : elle part
+            unclaim(messaging::MessageTemplate::conversation(conv));
+            LOG_JSON("request_expired", {"agent", my_name_}, {"from", req.getSender().name},
+                     {"conv", conv});
+            handleExpired(req);
         }
     }
 
@@ -625,6 +662,8 @@ private:
     std::string                           protocol_;
     std::vector<ACLMessage::Performative> opening_;   // performatives d'une demande
     DeferredReplies deferred_;
+    // Demandes différées qui portent une échéance : conversation -> (échéance, demande).
+    std::map<std::string, std::pair<time::TimePoint, ACLMessage>> expiries_;
 };
 
 } // namespace protocols

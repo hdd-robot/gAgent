@@ -276,7 +276,8 @@ static void test_goal()
     check(cancelled == 4 && topic->subscriberCount() == 1, "quatre conversations annulées ; l'abonnement de l'autre but reste");
     same(log.text, "server:CANCEL@120 boss:annulé@130 offre:annulé@130 autre:reçoit fait@5020 ",
          "Request et Propose confirmés ; la demande de l'autre but aboutit");
-    check(ended == 1 && ended_at == 2110 && left == 2,
+    // L'abonnement finit à la confirmation de son CANCEL ; la dernière est le CFP sans réponse.
+    check(ended == 1 && ended_at == 1110 && left == 2,
           "prévenu une fois, quand la dernière est finie (" + std::to_string(ended_at) + " ms) ; l'autre but continue");
     bool now_called = false;
     check(boss->subConversations()->cancel("inconnu", [&] { now_called = true; }) == 0 && now_called,

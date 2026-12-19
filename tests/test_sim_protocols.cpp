@@ -13,6 +13,7 @@
 #include <gagent/core/Behaviour.hpp>
 #include <gagent/core/Executor.hpp>
 #include <gagent/protocols/ContractNet.hpp>
+#include <gagent/protocols/Propose.hpp>
 #include <gagent/protocols/Request.hpp>
 #include <gagent/protocols/SubscribeNotify.hpp>
 
@@ -294,6 +295,269 @@ static void test_subscribe_same_agent()
 
 // -- Échéance d'une heure virtuelle ------------------------------------------
 
+// -- Échanges irréguliers : doublons, intrus, silences, soi-même -----------------
+
+using Perf = ACLMessage::Performative;
+static time::TimePoint at(std::int64_t t) { return time::fromMicros(t * 1000); }
+
+/** Agent écrit à la main : note tout ce qu'il reçoit, et répond par `on`. */
+struct Puppet : Behaviour {
+    std::string me, log;
+    std::function<void(Puppet&, const ACLMessage&)> on;
+    Puppet(Agent* a, std::string n) : Behaviour(a), me(std::move(n)) { listen(me); }
+    void onStart() override { claim(messaging::MessageTemplate::any()); }
+    void reply(const ACLMessage& to, Perf p, const std::string& content = "") {
+        ACLMessage r = to.createReply(p);
+        r.setSender(AgentIdentifier{me});
+        r.setContent(content);
+        this_agent->transport().send(to.getSender().name, r);
+    }
+    void action() override {
+        while (auto m = receive()) {
+            log += ACLMessage::performativeToString(m->getPerformative()) + "@" + std::to_string(ms(now())) + " ";
+            if (on) on(*this, *m);
+        }
+        block();
+    }
+    bool done() override { return false; }
+};
+
+static SimExecutor::Options sim_options()
+{
+    SimExecutor::Options o;
+    o.seed = 3;
+    o.default_link.delay = laws::constant(1ms);
+    return o;
+}
+
+static void test_irregular()
+{
+    std::cout << "\n--- Échanges irréguliers ---\n";
+    struct Buyer : ContractNetInitiator {
+        std::string log;
+        Buyer(Agent* a, int result_ms)
+            : ContractNetInitiator(a, "alice", cfp(), {AgentIdentifier{"p1"}, AgentIdentifier{"p2"}}, 500, result_ms) {}
+        static ACLMessage cfp() { ACLMessage c(Perf::CFP); c.setContent("tache"); return c; }
+        void note(const std::string& s) { log += s + "@" + std::to_string(ms(now())) + " "; }
+        std::vector<std::string> selectProposals(const std::vector<ACLMessage>& ps) override {
+            std::string s = "offres";
+            for (const auto& o : ps) s += ":" + o.getSender().name + "=" + o.getContent();
+            note(s);
+            return {"p2"};
+        }
+        void handleInform(const ACLMessage& m) override { note("inform:" + m.getSender().name); }
+        void handleResultTimeout(const std::string& who) override { note("delai:" + who); }
+        void handleCancelConfirmed(const ACLMessage& m) override { note("annule:" + m.getSender().name); }
+    };
+    {
+        // p1 propose deux fois, eve (pas invitée) propose aussi, p2 propose à 50 ms.
+        // Puis p1 (perdant) et eve envoient un résultat, p2 en envoie deux.
+        Puppet *p1 = nullptr, *p2 = nullptr, *eve = nullptr; Buyer* buyer = nullptr;
+        ACLMessage cfp_seen;
+        Node n1("p1", [&](Agent* a) {
+            a->addBehaviour(p1 = new Puppet(a, "p1"));
+            p1->on = [&](Puppet& me, const ACLMessage& m) {
+                if (m.getPerformative() == Perf::CFP) { cfp_seen = m; me.reply(m, Perf::PROPOSE, "100"); me.reply(m, Perf::PROPOSE, "100"); }
+                if (m.getPerformative() == Perf::REJECT_PROPOSAL) me.reply(m, Perf::INFORM, "intrus");
+            };
+        });
+        Node n2("p2", [&](Agent* a) {
+            a->addBehaviour(p2 = new Puppet(a, "p2"));
+            p2->on = [&](Puppet& me, const ACLMessage& m) {
+                if (m.getPerformative() == Perf::ACCEPT_PROPOSAL) { me.reply(m, Perf::INFORM, "fait"); me.reply(m, Perf::INFORM, "fait"); }
+            };
+        });
+        Node ne("eve", [&](Agent* a) { a->addBehaviour(eve = new Puppet(a, "eve")); });
+        Node na("alice", [&](Agent* a) { a->addBehaviour(buyer = new Buyer(a, 500)); });
+        SimExecutor sim(sim_options());
+        for (Node* n : {&n1, &n2, &ne, &na}) sim.add(*n);
+        sim.schedule(at(20), [&] { eve->reply(cfp_seen, Perf::PROPOSE, "1"); });
+        sim.schedule(at(50), [&] { p2->reply(cfp_seen, Perf::PROPOSE, "10"); });
+        sim.runUntil(at(5000));
+        check(buyer->log == "offres:p1=100:p2=10@51 inform:p2@53 ",
+              "Contract Net : une offre par invité, un résultat par gagnant (" + buyer->log + ")");
+        check(buyer->done(), "la négociation a fini");
+    }
+    {
+        // Le gagnant ne rend rien : délai du résultat, CANCEL, confirmation.
+        Puppet *p1 = nullptr, *p2 = nullptr; Buyer* buyer = nullptr;
+        auto offers = [](Puppet& me, const ACLMessage& m) {
+            if (m.getPerformative() == Perf::CFP)    me.reply(m, Perf::PROPOSE, "5");
+            if (m.getPerformative() == Perf::CANCEL) me.reply(m, Perf::INFORM, "cancelled");
+        };
+        Node n1("p1", [&](Agent* a) { a->addBehaviour(p1 = new Puppet(a, "p1")); p1->on = offers; });
+        Node n2("p2", [&](Agent* a) { a->addBehaviour(p2 = new Puppet(a, "p2")); p2->on = offers; });
+        Node na("alice", [&](Agent* a) { a->addBehaviour(buyer = new Buyer(a, 300)); });
+        SimExecutor sim(sim_options());
+        for (Node* n : {&n1, &n2, &na}) sim.add(*n);
+        sim.runUntil(at(5000));
+        check(buyer->log == "offres:p1=5:p2=5@2 delai:p2@302 annule:p2@304 ",
+              "gagnant muet : rappel du délai, CANCEL, annulation confirmée (" + buyer->log + ")");
+        check(p2->log == "cfp@1 accept-proposal@3 cancel@303 ", "le gagnant muet a reçu le CANCEL (" + p2->log + ")");
+        check(buyer->done(), "la négociation a fini");
+    }
+    {
+        // CFP et SUBSCRIBE sans conversation-id : refusés ; rien n'est avalé ensuite.
+        struct Part : ContractNetParticipant {
+            int cfps = 0;
+            using ContractNetParticipant::ContractNetParticipant;
+            ACLMessage prepareProposal(const ACLMessage&) override { ++cfps; ACLMessage p(Perf::PROPOSE); p.setContent("42"); return p; }
+            ACLMessage executeTask(const ACLMessage&) override { return ACLMessage(Perf::INFORM); }
+        };
+        struct Ear : Behaviour {
+            std::string log;
+            Ear(Agent* a) : Behaviour(a) { listen("bob"); }
+            void action() override {
+                while (auto m = receiveUnclaimed()) log += m->getContent() + "@" + std::to_string(ms(now())) + " ";
+                block();
+            }
+            bool done() override { return false; }
+        };
+        Part* part = nullptr; Ear* ear = nullptr; Puppet* eve = nullptr; Publisher* pub = nullptr;
+        Node nb("bob", [&](Agent* a) {
+            a->addBehaviour(ear = new Ear(a));
+            a->addBehaviour(part = new Part(a, "bob", 2000));
+        });
+        Node ns("sensor", [&](Agent* a) { a->addBehaviour(pub = new Publisher(a)); });
+        Node ne("eve", [&](Agent* a) { a->addBehaviour(eve = new Puppet(a, "eve")); });
+        SimExecutor sim(sim_options());
+        for (Node* n : {&nb, &ns, &ne}) sim.add(*n);
+        auto send = [&](const std::string& to, Perf p, const std::string& content, const std::string& conv) {
+            ACLMessage m(p);
+            m.setSender(AgentIdentifier{"eve"});
+            m.addReceiver(AgentIdentifier{to});
+            m.setContent(content);
+            m.setConversationId(conv);
+            ne.transport().send(to, m);
+        };
+        sim.schedule(at(10), [&] { send("bob", Perf::CFP, "tache", ""); });
+        sim.schedule(at(20), [&] { send("bob", Perf::INFORM, "apres", "x2"); });
+        sim.schedule(at(30), [&] { send("bob", Perf::CFP, "tache", "cnp-eve-1"); });
+        sim.schedule(at(40), [&] { send("sensor", Perf::SUBSCRIBE, "temperature", ""); });
+        sim.runUntil(at(1000));
+        check(eve->log == "refuse@12 propose@32 refuse@42 ",
+              "CFP puis SUBSCRIBE sans conversation-id : REFUSE ; le CFP suivant est servi (" + eve->log + ")");
+        check(ear->log == "apres@21 ", "le message non réclamé qui suit n'est pas avalé (" + ear->log + ")");
+        check(part->cfps == 1 && pub->subscribes == 0 && pub->subscriberCount() == 0,
+              "ni offre ni abonnement pour les demandes sans conversation-id");
+    }
+    {
+        // Un agent s'adresse à lui-même : sa demande va à son participant,
+        // la réponse à son initiateur ; de même pour un CANCEL.
+        struct Self : RequestInitiator {
+            std::string log;
+            Self(Agent* a, const std::string& content) : RequestInitiator(a, "solo", "solo", content, "", 500) {}
+            void note(const std::string& s) { log += s + "@" + std::to_string(ms(now())) + " "; }
+            void handleAgree(const ACLMessage&) override            { note("agree"); }
+            void handleInform(const ACLMessage& m) override         { note("inform:" + m.getContent()); }
+            void handleTimeout() override                           { note("timeout"); }
+            void handleCancelConfirmed(const ACLMessage&) override  { note("annule"); }
+        };
+        struct Own : RequestParticipant {
+            Own(Agent* a) : RequestParticipant(a, "solo", 0) {}
+            Decision decide(const ACLMessage& q) override { return q.getContent() == "garde" ? Decision::Defer : Decision::Reply; }
+            bool handleCancel(const ACLMessage& c) override { return confirmCancel(c.getConversationId()); }
+            ACLMessage handleRequest(const ACLMessage& q) override {
+                ACLMessage r = q.createReply(Perf::INFORM); r.setContent("fait"); return r;
+            }
+        };
+        Self *quick = nullptr, *kept = nullptr; Own* own = nullptr;
+        Node solo("solo", [&](Agent* a) {
+            a->addBehaviour(own = new Own(a));
+            a->addBehaviour(quick = new Self(a, "vite"));
+            a->addBehaviour(kept = new Self(a, "garde"));
+        });
+        SimExecutor sim(sim_options());
+        sim.add(solo);
+        sim.schedule(at(100), [&] { kept->cancel(); });
+        sim.runUntil(at(2000));
+        check(quick->log == "inform:fait@2 ", "à soi-même : la demande est servie, la réponse reçue (" + quick->log + ")");
+        check(kept->log == "agree@2 annule@102 ", "à soi-même, demande gardée puis annulée (" + kept->log + ")");
+        check(own->pendingCount() == 0, "plus aucune demande gardée");
+    }
+    {
+        // Abonnement : avis avant l'AGREE, FAILURE, publisher muet, CANCEL confirmé.
+        struct Watcher : SubscribeInitiator {
+            std::string log; bool stop = false;
+            Watcher(Agent* a, const std::string& publisher) : SubscribeInitiator(a, "moi", publisher, "t", "", 300) {}
+            void note(const std::string& s) { log += s + "@" + std::to_string(ms(now())) + " "; }
+            void handleNotify(const ACLMessage& m) override  { note("avis:" + m.getContent()); }
+            void handleFailure(const ACLMessage& m) override { note("echec:" + m.getContent()); }
+            bool shouldCancel() override { return stop; }
+        };
+        struct Quiet : SubscribeParticipant {
+            explicit Quiet(Agent* a) : SubscribeParticipant(a, "calme", 0) {}
+        };
+        Puppet *hasty = nullptr, *mute = nullptr; Watcher *w1 = nullptr, *w2 = nullptr, *w3 = nullptr;
+        Quiet* quiet = nullptr;
+        ACLMessage sub;
+        Node nh("presse", [&](Agent* a) {
+            a->addBehaviour(hasty = new Puppet(a, "presse"));
+            hasty->on = [&](Puppet& me, const ACLMessage& m) {
+                if (m.getPerformative() != Perf::SUBSCRIBE) return;
+                sub = m;
+                me.reply(m, Perf::INFORM, "tot");
+                me.reply(m, Perf::AGREE);
+            };
+        });
+        Node nm("muet", [&](Agent* a) { a->addBehaviour(mute = new Puppet(a, "muet")); });
+        Node nq("calme", [&](Agent* a) { a->addBehaviour(quiet = new Quiet(a)); });
+        Node me("moi", [&](Agent* a) {
+            a->addBehaviour(w1 = new Watcher(a, "presse"));
+            a->addBehaviour(w2 = new Watcher(a, "muet"));
+            a->addBehaviour(w3 = new Watcher(a, "calme"));
+        });
+        SimExecutor sim(sim_options());
+        for (Node* n : {&nh, &nm, &nq, &me}) sim.add(*n);
+        sim.schedule(at(100), [&] { hasty->reply(sub, Perf::FAILURE, "panne"); });
+        sim.schedule(at(200), [&] { w3->stop = true; w3->restart(); });
+        sim.runUntil(at(5000));
+        check(w1->log == "avis:tot@2 echec:panne@101 " && w1->done(),
+              "l'avis arrivé avant l'AGREE est gardé ; un FAILURE finit l'abonnement (" + w1->log + ")");
+        check(mute->log == "subscribe@1 cancel@301 " && w2->log.empty(),
+              "publisher muet : CANCEL au délai de l'AGREE, avec :receiver (" + mute->log + ")");
+        check(w3->log.empty() && w3->done() && quiet->subscriberCount() == 0,
+              "CANCEL toujours confirmé : l'abonné finit sans attendre, sans avis en trop");
+    }
+    {
+        // Propose : le CANCEL d'une offre revient au répondant même sans champ
+        // :protocol, et l'état des offres répondues ne grossit pas sans fin.
+        struct Yes : ProposeResponder {
+            using ProposeResponder::ProposeResponder;
+            Decision evaluateProposal(const ACLMessage&) override { return Decision::Accept; }
+        };
+        Yes* yes = nullptr; Puppet* asker = nullptr; Puppet* stray = nullptr;
+        Node nr("vendeur", [&](Agent* a) {
+            a->addBehaviour(yes = new Yes(a, "vendeur"));
+            // Ce qui n'est réclamé par personne arriverait ici.
+            a->addBehaviour(stray = new Puppet(a, "vendeur"));
+        });
+        Node na("client", [&](Agent* a) { a->addBehaviour(asker = new Puppet(a, "client")); });
+        SimExecutor sim(sim_options());
+        sim.add(nr); sim.add(na);
+        auto say = [&](Perf p, const std::string& conv, bool protocol) {
+            ACLMessage m(p);
+            m.setSender(AgentIdentifier{"client"});
+            m.addReceiver(AgentIdentifier{"vendeur"});
+            m.setConversationId(conv);
+            if (protocol) m.setProtocol(FIPA_PROPOSE);
+            asker->this_agent->transport().send("vendeur", m);
+        };
+        sim.schedule(at(10), [&] { say(Perf::PROPOSE, "offre-1", true); });
+        sim.schedule(at(20), [&] { say(Perf::CANCEL, "offre-1", false); });
+        const int many = static_cast<int>(Yes::MAX_ANSWERED) + 500;
+        sim.schedule(at(100), [&] {
+            for (int i = 0; i < many; ++i) say(Perf::PROPOSE, "serie-" + std::to_string(i), true);
+        });
+        sim.runUntil(at(1000));
+        check(asker->log.rfind("accept-proposal@12 failure@22 ", 0) == 0 && stray->log.empty(),
+              "CANCEL sans :protocol : traité par le répondant (offre acceptée, annulation refusée)");
+        check(yes->knownCount() == Yes::MAX_ANSWERED,
+              "état des offres répondues borné (" + std::to_string(yes->knownCount()) + " après "
+                  + std::to_string(many + 1) + " offres)");
+    }
+}
+
 static void test_long_deadline()
 {
     std::cout << "\n--- Échéance longue en temps virtuel ---\n";
@@ -317,6 +581,7 @@ int main()
     test_contract_net();
     test_subscribe();
     test_subscribe_same_agent();
+    test_irregular();
     test_long_deadline();
     std::cout << "\n=== " << g_ok << " OK, " << g_fail << " FAIL ===\n";
     return g_fail == 0 ? 0 : 1;

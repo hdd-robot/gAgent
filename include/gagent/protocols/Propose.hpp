@@ -61,7 +61,9 @@
 #include <gagent/protocols/Reply.hpp>
 #include <gagent/protocols/SubConversations.hpp>
 
+#include <algorithm>
 #include <chrono>
+#include <deque>
 #include <map>
 #include <string>
 
@@ -233,7 +235,7 @@ private:
     void ensureClaimed() {
         if (claimed_) return;
         claimed_ = true;
-        claim(messaging::MessageTemplate::conversation(conv_id_));
+        claim(messaging::MessageTemplate::conversationReplies(conv_id_, {ACLMessage::Performative::PROPOSE}));
     }
     void finish() {
         done_  = true;
@@ -334,7 +336,7 @@ public:
             switch (evaluateProposal(*m)) {
             case Decision::Accept: reply(*m, true,  replyContent(*m, true));  break;
             case Decision::Reject: reply(*m, false, replyContent(*m, false)); break;
-            case Decision::Defer:  pending_[conv] = *m; status_[conv] = Status::Pending; break;
+            case Decision::Defer:  pending_[conv] = *m; remember(conv, Status::Pending); break;
             }
         } else if (m->getPerformative() == ACLMessage::Performative::CANCEL) {
             auto st = status_.count(conv) ? status_[conv] : Status::Unknown;
@@ -358,7 +360,37 @@ private:
         r.setProtocol(FIPA_PROPOSE);
         if (!content.empty()) r.setContent(content);
         sendReply(this_agent, proposal, r);
-        status_[proposal.getConversationId()] = accept ? Status::Accepted : Status::Rejected;
+        remember(proposal.getConversationId(), accept ? Status::Accepted : Status::Rejected);
+    }
+
+    /** Le CANCEL d'une offre, même sans champ :protocol. */
+    static messaging::MessageTemplate cancelRule(const std::string& conv) {
+        auto t = messaging::MessageTemplate::conversation(conv);
+        t.performatives = {ACLMessage::Performative::CANCEL};
+        return t;
+    }
+
+    /**
+     * Note l'état d'une offre. Les offres déjà répondues ne sont gardées que
+     * pour qualifier un CANCEL tardif : au-delà de MAX_ANSWERED, la plus
+     * ancienne est oubliée (un CANCEL la trouvera alors Unknown).
+     */
+    void remember(const std::string& conv, Status st) {
+        if (conv.empty()) return;
+        if (!status_.count(conv)) claim(cancelRule(conv));
+        status_[conv] = st;
+        if (st == Status::Pending) return;
+        answered_.push_back(conv);
+        while (answered_.size() > MAX_ANSWERED) {
+            const std::string old = answered_.front();
+            answered_.pop_front();
+            auto it = status_.find(old);
+            // Rouverte depuis (même identifiant, nouvelle offre en attente) : gardée.
+            if (it == status_.end() || it->second == Status::Pending) continue;
+            if (std::find(answered_.begin(), answered_.end(), old) != answered_.end()) continue;
+            status_.erase(it);
+            unclaim(cancelRule(old));
+        }
     }
 
     void ensureClaimed() {
@@ -375,6 +407,13 @@ private:
     bool        claimed_ = false;
     std::map<std::string, ACLMessage> pending_;   // offres différées
     std::map<std::string, Status>     status_;    // état connu de chaque offre
+    std::deque<std::string>           answered_;  // offres répondues, de la plus ancienne à la plus récente
+
+public:
+    /** Nombre d'offres répondues dont l'état est gardé pour un CANCEL tardif. */
+    static constexpr std::size_t MAX_ANSWERED = 1024;
+    /** Offres dont l'état est connu (en attente ou répondues). */
+    std::size_t knownCount() const { return status_.size(); }
 };
 
 } // namespace protocols

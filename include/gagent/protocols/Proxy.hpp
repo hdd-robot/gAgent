@@ -281,6 +281,8 @@ public:
     /**
      * Réponse de l'agent `target` à l'acte transmis. Par un courtier, les
      * AGREE ne sont pas relayés ; en direct, un AGREE passe aussi par ici.
+     * Pour un REQUEST_WHENEVER, à chaque INFORM : la conversation dure alors
+     * jusqu'à cancel(), un FAILURE, ou le délai, qui repart à chaque INFORM.
      */
     virtual void handleReply(const std::string& /*target*/, const ACLMessage& /*reply*/) {}
     /** Le courtier n'a pas obtenu de réponse de `target` (failure-brokering). */
@@ -298,7 +300,13 @@ protected:
     void ensureClaimed() {
         if (claimed_) return;
         claimed_ = true;
-        claim(messaging::MessageTemplate::conversation(conv_id_));
+        // Les réponses seulement. Par un recruteur, l'acte garde cette
+        // conversation : si l'initiateur est lui-même un des agents choisis,
+        // sa copie de l'acte (et un CANCEL) va à son participant, pas ici.
+        std::vector<ACLMessage::Performative> openers{ACLMessage::Performative::PROXY};
+        if (actExpectsReply(proxy_.act.getPerformative()))
+            openers.push_back(proxy_.act.getPerformative());
+        claim(messaging::MessageTemplate::conversationReplies(conv_id_, openers));
     }
 
     void finish() {
@@ -352,7 +360,12 @@ private:
                 handleCancelRefused(msg);
                 return;
             }
-            if (!confirmed) { handleCancelRefused(msg); return; }
+            if (!confirmed) {
+                // Refusée par cet agent : son résultat viendra, le délai repart.
+                deadline_ = now() + std::chrono::milliseconds(result_timeout_ms_);
+                handleCancelRefused(msg);
+                return;
+            }
             pending_.erase(msg.getSender().name);
             if (pending_.empty()) { handleCancelConfirmed(msg); finish(); }
             return;
@@ -360,14 +373,16 @@ private:
 
         if (origin) {                       // réponse relayée par le courtier
             handleReply(*origin, msg);
-            settle(*origin);
+            if (lastReply(msg)) settle(*origin);
+            else                extend();
             return;
         }
         if (!from_proxy) {                  // réponse directe d'un agent
             if (!exchange_.direct) return;
             const std::string target = msg.getSender().name;
             handleReply(target, msg);
-            if (msg.getPerformative() != P::AGREE) settle(target);
+            if (lastReply(msg))                         settle(target);
+            else if (msg.getPerformative() != P::AGREE) extend();
             return;
         }
 
@@ -419,6 +434,21 @@ private:
         }
     }
 
+    /**
+     * Vrai si cette réponse d'un agent est sa dernière. Un AGREE ne l'est
+     * pas ; ni l'INFORM d'un REQUEST_WHENEVER, que d'autres suivront.
+     */
+    bool lastReply(const ACLMessage& msg) const {
+        const P p = msg.getPerformative();
+        if (p == P::AGREE) return false;
+        return !(p == P::INFORM && proxy_.act.getPerformative() == P::REQUEST_WHENEVER);
+    }
+
+    /** Une réponse qui en annonce d'autres : le délai repart. */
+    void extend() {
+        if (!cancel_sent_) deadline_ = now() + std::chrono::milliseconds(result_timeout_ms_);
+    }
+
     /** L'agent `target` a donné sa dernière réponse. */
     void settle(const std::string& target) {
         if (!targets_known_) { early_.insert(target); return; }
@@ -466,6 +496,14 @@ public:
         int sub_timeout_ms = 10000;
         /** Délai de son résultat, compté depuis son AGREE ; négatif : sub_timeout_ms. */
         int sub_result_timeout_ms = -1;
+        /**
+         * Délai du résultat d'un REQUEST_WHEN ou d'un REQUEST_WHENEVER relayé
+         * (courtier), compté depuis l'AGREE, puis depuis chaque INFORM d'un
+         * REQUEST_WHENEVER, en ms ; 0 (défaut) : pas de limite, la condition
+         * peut rester fausse longtemps. Au bout de ce délai le courtier
+         * abandonne : il envoie CANCEL à l'agent.
+         */
+        int sub_condition_timeout_ms = 0;
         /** Attente maximale sans message, en ms ; 0 : pas de réveil périodique. */
         int tick_ms = 500;
     };
@@ -510,6 +548,7 @@ public:
     virtual void findAgents(const fipa::DfAgentDescription& model,
                             std::function<void(const fipa::DfResult&)> done) {
         fipa::FipaDF(this_agent, my_name_, options_.df, options_.df_timeout_ms)
+            .releaseWhenDone()
             .search(model, std::move(done));
     }
 
@@ -546,6 +585,8 @@ protected:
         std::string                           search_error;
         bool                                  dispatched = false;
         std::optional<ACLMessage>             cancel;            // CANCEL en attente de confirmation
+        bool                                  cancel_refused = false;   // FAILURE déjà répondu à ce CANCEL
+        std::set<std::string>                 cancelled;         // agents qui ont confirmé l'annulation
         std::set<std::string>                 pending;           // agents dont la réponse est attendue
     };
 
@@ -558,8 +599,17 @@ protected:
         listen(my_name_);
     }
 
-    /** Vrai si cet intermédiaire sait transmettre un acte de cette sorte. */
-    virtual bool canForward(ACLMessage::Performative) const { return true; }
+    /**
+     * Vrai si cet intermédiaire sait transmettre un acte de cette sorte. Par
+     * défaut : les actes sans réponse, et ceux dont l'échange finit par une
+     * réponse de l'agent (REQUEST, REQUEST_WHEN, REQUEST_WHENEVER, QUERY_IF,
+     * QUERY_REF). Un CFP ou un SUBSCRIBE ouvre un échange plus long, que ni
+     * l'intermédiaire ni l'initiateur ne suivent : refusé (unsupported-act).
+     */
+    virtual bool canForward(ACLMessage::Performative p) const {
+        return !actExpectsReply(p) || p == P::REQUEST || p == P::REQUEST_WHEN ||
+               p == P::REQUEST_WHENEVER || p == P::QUERY_IF || p == P::QUERY_REF;
+    }
 
     /**
      * Transmet l'acte aux agents choisis. La conversation reste ouverte tant
@@ -616,7 +666,20 @@ protected:
         r.setProtocol(protocol_);
         r.setContent("cancelled");
         sendReply(this_agent, *it->second.cancel, r);
-        jobs_.erase(it);
+        close(conv);
+    }
+
+    /**
+     * Refuse le CANCEL de cette conversation (FAILURE) : un agent au moins
+     * n'a pas annulé. La conversation continue.
+     */
+    void refuseCancel(Job& j) {
+        if (!j.cancel || j.cancel_refused) return;
+        j.cancel_refused = true;
+        ACLMessage r = j.cancel->createReply(P::FAILURE);
+        r.setSender(AgentIdentifier{my_name_});
+        r.setProtocol(protocol_);
+        sendReply(this_agent, *j.cancel, r);
     }
 
     Job* job(const std::string& conv) {
@@ -624,12 +687,19 @@ protected:
         return it == jobs_.end() ? nullptr : &it->second;
     }
 
-    void close(const std::string& conv) { jobs_.erase(conv); }
+    void close(const std::string& conv) {
+        if (jobs_.erase(conv)) unclaim(cancelRule(conv));
+    }
 
+    /**
+     * Les PROXY et les CANCEL du protocole ; à défaut d'un autre preneur, les
+     * PROXY sans champ :protocol aussi. Idempotent.
+     */
     void ensureClaimed() {
         if (claimed_) return;
         claimed_ = true;
         claim(messaging::MessageTemplate::forProtocol(protocol_, {P::PROXY, P::CANCEL}));
+        claim(messaging::MessageTemplate::forPerformatives({P::PROXY}));
     }
 
     std::string my_name_;
@@ -638,6 +708,13 @@ protected:
     bool        claimed_ = false;
 
 private:
+    /** Le CANCEL d'une conversation en cours nous revient, même sans champ :protocol. */
+    static messaging::MessageTemplate cancelRule(const std::string& conv) {
+        messaging::MessageTemplate t = messaging::MessageTemplate::conversation(conv);
+        t.performatives = {P::CANCEL};
+        return t;
+    }
+
     void onProxy(const ACLMessage& msg) {
         if (answeredNotUnderstood(this_agent, my_name_, msg)) return;
         auto content = readProxyContent(msg.getContent());
@@ -669,6 +746,7 @@ private:
 
         const Targets targets = *readTargets(content->targets);
         Job& j = jobs_[conv];
+        claim(cancelRule(conv));
         j.id        = ++next_job_;
         j.proxy     = msg;
         j.content   = std::move(*content);
@@ -720,8 +798,11 @@ private:
         const std::string conv = msg.getConversationId();
         Job* j = job(conv);
         // Inconnue ou déjà finie : les réponses ont croisé le CANCEL et suffisent.
-        if (!j || j->cancel) return;
+        if (!j) return;
+        // Déjà en cours d'annulation ; après un refus, un nouveau CANCEL est repris.
+        if (j->cancel && !j->cancel_refused) return;
         j->cancel = msg;
+        j->cancel_refused = false;
         if (j->dispatched) cancelDispatched(conv, *j);
         else               confirmCancel(conv);
     }

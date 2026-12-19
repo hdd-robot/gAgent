@@ -97,6 +97,7 @@
 #include <gagent/protocols/ConversationId.hpp>
 #include <gagent/protocols/LanguageCheck.hpp>
 #include <gagent/protocols/Reply.hpp>
+#include <gagent/utils/Logger.hpp>
 #include <gagent/protocols/SubConversations.hpp>
 #include <gagent/protocols/DeferredReplies.hpp>
 
@@ -153,6 +154,13 @@ public:
     virtual void handleFailure(const ACLMessage& /*msg*/) {}
     virtual void handleRefuse (const ACLMessage& /*msg*/) {}
 
+    /**
+     * Le délai du résultat est passé sans réponse de ce gagnant. Un CANCEL
+     * lui est envoyé ; sa réponse arrive par handleCancelConfirmed() ou
+     * handleCancelRefused() (son résultat est alors attendu de nouveau).
+     */
+    virtual void handleResultTimeout(const std::string& /*participant*/) {}
+
     /** Un participant confirme l'annulation : pas de résultat de sa part. */
     virtual void handleCancelConfirmed(const ACLMessage& /*msg*/) {}
     /** Un participant refuse l'annulation : son résultat viendra. */
@@ -189,12 +197,15 @@ public:
 
                 // Réclamer la conversation avant d'envoyer le CFP : les
                 // réponses (PROPOSE, REFUSE, INFORM...) nous sont aiguillées.
-                claim(messaging::MessageTemplate::conversation(conv_id_));
+                claim(messaging::MessageTemplate::conversationReplies(conv_id_,
+                    {ACLMessage::Performative::CFP, ACLMessage::Performative::ACCEPT_PROPOSAL, ACLMessage::Performative::REJECT_PROPOSAL}));
 
                 for (auto& p : participants_)
                     this_agent->transport().send(p.name, cfp_);
 
-                deadline_  = now() + std::chrono::milliseconds(proposal_timeout_ms_);
+                // :reply-by du CFP, s'il est donné, est le délai des offres.
+                deadline_  = replyDeadline(cfp_, now()).value_or(
+                    now() + std::chrono::milliseconds(proposal_timeout_ms_));
                 responded_ = 0;
                 state_ = State::WAIT_PROPOSALS;
                 continue;
@@ -206,15 +217,24 @@ public:
                     if (!opt) break;
                     if (round_ > 1 && !answersThisRound(*opt)) continue;   // ronde passée
                     auto p = opt->getPerformative();
+                    if (p != ACLMessage::Performative::PROPOSE &&
+                        p != ACLMessage::Performative::REFUSE &&
+                        p != ACLMessage::Performative::NOT_UNDERSTOOD) continue;
+                    // Une réponse par invité : celle d'un agent qui n'est pas
+                    // invité, ou une seconde réponse, est ignorée.
+                    const std::string who = opt->getSender().name;
+                    if (!invited(who) || !answered_.insert(who).second) {
+                        LOG_JSON("cnp_ignored", {"agent", my_name_}, {"from", who}, {"conv", conv_id_},
+                                 {"perf", ACLMessage::performativeToString(p)});
+                        continue;
+                    }
                     if (p == ACLMessage::Performative::PROPOSE) {
                         proposals_.push_back(*opt);
-                        ++responded_;
-                    } else if (p == ACLMessage::Performative::REFUSE ||
-                               p == ACLMessage::Performative::NOT_UNDERSTOOD) {
-                        refused_.insert(opt->getSender().name);
+                    } else {
+                        refused_.insert(who);
                         handleRefuse(*opt);
-                        ++responded_;
                     }
+                    ++responded_;
                 }
                 if (cancel_requested_.exchange(false)) {
                     for (auto& p : participants_)
@@ -258,6 +278,7 @@ public:
 
             case State::HANDLE_PROPOSALS: {
                 RoundChoice choice = chooseRound(proposals_);
+                rejectSilent();
                 if (choice.iterate && startNextRound(choice)) {
                     state_ = State::WAIT_PROPOSALS;
                     continue;
@@ -305,6 +326,7 @@ public:
                             handleCancelConfirmed(*opt);
                             --results_pending_;
                         } else {   // refusée : le résultat viendra
+                            gave_up_ = false;
                             result_deadline_ = now() + std::chrono::milliseconds(result_timeout_ms_);
                             handleCancelRefused(*opt);
                         }
@@ -312,6 +334,13 @@ public:
                     }
                     if (p == ACLMessage::Performative::INFORM ||
                         p == ACLMessage::Performative::FAILURE) {
+                        // Un résultat par gagnant : celui d'un autre agent, ou
+                        // un second, est ignoré.
+                        if (!running_.count(who)) {
+                            LOG_JSON("cnp_ignored", {"agent", my_name_}, {"from", who}, {"conv", conv_id_},
+                                     {"perf", ACLMessage::performativeToString(p)});
+                            continue;
+                        }
                         running_.erase(who);
                         cancelling_.erase(who);   // résultat qui a croisé le CANCEL
                         if (p == ACLMessage::Performative::INFORM) handleInform(*opt);
@@ -324,6 +353,18 @@ public:
                         if (!cancelling_.count(who)) sendCancel(who);
                     result_deadline_ = std::max(
                         result_deadline_, now() + std::chrono::milliseconds(proposal_timeout_ms_));
+                }
+                if (results_pending_ > 0 && now() >= result_deadline_ && !gave_up_) {
+                    // Délai du résultat : les gagnants muets sont signalés, et
+                    // reçoivent CANCEL - sans lui, ils finiraient la tâche pour
+                    // rien. Leur réponse est attendue encore un délai d'offre.
+                    gave_up_ = true;
+                    const std::set<std::string> silent = running_;
+                    for (const auto& who : silent) {
+                        handleResultTimeout(who);
+                        if (!cancelling_.count(who)) sendCancel(who);
+                    }
+                    result_deadline_ = now() + std::chrono::milliseconds(proposal_timeout_ms_);
                 }
                 if (results_pending_ <= 0 || now() >= result_deadline_) {
                     state_ = State::DONE;
@@ -389,12 +430,16 @@ private:
         return round_ == 1 ? "cfp-" + conv_id_ : "cfp-" + conv_id_ + "-" + std::to_string(round_);
     }
 
+    /** Vrai si `who` a reçu le CFP de la ronde en cours. */
+    bool invited(const std::string& who) const {
+        for (const auto& p : participants_)
+            if (p.name == who) return true;
+        return false;
+    }
+
     /** Vrai si `msg` répond au CFP de la ronde en cours. */
     bool answersThisRound(const ACLMessage& msg) const {
-        const std::string who = msg.getSender().name;
-        bool invited = false;
-        for (const auto& p : participants_) invited = invited || p.name == who;
-        if (!invited) return false;
+        if (!invited(msg.getSender().name)) return false;
         return msg.getInReplyTo().empty() || msg.getInReplyTo() == cfpTag();
     }
 
@@ -418,8 +463,13 @@ private:
             sendReply(this_agent, prop, rej);
         }
 
+        // Leur offre tient jusqu'à la suivante : sans réponse à la nouvelle
+        // ronde, c'est elle qui sera rejetée (rejectSilent()).
+        for (const auto& prop : proposals_)
+            if (keep.count(prop.getSender().name)) standing_.push_back(prop);
+
         ++round_;
-        cfp_ = choice.cfp;
+        cfp_ = revised(choice.cfp);
         cfp_.setConversationId(conv_id_);
         cfp_.setSender(AgentIdentifier{my_name_});
         cfp_.setReplyWith(cfpTag());
@@ -430,9 +480,45 @@ private:
             this_agent->transport().send(name, cfp_);
         }
         proposals_.clear();
+        answered_.clear();
         responded_ = 0;
-        deadline_  = now() + std::chrono::milliseconds(proposal_timeout_ms_);
+        deadline_  = replyDeadline(cfp_, now()).value_or(
+            now() + std::chrono::milliseconds(proposal_timeout_ms_));
         return true;
+    }
+
+    /**
+     * Le CFP d'une nouvelle ronde : ce qu'il ne donne pas (langue, ontologie,
+     * encodage, :reply-to, :reply-by, paramètres X-) est repris du précédent.
+     */
+    ACLMessage revised(ACLMessage next) const {
+        if (next.getLanguage().empty()) next.setLanguage(cfp_.getLanguage());
+        if (next.getOntology().empty()) next.setOntology(cfp_.getOntology());
+        if (next.getEncoding().empty()) next.setEncoding(cfp_.getEncoding());
+        if (next.getReplyBy().empty())  next.setReplyBy(cfp_.getReplyBy());
+        if (next.getReplyTo().empty())
+            for (const auto& a : cfp_.getReplyTo()) next.addReplyTo(a);
+        for (const auto& [name, value] : cfp_.getUserParameters())
+            if (!next.getUserParameter(name)) next.setUserParameter(name, value);
+        return next;
+    }
+
+    /**
+     * Fin d'une ronde : REJECT_PROPOSAL à ceux qui étaient retenus et n'ont
+     * pas répondu à temps. Sans lui, ils attendraient une décision jusqu'à
+     * leur propre délai.
+     */
+    void rejectSilent() {
+        for (const auto& old : standing_) {
+            const std::string who = old.getSender().name;
+            bool answered = refused_.count(who) != 0;
+            for (const auto& prop : proposals_) answered = answered || prop.getSender().name == who;
+            if (answered) continue;
+            ACLMessage rej = old.createReply(ACLMessage::Performative::REJECT_PROPOSAL);
+            rej.setSender(AgentIdentifier{my_name_});
+            sendReply(this_agent, old, rej);
+        }
+        standing_.clear();
     }
 
     void sendCancel(const std::string& who) {
@@ -463,7 +549,10 @@ private:
     int               round_    = 1;
 
     std::vector<ACLMessage> proposals_;
+    std::vector<ACLMessage> standing_;      // offres de la ronde passée, de ceux qui sont retenus
     std::vector<std::string> accepted_;
+    std::set<std::string>    answered_;     // invités qui ont répondu au CFP de la ronde
+    bool                     gave_up_ = false;   // délai du résultat passé, CANCEL envoyé aux muets
     std::set<std::string>    refused_;      // participants qui ont refusé le CFP
     std::set<std::string>    running_;      // gagnants dont le résultat manque
     std::set<std::string>    cancelling_;   // CANCEL envoyé, réponse attendue
@@ -582,6 +671,15 @@ public:
                 const ACLMessage& msg = *opt;
                 if (msg.getPerformative() != ACLMessage::Performative::CFP) continue;
                 if (answeredNotUnderstood(this_agent, my_name_, msg)) continue;
+                if (msg.getConversationId().empty()) {
+                    // Rien ne relierait la suite à cette négociation ; et une
+                    // règle sur une conversation vide prendrait tout.
+                    ACLMessage refuse = msg.createReply(ACLMessage::Performative::REFUSE);
+                    refuse.setSender(AgentIdentifier{my_name_});
+                    refuse.setContent("conversation-id manquant");
+                    sendReply(this_agent, msg, refuse);
+                    continue;
+                }
 
                 ACLMessage resp = prepareProposal(msg);
                 resp.setSender(AgentIdentifier{my_name_});
@@ -627,7 +725,7 @@ public:
                     ACLMessage ok = msg.createReply(ACLMessage::Performative::INFORM);
                     ok.setSender(AgentIdentifier{my_name_});
                     ok.setContent("cancelled");
-                    answer(msg, ok);
+                    sendReply(this_agent, msg, ok);   // à celui qui annule
                     finish();
                     return;
                 }
@@ -653,6 +751,12 @@ public:
                     return;
                 }
                 if (p == ACLMessage::Performative::CFP) {   // nouvelle ronde (Contract Net itéré)
+                    // Langue ou contenu incompris, comme au premier CFP :
+                    // NOT_UNDERSTOOD est parti, la négociation finit ici.
+                    if (answeredNotUnderstood(this_agent, my_name_, msg)) {
+                        finish();
+                        return;
+                    }
                     ACLMessage resp = prepareProposal(msg);
                     resp.setSender(AgentIdentifier{my_name_});
                     resp.setConversationId(conv_id_);
@@ -678,7 +782,9 @@ public:
                 result.setConversationId(conv_id_);
                 if (result.getInReplyTo().empty())
                     result.setInReplyTo(ready.front().request.getReplyWith());
-                answer(ready.front().request, result);
+                // Une annulation confirmée revient à celui qui a envoyé le CANCEL.
+                if (ready.front().cancelled) sendReply(this_agent, ready.front().to, result);
+                else                         answer(ready.front().request, result);
                 finish();
                 return;
             }
@@ -688,7 +794,7 @@ public:
                 if (handleCancel(*opt) || !deferred_.waiting(conv_id_)) continue;
                 ACLMessage no = opt->createReply(ACLMessage::Performative::FAILURE);
                 no.setSender(AgentIdentifier{my_name_});
-                answer(*opt, no);
+                sendReply(this_agent, *opt, no);   // à celui qui annule
             }
             block();   // respond() et confirmCancel() réveillent
             return;
