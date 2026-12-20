@@ -53,6 +53,14 @@ if(BUILD_PLATFORM)
     add_dependencies(test_platform_watch gAgentPlatform)
     set_tests_properties(test_platform_watch PROPERTIES TIMEOUT 60)
 endif()
+# agentmanager et serveur de contrôle d'un esclave : pas de signal sans pid confirmé
+if(BUILD_PLATFORM)
+    add_gagent_test(test_agent_signals test_agent_signals.cpp)
+    target_compile_definitions(test_agent_signals PRIVATE
+        GAGENT_PLATFORM_BIN="$<TARGET_FILE:gAgentPlatform>")
+    add_dependencies(test_agent_signals gAgentPlatform)
+    set_tests_properties(test_agent_signals PROPERTIES TIMEOUT 120)
+endif()
 add_gagent_test(test_contract_net      test_contract_net.cpp)
 # Iterated Contract Net (SC00030H) : rondes de CFP révisés, simulation
 add_gagent_test(test_iterated_contract_net test_iterated_contract_net.cpp)

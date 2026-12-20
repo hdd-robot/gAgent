@@ -112,28 +112,6 @@ void addOnce(std::vector<std::string>& list, const std::string& v)
     if (!v.empty() && std::find(list.begin(), list.end(), v) == list.end()) list.push_back(v);
 }
 
-/** Commande KILL, SUSPEND ou WAKE au serveur de contrôle d'un esclave. */
-bool remoteControl(const std::string& ip, int port, int pid, const std::string& command)
-{
-    const int fd = ::socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0);
-    if (fd < 0) return false;
-    struct sockaddr_in addr{};
-    addr.sin_family = AF_INET;
-    addr.sin_port   = htons(static_cast<uint16_t>(port));
-    struct timeval tv { 3, 0 };
-    ::setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
-    ::setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
-    bool ok = false;
-    if (::inet_pton(AF_INET, ip.c_str(), &addr.sin_addr) > 0 &&
-        ::connect(fd, reinterpret_cast<struct sockaddr*>(&addr), sizeof(addr)) == 0) {
-        const std::string msg = command + " " + std::to_string(pid) + "\n";
-        if (::write(fd, msg.c_str(), msg.size()) == static_cast<ssize_t>(msg.size()))
-            ok = platform::readline_fd(fd).compare(0, 2, "OK") == 0;
-    }
-    ::close(fd);
-    return ok;
-}
-
 bool sameRow(const ServiceInfo& a, const ServiceInfo& b)
 {
     return a.agentName == b.agentName && a.type == b.type && a.serviceName == b.serviceName &&
@@ -489,6 +467,33 @@ const char* toString(SignalTarget t)
     return "pid-unverified";
 }
 
+bool isLocalAgent(const platform::AgentInfo& agent)
+{
+    return agent.slave_ip.empty() ||
+           agent.slave_ip == platform::PlatformConfig::instance().slaveIP();
+}
+
+std::string slaveControl(const std::string& ip, int port, int pid, const std::string& command)
+{
+    const int fd = ::socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0);
+    if (fd < 0) return "";
+    struct sockaddr_in addr{};
+    addr.sin_family = AF_INET;
+    addr.sin_port   = htons(static_cast<uint16_t>(port));
+    struct timeval tv { 3, 0 };
+    ::setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+    ::setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
+    std::string reply;
+    if (::inet_pton(AF_INET, ip.c_str(), &addr.sin_addr) > 0 &&
+        ::connect(fd, reinterpret_cast<struct sockaddr*>(&addr), sizeof(addr)) == 0) {
+        const std::string msg = command + " " + std::to_string(pid) + "\n";
+        if (::send(fd, msg.c_str(), msg.size(), MSG_NOSIGNAL) == static_cast<ssize_t>(msg.size()))
+            reply = platform::readline_fd(fd);
+    }
+    ::close(fd);
+    return reply;
+}
+
 namespace {
 
 /** Le processus local de `agent` peut-il recevoir `sig` ? Voir checkSignalTarget(). */
@@ -498,11 +503,6 @@ SignalTarget signalTarget(const platform::AgentInfo& agent, int sig)
     return checkSignalTarget(agent.start, dir + "/stat", dir + "/status", sig);
 }
 
-bool isHere(const platform::AgentInfo& agent)
-{
-    return agent.slave_ip.empty() ||
-           agent.slave_ip == platform::PlatformConfig::instance().slaveIP();
-}
 
 int stateSignal(const std::string& state)
 {
@@ -511,7 +511,44 @@ int stateSignal(const std::string& state)
          : SIG_AGENT_WAKE;
 }
 
+const char* signalState(int sig)
+{
+    return sig == SIG_AGENT_DELETE  ? "deleted"
+         : sig == SIG_AGENT_SUSPEND ? "suspended"
+         : sig == SIG_AGENT_WAIT    ? "waiting"
+         : "active";
+}
+
 } // namespace
+
+SignalOutcome sendAgentSignal(const platform::AgentInfo& agent, int sig)
+{
+    SignalOutcome out;
+    if (agent.pid <= 0) {                            // pas de processus à signaler
+        out.target = SignalTarget::NotListening;
+        return out;
+    }
+    out.target = signalTarget(agent, sig);
+    if (out.withheld()) {
+        // Le signal irait peut-être à un autre processus.
+        LOG_JSON("signal_withheld", {"agent", agent.name}, {"pid", std::to_string(agent.pid)},
+                 {"state", signalState(sig)}, {"reason", toString(out.target)});
+        return out;
+    }
+    // Un processus reconnu qui n'écoute pas ce signal : un signal temps réel
+    // le tuerait. C'est ce que demande SIG_AGENT_DELETE, et lui seul.
+    if (out.target == SignalTarget::NotListening && sig != SIG_AGENT_DELETE) return out;
+    union sigval value;
+    value.sival_int = 0;
+    out.sent = ::sigqueue(agent.pid, sig, value) == 0;
+    return out;
+}
+
+void withdrawAgent(const std::string& name, SignalTarget why)
+{
+    platform::AMSClient().deregisterFailed(name, toString(why));
+    platform::DFClient().deregisterAgent(name);
+}
 
 bool PlatformAmsDirectory::canSetState(const platform::AgentInfo& agent, const std::string& state)
 {
@@ -519,9 +556,9 @@ bool PlatformAmsDirectory::canSetState(const platform::AgentInfo& agent, const s
     if (agent.pid <= 0) return false;                                // processus inconnu
     // Un processus reconnu qui n'écoute pas ce signal (une file ouverte par un
     // programme qui n'est pas un agent gAgent) : un signal temps réel le tuerait.
-    if (isHere(agent) && signalTarget(agent, stateSignal(state)) == SignalTarget::NotListening)
+    if (isLocalAgent(agent) && signalTarget(agent, stateSignal(state)) == SignalTarget::NotListening)
         return false;
-    if (state == "waiting" && !isHere(agent))
+    if (state == "waiting" && !isLocalAgent(agent))
         return false;                                                // pas de commande WAIT à distance
     return AmsDirectory::canSetState(agent, state);
 }
@@ -530,30 +567,22 @@ bool PlatformAmsDirectory::setState(const platform::AgentInfo& agent, const std:
 {
     if (!canSetState(agent, state)) return false;
     if (agent.state == state) return true;
-    const bool here = isHere(agent);
+    const bool here = isLocalAgent(agent);
     platform::AMSClient ams;
     if (here) {
         // Signaux de Agent.hpp, ceux de agentmanager suspend / wake.
-        const int sig = stateSignal(state);
-        const SignalTarget target = signalTarget(agent, sig);
-        if (target != SignalTarget::Confirmed) {
-            // Rien ne confirme que ce pid est encore celui de l'agent : pas
-            // de signal (il irait peut-être à un autre processus). L'agent
-            // est seulement retiré des annuaires.
-            LOG_JSON("signal_withheld", {"agent", agent.name}, {"pid", std::to_string(agent.pid)},
-                     {"state", state}, {"reason", toString(target)});
-            ams.deregisterFailed(agent.name, toString(target));
-            platform::DFClient().deregisterAgent(agent.name);
-            return false;
-        }
-        union sigval value;
-        value.sival_int = 0;
-        if (::sigqueue(agent.pid, sig, value) < 0) return false;
+        const SignalOutcome out = sendAgentSignal(agent, stateSignal(state));
+        // Rien ne confirme que ce pid est encore celui de l'agent : il est
+        // seulement retiré des annuaires.
+        if (out.withheld()) withdrawAgent(agent.name, out.target);
+        if (!out.sent) return false;
     } else {
         int port = 40015;
         for (const auto& [ip, p] : ams.listSlaves())
             if (ip == agent.slave_ip) { port = p; break; }
-        if (!remoteControl(agent.slave_ip, port, agent.pid, state == "suspended" ? "SUSPEND" : "WAKE"))
+        // Le serveur de contrôle de l'esclave fait la même vérification.
+        if (slaveControl(agent.slave_ip, port, agent.pid,
+                         state == "suspended" ? "SUSPEND" : "WAKE").compare(0, 2, "OK") != 0)
             return false;
     }
     // L'agent note lui-même son état en changeant ; comme agentmanager, on

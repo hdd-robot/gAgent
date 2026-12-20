@@ -1,24 +1,14 @@
 #include "Manager.hpp"
+#include <gagent/fipa/Directory.hpp>
 #include <gagent/platform/PlatformConfig.hpp>
 
-#include <signal.h>
-#include <unistd.h>
-#include <sys/socket.h>
-#include <netinet/in.h>
-#include <arpa/inet.h>
+#include <gagent/core/Agent.hpp>   // signaux SIG_AGENT_*
 
 #include <iostream>
 #include <iomanip>
 #include <sstream>
 #include <chrono>
 #include <thread>
-
-// Signaux RT partagés avec Agent.hpp
-#define SIG_AGENT_DELETE  (__SIGRTMIN + 2)
-#define SIG_AGENT_ACTIVE  (__SIGRTMIN + 3)
-#define SIG_AGENT_SUSPEND (__SIGRTMIN + 4)
-#define SIG_AGENT_WAKE    (__SIGRTMIN + 5)
-#define SIG_AGENT_WAIT    (__SIGRTMIN + 6)
 
 namespace gagent {
 namespace platform {
@@ -164,45 +154,27 @@ void Manager::cmd_watch(int interval_ms)
     }
 }
 
-static std::string ctrl_readline(int fd)
+// Pourquoi un signal n'est pas parti, en clair.
+static void explain(const std::string& name, int pid, const std::string& reason)
 {
-    std::string line;
-    char c;
-    while (::read(fd, &c, 1) == 1) {
-        if (c == '\n') break;
-        line += c;
-    }
-    return line;
-}
-
-/* Envoie une commande de contrôle à un esclave distant (KILL/SUSPEND/WAKE). */
-static bool send_remote_signal(const std::string& slave_ip, int control_port,
-                                int pid, const std::string& cmd_name)
-{
-    int fd = ::socket(AF_INET, SOCK_STREAM, 0);
-    if (fd < 0) return false;
-
-    struct sockaddr_in addr{};
-    addr.sin_family = AF_INET;
-    addr.sin_port   = htons(static_cast<uint16_t>(control_port));
-    if (::inet_pton(AF_INET, slave_ip.c_str(), &addr.sin_addr) <= 0) {
-        ::close(fd); return false;
-    }
-
-    struct timeval tv { 3, 0 };
-    ::setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
-    ::setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
-
-    if (::connect(fd, reinterpret_cast<struct sockaddr*>(&addr),
-                  sizeof(addr)) < 0) {
-        ::close(fd); return false;
-    }
-
-    std::string msg = cmd_name + " " + std::to_string(pid) + "\n";
-    ::write(fd, msg.c_str(), msg.size());
-    std::string resp = ctrl_readline(fd);
-    ::close(fd);
-    return resp.substr(0, 2) == "OK";
+    std::cerr << "[manager] " << name << " (pid " << pid << ") : ";
+    if (reason == "pid-reused")
+        std::cerr << "ce pid est maintenant celui d'un autre processus ; aucun signal envoyé,"
+                     " agent retiré de l'AMS et du DF\n";
+    else if (reason == "pid-unverified")
+        std::cerr << "impossible de vérifier que ce pid est encore celui de l'agent (/proc"
+                     " illisible ou date de démarrage inconnue) ; aucun signal envoyé,"
+                     " agent retiré de l'AMS et du DF\n";
+    else if (reason == "not-listening")
+        std::cerr << "ce processus n'attend pas ce signal (ce n'est pas un agent gAgent) ;"
+                     " aucun signal envoyé\n";
+    else if (reason == "not-registered")
+        std::cerr << "l'AMS ne connaît pas ce processus sur cette machine ; aucun signal envoyé\n";
+    else if (reason == "ams-unreachable")
+        std::cerr << "l'esclave ne joint pas l'AMS du master pour vérifier ce pid ;"
+                     " aucun signal envoyé\n";
+    else
+        std::cerr << "signal non envoyé (" << reason << ")\n";
 }
 
 bool Manager::send_signal(const std::string& name, int sig)
@@ -213,10 +185,14 @@ bool Manager::send_signal(const std::string& name, int sig)
         std::cerr << "[manager] agent inconnu : " << name << "\n";
         return false;
     }
+    if (info->pid <= 0) {
+        std::cerr << "[manager] " << name << " : processus inconnu de l'AMS, aucun signal envoyé\n";
+        return false;
+    }
 
-    // Agent distant ?
-    if (!info->slave_ip.empty()) {
-        // Trouver le port de contrôle de cet esclave
+    // Agent d'une autre machine : son serveur de contrôle vérifie le pid et
+    // envoie le signal.
+    if (!fipa::isLocalAgent(*info)) {
         auto slaves = ams.listSlaves();
         int ctrl_port = 40015;
         for (auto& [ip, port] : slaves)
@@ -228,47 +204,59 @@ bool Manager::send_signal(const std::string& name, int sig)
         else if (sig == SIG_AGENT_WAKE)    cmd_name = "WAKE";
         else { std::cerr << "[manager] signal inconnu\n"; return false; }
 
-        if (!send_remote_signal(info->slave_ip, ctrl_port,
-                                info->pid, cmd_name)) {
+        const std::string reply = fipa::slaveControl(info->slave_ip, ctrl_port, info->pid, cmd_name);
+        if (reply.empty()) {
             std::cerr << "[manager] impossible de joindre le serveur de contrôle "
                       << info->slave_ip << ":" << ctrl_port << "\n";
             return false;
         }
-        return true;
-    }
-
-    // Agent local
-    union sigval sval;
-    sval.sival_int = 0;
-    if (sigqueue(info->pid, sig, sval) < 0) {
-        perror("[manager] sigqueue");
+        if (reply.compare(0, 2, "OK") == 0) return true;
+        // "ERROR <raison>" ; "ERROR" seul : serveur d'une version précédente.
+        std::istringstream words(reply);
+        std::string status, reason;
+        words >> status >> reason;
+        explain(name, info->pid, reason.empty() ? "refusé par le serveur de contrôle" : reason);
         return false;
     }
+
+    // Agent de cette machine : le signal ne part que si /proc confirme que
+    // le pid est encore celui du processus inscrit.
+    const fipa::SignalOutcome out = fipa::sendAgentSignal(*info, sig);
+    if (out.sent) return true;
+    if (out.withheld()) {
+        fipa::withdrawAgent(name, out.target);
+        explain(name, info->pid, fipa::toString(out.target));
+    } else if (out.target == fipa::SignalTarget::NotListening) {
+        explain(name, info->pid, fipa::toString(out.target));
+    } else {
+        perror("[manager] sigqueue");
+    }
+    return false;
+}
+
+bool Manager::cmd_kill(const std::string& name)
+{
+    if (!send_signal(name, SIG_AGENT_DELETE)) return false;
+    std::cout << "[manager] SIG_AGENT_DELETE -> " << name << "\n";
     return true;
 }
 
-void Manager::cmd_kill(const std::string& name)
+bool Manager::cmd_suspend(const std::string& name)
 {
-    if (send_signal(name, SIG_AGENT_DELETE))
-        std::cout << "[manager] SIG_AGENT_DELETE -> " << name << "\n";
+    if (!send_signal(name, SIG_AGENT_SUSPEND)) return false;
+    AMSClient ams;
+    ams.setState(name, "suspended");
+    std::cout << "[manager] SIG_AGENT_SUSPEND -> " << name << "\n";
+    return true;
 }
 
-void Manager::cmd_suspend(const std::string& name)
+bool Manager::cmd_wake(const std::string& name)
 {
-    if (send_signal(name, SIG_AGENT_SUSPEND)) {
-        AMSClient ams;
-        ams.setState(name, "suspended");
-        std::cout << "[manager] SIG_AGENT_SUSPEND -> " << name << "\n";
-    }
-}
-
-void Manager::cmd_wake(const std::string& name)
-{
-    if (send_signal(name, SIG_AGENT_WAKE)) {
-        AMSClient ams;
-        ams.setState(name, "active");
-        std::cout << "[manager] SIG_AGENT_WAKE -> " << name << "\n";
-    }
+    if (!send_signal(name, SIG_AGENT_WAKE)) return false;
+    AMSClient ams;
+    ams.setState(name, "active");
+    std::cout << "[manager] SIG_AGENT_WAKE -> " << name << "\n";
+    return true;
 }
 
 void Manager::cmd_df_search(const std::string& type,
@@ -318,15 +306,15 @@ int Manager::run(int argc, char* argv[])
 
     } else if (cmd == "kill") {
         if (argc < 3) { std::cerr << "usage : agentmanager kill <nom>\n"; return 1; }
-        cmd_kill(argv[2]);
+        return cmd_kill(argv[2]) ? 0 : 1;
 
     } else if (cmd == "suspend") {
         if (argc < 3) { std::cerr << "usage : agentmanager suspend <nom>\n"; return 1; }
-        cmd_suspend(argv[2]);
+        return cmd_suspend(argv[2]) ? 0 : 1;
 
     } else if (cmd == "wake") {
         if (argc < 3) { std::cerr << "usage : agentmanager wake <nom>\n"; return 1; }
-        cmd_wake(argv[2]);
+        return cmd_wake(argv[2]) ? 0 : 1;
 
     } else if (cmd == "df") {
         if (argc < 4 || std::string(argv[2]) != "search") {

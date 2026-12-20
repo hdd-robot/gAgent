@@ -31,13 +31,15 @@ private:
     void cmd_help();
     void cmd_list();
     void cmd_watch(int interval_ms);
-    void cmd_kill   (const std::string& name);
-    void cmd_suspend(const std::string& name);
-    void cmd_wake   (const std::string& name);
+    // Faux si le signal n'est pas parti (la raison est écrite sur stderr)
+    bool cmd_kill   (const std::string& name);
+    bool cmd_suspend(const std::string& name);
+    bool cmd_wake   (const std::string& name);
     void cmd_df_search(const std::string& type,
                        const std::string& ontology = "");
 
-    // Envoie un signal RT à l'agent <name> (PID récupéré dans l'AMS)
+    // Envoie un signal RT à l'agent <name> (PID récupéré dans l'AMS), si
+    // /proc confirme que ce PID est encore celui du processus inscrit
     bool send_signal(const std::string& name, int sig);
 
     // Affichage formaté de la liste des agents

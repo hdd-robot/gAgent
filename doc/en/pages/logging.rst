@@ -146,7 +146,8 @@ receiver), ``acl_unclaimed`` (message claimed by no behaviour),
 Events added later: ``expired_on_arrival`` (message ignored by a participant
 because it arrived after its ``:reply-by``; fields ``agent``, ``from``,
 ``conv``, ``perf``, ``reply_by``), ``request_expired`` (request accepted,
-then dropped at its deadline), ``signal_withheld`` (state signal not sent
+then dropped at its deadline), ``signal_withheld`` (state or stop signal
+not sent, by the AMS, ``agentmanager`` or the control server of a slave,
 because ``/proc`` does not confirm the agent's process; fields ``agent``,
 ``pid``, ``state``, ``reason``).
 

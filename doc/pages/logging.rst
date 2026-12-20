@@ -147,7 +147,8 @@ inconnu), ``acl_unclaimed`` (message réclamé par aucun behaviour),
 participant parce qu'arrivé après son ``:reply-by`` ; champs ``agent``,
 ``from``, ``conv``, ``perf``, ``reply_by``), ``request_expired`` (demande
 acceptée puis abandonnée à son échéance), ``signal_withheld`` (signal d'état
-non envoyé parce que ``/proc`` ne confirme pas le processus de l'agent ;
+ou d'arrêt non envoyé, par l'AMS, ``agentmanager`` ou le serveur de contrôle
+d'un esclave, parce que ``/proc`` ne confirme pas le processus de l'agent ;
 champs ``agent``, ``pid``, ``state``, ``reason``).
 
 .. code-block:: json

@@ -449,6 +449,69 @@ send the matching POSIX RT signal:
      - ``SIG_AGENT_WAKE`` (SIGRTMIN+5)
      - Behaviours resume
 
+The signal is sent only if ``/proc`` confirms that the pid still belongs to
+the registered process: same start time as at registration
+(``fipa::sendAgentSignal()``, the rule of :doc:`fipa_management`). A pid
+alone proves nothing: after the agent dies, it can be reused by an unrelated
+process, which ``kill`` would stop in its place.
+
+.. list-table::
+   :header-rows: 1
+   :widths: 34 66
+
+   * - What ``/proc`` says
+     - What ``agentmanager`` does
+   * - same process, it expects the signal
+     - the signal is sent; exit code 0
+   * - same process, it does not expect this signal (it is not a gAgent
+       agent)
+     - ``suspend``, ``wake``: refused, the registration stays. ``kill``: the
+       signal is sent, this is the registered process
+   * - another start time (pid reused)
+     - no signal; ``signal_withheld`` trace, reason ``pid-reused``; the agent
+       is removed from the AMS (``dead`` event) and from the DF
+   * - ``/proc`` unreadable, or start time unknown at registration
+     - no signal; ``signal_withheld`` trace, reason ``pid-unverified``; the
+       agent is removed from the AMS and from the DF
+
+When the signal was not sent, ``agentmanager`` says why on its error output
+(in French) and returns a non-zero exit code:
+
+.. code-block:: text
+
+   $ agentmanager kill alice
+   [manager] alice (pid 4521) : ce pid est maintenant celui d'un autre processus ; aucun signal envoyé, agent retiré de l'AMS et du DF
+
+For an agent on a slave, ``agentmanager`` writes ``KILL <pid>``,
+``SUSPEND <pid>`` or ``WAKE <pid>`` to the control server of that slave. The
+server applies the same rule: it looks for the pid among the agents the AMS
+of the master registered from its machine, compares the start time, and
+answers ``OK`` or ``ERROR <reason>``:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 30 70
+
+   * - Answer
+     - Meaning
+   * - ``ERROR pid-reused``
+     - the pid is held by another process; agent removed from the AMS and
+       the DF of the master
+   * - ``ERROR pid-unverified``
+     - ``/proc`` unreadable or start time unknown; agent removed
+   * - ``ERROR not-listening``
+     - the registered process does not expect this signal (``SUSPEND``,
+       ``WAKE``)
+   * - ``ERROR not-registered``
+     - no agent registered from this machine has this pid: the server never
+       signals a process that is not an agent
+   * - ``ERROR ams-unreachable``
+     - the AMS of the master does not answer: nothing can be verified
+   * - ``ERROR signal-failed``
+     - sending the signal failed
+
+In the first five cases, no signal is sent.
+
 
 agentmonitor - UDP logs
 -----------------------

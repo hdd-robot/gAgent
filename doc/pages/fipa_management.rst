@@ -356,6 +356,10 @@ suspendu ni réveillé par l'AMS : la demande le retire des annuaires, son
 processus n'est pas touché, et il peut se réinscrire. Mieux vaut cela qu'un
 signal envoyé à un processus inconnu.
 
+``agentmanager suspend``, ``wake`` et ``kill``, et le serveur de contrôle
+d'un esclave, appliquent la même règle par la même fonction
+(``fipa::sendAgentSignal()``) : voir :doc:`platform`.
+
 Réponses et erreurs
 -------------------
 

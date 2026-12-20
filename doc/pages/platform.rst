@@ -452,6 +452,68 @@ l'AMS, puis envoient le signal POSIX RT correspondant :
      - ``SIG_AGENT_WAKE`` (SIGRTMIN+5)
      - Behaviours reprennent
 
+Le signal ne part que si ``/proc`` confirme que le pid est encore celui du
+processus inscrit : même date de démarrage qu'à l'inscription
+(``fipa::sendAgentSignal()``, la règle de :doc:`fipa_management`). Un pid
+seul ne prouve rien : après la mort de l'agent, il peut être repris par un
+processus sans rapport, que ``kill`` arrêterait à sa place.
+
+.. list-table::
+   :header-rows: 1
+   :widths: 34 66
+
+   * - Ce que dit ``/proc``
+     - Ce que fait ``agentmanager``
+   * - même processus, il attend le signal
+     - le signal est envoyé ; code de sortie 0
+   * - même processus, il n'attend pas ce signal (ce n'est pas un agent
+       gAgent)
+     - ``suspend``, ``wake`` : refusé, l'inscription reste. ``kill`` : le
+       signal est envoyé, c'est bien le processus inscrit
+   * - autre date de démarrage (pid repris)
+     - pas de signal ; trace ``signal_withheld``, raison ``pid-reused`` ;
+       l'agent est retiré de l'AMS (événement ``dead``) et du DF
+   * - ``/proc`` illisible, ou date de démarrage inconnue à l'inscription
+     - pas de signal ; trace ``signal_withheld``, raison ``pid-unverified`` ;
+       l'agent est retiré de l'AMS et du DF
+
+Quand le signal n'est pas parti, ``agentmanager`` dit pourquoi sur sa sortie
+d'erreur et rend un code de sortie non nul :
+
+.. code-block:: text
+
+   $ agentmanager kill alice
+   [manager] alice (pid 4521) : ce pid est maintenant celui d'un autre processus ; aucun signal envoyé, agent retiré de l'AMS et du DF
+
+Pour un agent d'un esclave, ``agentmanager`` écrit ``KILL <pid>``,
+``SUSPEND <pid>`` ou ``WAKE <pid>`` au serveur de contrôle de cet esclave.
+Le serveur applique la même règle : il cherche le pid parmi les agents que
+l'AMS du master a inscrits depuis sa machine, compare la date de démarrage,
+et répond ``OK`` ou ``ERROR <raison>`` :
+
+.. list-table::
+   :header-rows: 1
+   :widths: 30 70
+
+   * - Réponse
+     - Sens
+   * - ``ERROR pid-reused``
+     - le pid est tenu par un autre processus ; agent retiré de l'AMS et du
+       DF du master
+   * - ``ERROR pid-unverified``
+     - ``/proc`` illisible ou date de démarrage inconnue ; agent retiré
+   * - ``ERROR not-listening``
+     - le processus inscrit n'attend pas ce signal (``SUSPEND``, ``WAKE``)
+   * - ``ERROR not-registered``
+     - aucun agent inscrit depuis cette machine n'a ce pid : le serveur ne
+       signale jamais un processus qui n'est pas un agent
+   * - ``ERROR ams-unreachable``
+     - l'AMS du master ne répond pas : rien ne peut être vérifié
+   * - ``ERROR signal-failed``
+     - l'envoi du signal a échoué
+
+Dans les cinq premiers cas, aucun signal n'est envoyé.
+
 
 agentmonitor - logs UDP
 ------------------------

@@ -348,6 +348,10 @@ suspended or woken through the AMS: the request removes it from the
 directories, its process is left untouched, and it can register again. This
 is better than a signal sent to an unknown process.
 
+``agentmanager suspend``, ``wake`` and ``kill``, and the control server of a
+slave, apply the same rule through the same function
+(``fipa::sendAgentSignal()``): see :doc:`platform`.
+
 Answers and errors
 ------------------
 

@@ -18,6 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - un `CANCEL` pour une conversation jamais vue reçoit `FAILURE`, `(unknown-conversation)`, et l'initiateur finit alors tout de suite ;
   - Subscribe : un `CANCEL` qui porte `:reply-with` est toujours confirmé par un `INFORM` ; un abonné d'une version précédente (CANCEL sans `:reply-with`) ne reçoit rien de plus qu'avant ;
   - DF par messages : `deregister` et `modify` sont réservés à l'agent inscrit et à la plateforme ;
+  - `agentmanager suspend`, `wake` et `kill`, et le serveur de contrôle d'un esclave (`KILL`, `SUSPEND`, `WAKE`), n'envoient le signal que si `/proc` confirme que le pid est encore celui du processus inscrit ; si le pid a été repris, ou si rien ne peut être vérifié, aucun signal ne part, l'agent est retiré de l'AMS et du DF (trace `signal_withheld`), `agentmanager` dit pourquoi et rend un code de sortie non nul (il rendait toujours 0) ; `suspend` et `wake` sont refusés pour un processus inscrit qui n'attend pas ces signaux ; le serveur de contrôle ne signale plus un pid qui n'est pas celui d'un agent inscrit depuis sa machine, et répond `ERROR <raison>` ;
   - AMS par messages : sur un système sans `/proc` lisible, demander un changement d'état ne signale plus le processus ; l'agent est retiré de l'AMS et du DF ;
   - le recruteur ne transmet plus `CFP`, `SUBSCRIBE` ni `PROPOSE` ;
   - `MessageTemplate::conversation("")` ne réclame plus rien ;
@@ -34,6 +35,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `MessageTemplate::withoutConversation(expéditeur, étiquette, actes)` : la suite d'un échange ouvert sans `:conversation-id`.
 - `AMSClient::deregisterFailed(nom, raison)`, commande `DEREGISTER <nom> failed <raison>` de l'AMS et `AgentEvent::reason` : un agent arrêté sur une erreur, et pourquoi.
 - `Agent::addBehaviour(std::nullptr_t)` : `addBehaviour(nullptr)` se compile comme avant et n'ajoute rien.
+- `fipa::sendAgentSignal()`, `fipa::SignalOutcome`, `fipa::withdrawAgent()`, `fipa::isLocalAgent()` et `fipa::slaveControl()` : le seul chemin par lequel l'AMS par messages, `agentmanager` et le serveur de contrôle d'un esclave signalent un agent. `agentmanager` signale directement un agent de sa propre machine dans un cluster (sur le master, il cherchait un serveur de contrôle qui n'existe pas).
 - `fipa::signalExpected()`.
 - `Agent::addBehaviour(std::unique_ptr<Behaviour>)` : le behaviour appartient à l'agent, qui le libère dès qu'il est fini. `addBehaviour(Behaviour*)` ne change pas : le behaviour reste à l'appelant.
 - `Agent::setUnclaimedLimit(n)`, clé `unclaimed_limit` du fichier de configuration et `PlatformConfig::unclaimedLimit()` : taille de la file des messages que personne ne réclame. `PlatformConfig::fromFile()` lit un fichier donné.

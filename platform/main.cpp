@@ -21,6 +21,7 @@
 #include "common/process.hpp"
 #include "common/socket_utils.hpp"
 #include <map>
+#include <optional>
 #include <set>
 #include <vector>
 #include "monitor/Monitor.hpp"
@@ -28,6 +29,7 @@
 #include "SlaveRegistry.hpp"
 
 #include <gagent/fipa/Agents.hpp>
+#include <gagent/fipa/Directory.hpp>
 #include <gagent/platform/AMSClient.hpp>
 #include <gagent/platform/PlatformConfig.hpp>
 
@@ -109,82 +111,6 @@ static void write_config(const std::string& master_ip, int master_port,
     std::cout << "[platform] configuration écrite dans " << cfg << "\n";
 }
 
-// -- Serveur de contrôle esclave -----------------------------------------------
-
-#define SIG_AGENT_DELETE  (__SIGRTMIN + 2)
-#define SIG_AGENT_SUSPEND (__SIGRTMIN + 4)
-#define SIG_AGENT_WAKE    (__SIGRTMIN + 5)
-
-static std::string readline_fd(int fd)
-{
-    std::string line;
-    char c;
-    while (::read(fd, &c, 1) == 1) {
-        if (c == '\n') break;
-        line += c;
-    }
-    return line;
-}
-
-static void handle_control(int client_fd)
-{
-    std::string line = readline_fd(client_fd);
-    std::istringstream ss(line);
-    std::string cmd;
-    int pid = 0;
-    ss >> cmd >> pid;
-
-    int sig = 0;
-    if      (cmd == "KILL")    sig = SIG_AGENT_DELETE;
-    else if (cmd == "SUSPEND") sig = SIG_AGENT_SUSPEND;
-    else if (cmd == "WAKE")    sig = SIG_AGENT_WAKE;
-
-    if (sig && pid > 0) {
-        union sigval sv; sv.sival_int = 0;
-        ::sigqueue(pid, sig, sv);
-        ::write(client_fd, "OK\n", 3);
-    } else {
-        ::write(client_fd, "ERROR\n", 6);
-    }
-    ::close(client_fd);
-}
-
-// ip vide : toutes les interfaces ; sinon cette adresse seulement.
-static void run_control_server(int port, std::atomic<bool>& running, const std::string& ip = "")
-{
-    int server_fd = ::socket(AF_INET, SOCK_STREAM, 0);
-    if (server_fd < 0) {
-        std::cerr << "[control] impossible de créer le socket\n";
-        return;
-    }
-    int opt = 1;
-    ::setsockopt(server_fd, SOL_SOCKET, SO_REUSEADDR, &opt, sizeof(opt));
-
-    struct sockaddr_in addr{};
-    addr.sin_family      = AF_INET;
-    addr.sin_port        = htons(static_cast<uint16_t>(port));
-    if (!gagent::platform::set_ipv4(addr, ip)) {
-        std::cerr << "[control] adresse d'écoute invalide : " << ip << "\n";
-        ::close(server_fd);
-        return;
-    }
-
-    if (!gagent::platform::bind_or_any(server_fd, addr, ip, "[control]")) {
-        std::cerr << "[control] bind échoué sur " << (ip.empty() ? "*" : ip) << ":" << port << "\n";
-        ::close(server_fd);
-        return;
-    }
-    ::listen(server_fd, 16);
-    std::cout << "[control] serveur prêt sur " << (ip.empty() ? "*" : ip) << ":" << port << "\n";
-
-    while (running) {
-        int client_fd = ::accept(server_fd, nullptr, nullptr);
-        if (client_fd < 0) continue;
-        std::thread([client_fd]() { handle_control(client_fd); }).detach();
-    }
-    ::close(server_fd);
-}
-
 // -- Adresse d'écoute ---------------------------------------------------------
 
 // L'adresse sur laquelle écouter : celle de --ip si elle est à cette machine.
@@ -211,6 +137,17 @@ static void bind_source(int fd)
     src.sin_family = AF_INET;
     if (gagent::platform::set_ipv4(src, g_source_ip))
         ::bind(fd, reinterpret_cast<struct sockaddr*>(&src), sizeof(src));
+}
+
+static std::string readline_fd(int fd)
+{
+    std::string line;
+    char c;
+    while (::read(fd, &c, 1) == 1) {
+        if (c == '\n') break;
+        line += c;
+    }
+    return line;
 }
 
 static std::string tcp_request(const std::string& ip, int port,
@@ -242,6 +179,158 @@ static std::string tcp_request(const std::string& ip, int port,
     return resp;
 }
 
+// -- Agents de cette machine dans l'AMS du master --------------------------------
+
+struct ClusterAgent {
+    std::string        name;
+    int                pid = 0;
+    unsigned long long start = 0;   // date de démarrage notée à l'inscription ; 0 : inconnue
+};
+
+// Les agents que l'AMS du master a inscrits depuis <my_ip> ; rien (nullopt)
+// si le master ne répond pas.
+static std::optional<std::vector<ClusterAgent>> list_cluster_agents(
+    const std::string& master_ip, int master_port, const std::string& my_ip)
+{
+    int fd = ::socket(AF_INET, SOCK_STREAM, 0);
+    if (fd < 0) return std::nullopt;
+    struct sockaddr_in addr{};
+    addr.sin_family = AF_INET;
+    addr.sin_port   = htons(static_cast<uint16_t>(master_port));
+    ::inet_pton(AF_INET, master_ip.c_str(), &addr.sin_addr);
+    struct timeval tv { 3, 0 };
+    ::setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+    ::setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
+    bind_source(fd);
+    std::string reply;
+    if (::connect(fd, reinterpret_cast<struct sockaddr*>(&addr), sizeof(addr)) == 0 &&
+        ::write(fd, "LIST\n", 5) == 5) {
+        char buf[4096];
+        for (ssize_t n; (n = ::read(fd, buf, sizeof(buf))) > 0; )
+            reply.append(buf, static_cast<std::size_t>(n));
+    }
+    ::close(fd);
+    if (reply.compare(0, 2, "OK") != 0) return std::nullopt;
+
+    std::vector<ClusterAgent> agents;
+    std::istringstream lines(reply);
+    std::string line;
+    std::getline(lines, line);
+    while (std::getline(lines, line)) {
+        std::istringstream ls(line);
+        std::string address, state, ip;
+        ClusterAgent a;
+        ls >> a.name >> a.pid >> address >> state >> ip;
+        if (ip != my_ip || a.pid <= 0) continue;
+        if (!(ls >> a.start)) a.start = 0;   // AMS d'une version précédente
+        agents.push_back(a);
+    }
+    return agents;
+}
+
+// -- Serveur de contrôle esclave -----------------------------------------------
+
+// Où le serveur de contrôle vérifie les pid qu'on lui donne : l'AMS du master,
+// pour les agents inscrits depuis cette machine.
+struct ControlContext {
+    std::string master_ip;
+    int         master_port = 0;
+    std::string my_ip;
+};
+
+// KILL | SUSPEND | WAKE <pid>. Le signal ne part que vers un agent que l'AMS
+// du master a inscrit depuis cette machine, et si /proc confirme que le pid
+// est encore celui de ce processus (fipa::sendAgentSignal). Sinon : ERROR
+// <raison>, et un agent dont le pid n'est pas confirmé est retiré de l'AMS et
+// du DF du master.
+static void handle_control(int client_fd, const ControlContext& ctx)
+{
+    using gagent::fipa::SignalTarget;
+    std::string line = gagent::platform::read_command(client_fd);
+    std::istringstream ss(line);
+    std::string cmd;
+    int pid = 0;
+    ss >> cmd >> pid;
+
+    int sig = 0;
+    if      (cmd == "KILL")    sig = SIG_AGENT_DELETE;
+    else if (cmd == "SUSPEND") sig = SIG_AGENT_SUSPEND;
+    else if (cmd == "WAKE")    sig = SIG_AGENT_WAKE;
+
+    std::string reply = "ERROR\n";
+    if (sig && pid > 0) {
+        const auto agents = list_cluster_agents(ctx.master_ip, ctx.master_port, ctx.my_ip);
+        const ClusterAgent* found = nullptr;
+        if (agents)
+            for (const auto& a : *agents)
+                if (a.pid == pid) { found = &a; break; }
+        if (!agents) {
+            reply = "ERROR ams-unreachable\n";
+        } else if (!found) {
+            reply = "ERROR not-registered\n";
+        } else {
+            gagent::platform::AgentInfo agent;
+            agent.name  = found->name;
+            agent.pid   = found->pid;
+            agent.start = found->start;
+            const gagent::fipa::SignalOutcome out = gagent::fipa::sendAgentSignal(agent, sig);
+            if (out.sent) {
+                reply = "OK\n";
+            } else if (out.withheld()) {
+                // Même retrait que PlatformAmsDirectory::setState, chez le master.
+                const std::string why = gagent::fipa::toString(out.target);
+                tcp_request(ctx.master_ip, ctx.master_port,
+                            "DEREGISTER " + agent.name + " failed " + why);
+                tcp_request(ctx.master_ip, ctx.master_port + 1, "DEREGISTER " + agent.name);
+                reply = "ERROR " + why + "\n";
+            } else if (out.target == SignalTarget::NotListening) {
+                reply = "ERROR not-listening\n";
+            } else {
+                reply = "ERROR signal-failed\n";
+            }
+        }
+    }
+    ::send(client_fd, reply.c_str(), reply.size(), MSG_NOSIGNAL);
+    ::close(client_fd);
+}
+
+// ip vide : toutes les interfaces ; sinon cette adresse seulement.
+static void run_control_server(int port, std::atomic<bool>& running, const ControlContext& ctx,
+                               const std::string& ip = "")
+{
+    int server_fd = ::socket(AF_INET, SOCK_STREAM, 0);
+    if (server_fd < 0) {
+        std::cerr << "[control] impossible de créer le socket\n";
+        return;
+    }
+    int opt = 1;
+    ::setsockopt(server_fd, SOL_SOCKET, SO_REUSEADDR, &opt, sizeof(opt));
+
+    struct sockaddr_in addr{};
+    addr.sin_family      = AF_INET;
+    addr.sin_port        = htons(static_cast<uint16_t>(port));
+    if (!gagent::platform::set_ipv4(addr, ip)) {
+        std::cerr << "[control] adresse d'écoute invalide : " << ip << "\n";
+        ::close(server_fd);
+        return;
+    }
+
+    if (!gagent::platform::bind_or_any(server_fd, addr, ip, "[control]")) {
+        std::cerr << "[control] bind échoué sur " << (ip.empty() ? "*" : ip) << ":" << port << "\n";
+        ::close(server_fd);
+        return;
+    }
+    ::listen(server_fd, 16);
+    std::cout << "[control] serveur prêt sur " << (ip.empty() ? "*" : ip) << ":" << port << "\n";
+
+    while (running) {
+        int client_fd = ::accept(server_fd, nullptr, nullptr);
+        if (client_fd < 0) continue;
+        std::thread([client_fd, ctx]() { handle_control(client_fd, ctx); }).detach();
+    }
+    ::close(server_fd);
+}
+
 // -- Morts d'agents dans un cluster --------------------------------------------
 
 // Seule la plateforme d'une machine voit ses processus : elle annonce au master
@@ -253,37 +342,13 @@ static void watch_cluster_agents(const std::string& master_ip, int master_port,
     for (;;) {
         std::this_thread::sleep_for(std::chrono::milliseconds(500));
 
-        int fd = ::socket(AF_INET, SOCK_STREAM, 0);
-        if (fd < 0) continue;
-        struct sockaddr_in addr{};
-        addr.sin_family = AF_INET;
-        addr.sin_port   = htons(static_cast<uint16_t>(master_port));
-        ::inet_pton(AF_INET, master_ip.c_str(), &addr.sin_addr);
-        struct timeval tv { 3, 0 };
-        ::setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
-        ::setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
-        bind_source(fd);
-        std::string reply;
-        if (::connect(fd, reinterpret_cast<struct sockaddr*>(&addr), sizeof(addr)) == 0 &&
-            ::write(fd, "LIST\n", 5) == 5) {
-            char buf[4096];
-            for (ssize_t n; (n = ::read(fd, buf, sizeof(buf))) > 0; )
-                reply.append(buf, static_cast<std::size_t>(n));
-        }
-        ::close(fd);
-        if (reply.compare(0, 2, "OK") != 0) continue;
+        const auto agents = list_cluster_agents(master_ip, master_port, my_ip);
+        if (!agents) continue;
 
-        std::istringstream lines(reply);
-        std::string line;
-        std::getline(lines, line);
         std::map<int, unsigned long long> current;
         std::set<int> dead;
-        while (std::getline(lines, line)) {
-            std::istringstream ls(line);
-            std::string name, address, state, ip;
-            int pid = 0;
-            ls >> name >> pid >> address >> state >> ip;
-            if (ip != my_ip || pid <= 0) continue;
+        for (const auto& a : *agents) {
+            const int pid = a.pid;
             auto it = seen.find(pid);
             const unsigned long long start = it != seen.end()
                 ? it->second : gagent::platform::read_process(pid).start;
@@ -573,9 +638,10 @@ int main(int argc, char* argv[])
 
             // Serveur de contrôle (KILL / SUSPEND / WAKE)
             int ctrl_port = args.controlPort();
-            std::thread([ctrl_port, listen_ip]() {
+            const ControlContext control{master_ip, master_port, slave_ip};
+            std::thread([ctrl_port, listen_ip, control]() {
                 std::atomic<bool> running{true};
-                run_control_server(ctrl_port, running, listen_ip);
+                run_control_server(ctrl_port, running, control, listen_ip);
             }).detach();
         }
 

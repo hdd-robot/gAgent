@@ -227,6 +227,53 @@ SignalTarget checkSignalTarget(unsigned long long registered_start, const std::s
 /** `confirmed`, `not-listening`, `pid-reused` ou `pid-unverified`. */
 const char* toString(SignalTarget target);
 
+/** Vrai si l'agent tourne sur cette machine (pas sur un autre nœud du cluster). */
+bool isLocalAgent(const platform::AgentInfo& agent);
+
+/** Ce qu'il est advenu d'un signal demandé pour un agent de cette machine. */
+struct SignalOutcome {
+    SignalTarget target = SignalTarget::Unverified;  ///< ce que /proc a dit
+    bool         sent   = false;                     ///< le signal est parti
+    /** Rien ne confirme le pid : l'agent est à retirer de l'AMS et du DF. */
+    bool withheld() const
+    {
+        return target == SignalTarget::PidReused || target == SignalTarget::Unverified;
+    }
+};
+
+/**
+ * Envoie à l'agent `agent` de cette machine le signal `sig` (un des
+ * SIG_AGENT_* de Agent.hpp), si /proc confirme que son pid est encore celui
+ * du processus inscrit (checkSignalTarget()). C'est le seul chemin par lequel
+ * l'AMS par messages, `agentmanager` et le serveur de contrôle d'un esclave
+ * signalent un agent.
+ *
+ * - `Confirmed` : le signal part.
+ * - `NotListening` : rien ne part, sauf SIG_AGENT_DELETE : le processus est
+ *   bien celui inscrit, et l'arrêter est ce qui est demandé.
+ * - `PidReused`, `Unverified` : rien ne part, et la trace `signal_withheld`
+ *   est écrite ; l'appelant retire l'agent des annuaires (withdrawAgent()).
+ *
+ * Un agent sans processus connu (pid <= 0) n'a rien à signaler ni à
+ * retirer : `NotListening`, rien ne part.
+ */
+SignalOutcome sendAgentSignal(const platform::AgentInfo& agent, int sig);
+
+/**
+ * Retire de l'AMS (événement `dead`, raison toString(why)) et du DF un agent
+ * dont le pid n'a pas été confirmé.
+ */
+void withdrawAgent(const std::string& name, SignalTarget why);
+
+/**
+ * Envoie `command` (`KILL`, `SUSPEND` ou `WAKE`) pour le processus `pid` au
+ * serveur de contrôle de l'esclave `ip`:`port`, et rend sa réponse : `OK`,
+ * ou `ERROR <raison>` (`pid-reused`, `pid-unverified`, `not-listening`,
+ * `not-registered`, `ams-unreachable`, `signal-failed`). Chaîne vide si le
+ * serveur ne répond pas.
+ */
+std::string slaveControl(const std::string& ip, int port, int pid, const std::string& command);
+
 } // namespace fipa
 } // namespace gagent
 
