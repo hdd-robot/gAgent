@@ -72,6 +72,11 @@ listens on. Without ``--ip``, the machine's address is detected and the
 servers listen on all interfaces, as before. The local Unix sockets do not
 change.
 
+If the ``--ip`` address is not an address of the machine (public address
+behind a NAT, host address seen from a container), the servers listen on all
+interfaces and a warning is written on standard error; the address remains
+the one announced to the other machines.
+
 Several platforms on one machine
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
@@ -126,6 +131,9 @@ Protocol (Unix socket ``/tmp/gagent_ams.sock``)
    <- OK  |  ERROR already_registered
 
    -> DEREGISTER <name>
+   <- OK  |  ERROR not_found
+
+   -> DEREGISTER <name> failed <reason...>    (stop on an error: dead event)
    <- OK  |  ERROR not_found
 
    -> LOOKUP <name>
@@ -324,7 +332,8 @@ thread, in the order of the events.
    * - ``gone``
      - Agent deregistered, normal end
    * - ``dead``
-     - Process died without deregistering, or slave machine lost
+     - Process died without deregistering, slave machine lost, or agent
+       stopped by an exception (``ev.reason`` then gives its text)
    * - ``removed``
      - Service withdrawn, expired, or whose agent died
    * - ``reset``

@@ -209,6 +209,19 @@ static void test_ownership()
     std::cout << "\n--- Behaviours finis (SimExecutor) ---\n";
     auto net = std::make_shared<MockBus>();
 
+    {
+        // addBehaviour(nullptr) se compile toujours (une seule forme convient) et n'ajoute rien.
+        struct Nobody : Agent {
+            void setup() override { addBehaviour(nullptr); }
+        } nobody;
+        nobody.setAgentName("personne");
+        nobody.setTransport(std::make_shared<MockTransport>(net));
+        SimExecutor sim(SimExecutor::Options{});
+        sim.add(nobody);
+        sim.runUntil(time::fromMicros(10'000));
+        check(nobody.finished(), "addBehaviour(nullptr) : rien n'est ajouté, l'agent n'a rien à faire");
+    }
+
     static int destroyed = 0;
     destroyed = 0;
     struct Counted : Lambda {
@@ -312,6 +325,68 @@ static void test_exception()
     check(fragile.down && fragile.after == 0,
           "l'agent fautif s'arrête : takeDown() appelé, ses autres behaviours ne tournent plus");
     check(other_end == 300, "les autres agents continuent (fin à 300 ms)");
+}
+
+// -- Behaviour confié qui finit pendant qu'un autre thread lui remet un message --
+
+static void test_ownership_delivery()
+{
+    std::cout << "\n--- Behaviour confié, messages d'autres threads (RealExecutor) ---\n";
+    static std::atomic<long> made, got;
+    made = 0; got = 0;
+    /** Une conversation : finit au premier message, et l'agent le libère aussitôt. */
+    struct OneConv : Behaviour {
+        bool fin = false;
+        OneConv(Agent* a) : Behaviour(a) { listen("a"); }
+        void onStart() override { claim(MessageTemplate::conversation("c")); }
+        void action() override {
+            if (auto m = receive()) { ++got; fin = true; return; }
+            block(1ms);
+        }
+        bool done() override { return fin; }
+    };
+    struct Spawner : Behaviour {
+        using Behaviour::Behaviour;
+        void action() override {
+            if (this_agent->activeBehaviourCount() < 3) {
+                this_agent->addBehaviour(std::make_unique<OneConv>(this_agent));
+                ++made;
+            }
+            block(std::chrono::microseconds(50));
+        }
+        bool done() override { return false; }
+    };
+    struct A : Agent {
+        A(std::shared_ptr<ITransport> t) { setAgentName("a"); setTransport(std::move(t)); }
+        void setup() override { addBehaviour(new Spawner(this)); }
+    };
+
+    auto bus = std::make_shared<MockBus>();
+    A a(std::make_shared<MockTransport>(bus));
+    RealExecutor ex;
+    ex.add(a);
+    a.setup();
+    std::thread th([&] { ex.run(); });
+    std::atomic<bool> stop{false};
+    std::vector<std::thread> pushers;
+    for (int i = 0; i < 2; ++i) pushers.emplace_back([&] {
+        MockTransport out(bus);
+        ACLMessage m(ACLMessage::Performative::INFORM);
+        m.setSender(AgentIdentifier{"x"});
+        m.addReceiver(AgentIdentifier{"a"});
+        m.setConversationId("c");
+        while (!stop) out.send("a", m);
+    });
+    std::this_thread::sleep_for(1500ms);
+    stop = true;
+    for (auto& p : pushers) p.join();
+    a.doDelete();
+    ex.stop();
+    th.join();
+    // Sous ASan, un réveil adressé à un behaviour déjà libéré arrêterait le test ici.
+    check(made > 20 && got > 20,
+          "behaviours libérés pendant la remise de messages : aucun accès après libération ("
+              + std::to_string(made.load()) + " créés, " + std::to_string(got.load()) + " messages lus)");
 }
 
 // -- 7-8 : temps réel, dans ce processus --------------------------------------
@@ -504,6 +579,7 @@ int main()
     test_virtual();
     test_ownership();
     test_exception();
+    test_ownership_delivery();
     test_real();
     test_process_threads();
     std::cout << "\n=== " << g_ok << " OK, " << g_fail << " FAIL ===\n";

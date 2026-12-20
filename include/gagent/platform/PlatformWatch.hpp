@@ -45,10 +45,13 @@ struct AgentEvent {
      * "present" : déjà enregistré à l'abonnement ; "born" : enregistré ;
      * "state" : changement d'état (agent.state : active, suspended, waiting) ;
      * "gone" : désenregistré, fin normale ; "dead" : processus mort sans se
-     * désenregistrer, ou machine esclave perdue ; "reset" : voir l'en-tête.
+     * désenregistrer, machine esclave perdue, ou agent arrêté par une
+     * exception (reason la donne alors) ; "reset" : voir l'en-tête.
      */
     std::string kind;
     AgentInfo   agent;
+    /** Pour "dead" : la raison donnée par l'agent arrêté sur une erreur, sinon vide. */
+    std::string reason;
 };
 
 /** Un événement du DF. */

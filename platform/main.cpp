@@ -169,8 +169,7 @@ static void run_control_server(int port, std::atomic<bool>& running, const std::
         return;
     }
 
-    if (::bind(server_fd, reinterpret_cast<struct sockaddr*>(&addr),
-               sizeof(addr)) < 0) {
+    if (!gagent::platform::bind_or_any(server_fd, addr, ip, "[control]")) {
         std::cerr << "[control] bind échoué sur " << (ip.empty() ? "*" : ip) << ":" << port << "\n";
         ::close(server_fd);
         return;
@@ -184,6 +183,19 @@ static void run_control_server(int port, std::atomic<bool>& running, const std::
         std::thread([client_fd]() { handle_control(client_fd); }).detach();
     }
     ::close(server_fd);
+}
+
+// -- Adresse d'écoute ---------------------------------------------------------
+
+// L'adresse sur laquelle écouter : celle de --ip si elle est à cette machine.
+// Sinon (adresse publique derrière un NAT, hôte d'un conteneur), ou sans
+// --ip : chaîne vide, toutes les interfaces.
+static std::string listen_address(const std::string& ip)
+{
+    if (ip.empty() || gagent::platform::is_local_ipv4(ip)) return ip;
+    std::cerr << "[Platform] ATTENTION : --ip " << ip << " n'est pas une adresse de cette"
+              << " machine ; les serveurs écoutent sur toutes les interfaces\n";
+    return "";
 }
 
 // -- Connexion TCP simple vers l'AMS master ------------------------------------
@@ -474,7 +486,7 @@ int main(int argc, char* argv[])
 
             // Avec --ip, l'AMS et le DF n'écoutent que sur cette adresse ;
             // sans, sur toutes les interfaces, comme avant.
-            const std::string listen_ip = args.localIP();
+            const std::string listen_ip = listen_address(args.localIP());
             g_source_ip = listen_ip;
 
             std::thread([&ams, ams_port, listen_ip]() {
@@ -519,7 +531,8 @@ int main(int argc, char* argv[])
 
             // Avec --ip : les connexions vers le master partent de cette
             // adresse, et le serveur de contrôle n'écoute que sur elle.
-            g_source_ip = args.localIP();
+            const std::string listen_ip = listen_address(args.localIP());
+            g_source_ip = listen_ip;
 
             // Enregistrer auprès du master (REGISTER_SLAVE)
             std::string resp = tcp_request(master_ip, master_port,
@@ -560,7 +573,6 @@ int main(int argc, char* argv[])
 
             // Serveur de contrôle (KILL / SUSPEND / WAKE)
             int ctrl_port = args.controlPort();
-            const std::string listen_ip = args.localIP();
             std::thread([ctrl_port, listen_ip]() {
                 std::atomic<bool> running{true};
                 run_control_server(ctrl_port, running, listen_ip);

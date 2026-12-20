@@ -257,6 +257,16 @@ private:
 // -- Cache des sockets PUSH ----------------------------------------------------
 
 /**
+ * Vrai si l'AMS a rendu pour un agent une adresse `fresh` autre que celle,
+ * `current`, de son socket. Un AMS muet (`fresh` absent ou vide) ne dit rien :
+ * le socket est gardé, avec les messages qu'il a en file.
+ */
+inline bool acl_address_changed(const std::optional<std::string>& fresh, const std::string& current)
+{
+    return fresh && !fresh->empty() && *fresh != current;
+}
+
+/**
  * Un socket PUSH par destinataire. Quand la file du socket est pleine
  * (destinataire mort ou trop lent), l'envoi attend une fois, SEND_WAIT_MS au
  * plus ; ensuite, tant que la file ne se vide pas, chaque message est perdu
@@ -271,7 +281,7 @@ public:
     bool send(const std::string& to, const char* data, size_t len) {
         std::shared_ptr<Entry> e = entry(to);
         std::lock_guard<std::mutex> lock(e->mtx);
-        if (!e->sock && !connect(to, *e)) return false;
+        if (!e->sock && !connect(to, *e, resolve(to))) return false;
         if (zmq_send(e->sock, data, len, e->stalled ? ZMQ_DONTWAIT : 0) >= 0) {
             e->stalled = false;
             return true;
@@ -281,7 +291,7 @@ public:
 
         // File pleine. L'agent est peut-être reparti à une autre adresse
         // (cluster) : un nouveau socket, une fois par seconde au plus.
-        if (moved(to, *e) && connect(to, *e)
+        if (const auto fresh = moved(to, *e); fresh && connect(to, *e, *fresh)
             && zmq_send(e->sock, data, len, ZMQ_DONTWAIT) >= 0) {
             e->stalled = false;
             return true;
@@ -335,32 +345,39 @@ private:
         return e;
     }
 
-    static std::string resolve(const std::string& to) {
-        auto& cfg = gagent::platform::PlatformConfig::instance();
-        if (cfg.isCluster()) {
-            // Interroger l'AMS pour obtenir l'endpoint de l'agent cible
-            gagent::platform::AMSClient ams;
-            auto info = ams.lookup(to);
-            if (info && !info->address.empty()) return info->address;
-        }
-        return acl_endpoint_ipc(to);   // local, ou repli (agent local)
+    /** L'adresse que l'AMS donne à `to` (cluster), ou rien s'il ne répond pas. */
+    static std::optional<std::string> lookup(const std::string& to) {
+        if (!gagent::platform::PlatformConfig::instance().isCluster()) return std::nullopt;
+        gagent::platform::AMSClient ams;
+        auto info = ams.lookup(to);
+        if (info && !info->address.empty()) return info->address;
+        return std::nullopt;
     }
 
-    /** Vrai si l'adresse de `to` a changé : le socket est alors fermé. Sous e.mtx. */
-    bool moved(const std::string& to, Entry& e) {
-        if (!gagent::platform::PlatformConfig::instance().isCluster()) return false;
+    static std::string resolve(const std::string& to) {
+        // Sans réponse de l'AMS : local, ou repli (agent local)
+        return lookup(to).value_or(acl_endpoint_ipc(to));
+    }
+
+    /**
+     * La nouvelle adresse de `to`, si l'AMS en rend réellement une autre : le
+     * socket est alors fermé. Un AMS muet ne fait pas refaire le socket.
+     * Sous e.mtx.
+     */
+    std::optional<std::string> moved(const std::string& to, Entry& e) {
+        if (!gagent::platform::PlatformConfig::instance().isCluster()) return std::nullopt;
         const auto now = std::chrono::steady_clock::now();
-        if (now - e.checked < std::chrono::seconds(1)) return false;
+        if (now - e.checked < std::chrono::seconds(1)) return std::nullopt;
         e.checked = now;
-        if (resolve(to) == e.endpoint) return false;
+        const auto fresh = lookup(to);
+        if (!acl_address_changed(fresh, e.endpoint)) return std::nullopt;
         zmq_close(e.sock);
         e.sock = nullptr;
-        return true;
+        return fresh;
     }
 
     /** Crée le socket de `to`. Sous e.mtx, pas sous le verrou global. */
-    bool connect(const std::string& to, Entry& e) {
-        const std::string ep = resolve(to);
+    bool connect(const std::string& to, Entry& e, const std::string& ep) {
         e.checked = std::chrono::steady_clock::now();
 
         void* sock = zmq_socket(zmq_ctx(), ZMQ_PUSH);
@@ -477,6 +494,13 @@ inline std::string acl_bind_direct(const std::string& name)
 inline bool acl_send(const std::string& to, const ACLMessage& msg)
 {
     std::string raw = msg.toString();
+
+    // Un message que le destinataire refuserait de lire n'est pas envoyé.
+    if (raw.size() > ACLMessage::MAX_TEXT_SIZE) {
+        LOG_JSON("acl_drop", {"to", to}, {"reason", "acl_too_large"},
+                 {"size", std::to_string(raw.size())}, {"conv", msg.getConversationId()});
+        return false;
+    }
 
     bool ok = PushCache::instance().send(to, raw.c_str(), raw.size());
     if (ok) {

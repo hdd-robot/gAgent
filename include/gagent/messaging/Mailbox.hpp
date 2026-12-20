@@ -82,11 +82,16 @@ struct MessageTemplate {
     std::string                            sender;
     std::string                            conversation_root;   // elle et ses filles
     bool                                   nothing = false;     // n'accepte aucun message
+    bool                                   no_conversation = false;   // seulement sans conversation-id
+    std::string                            in_reply_to;         // avec no_conversation : voir withoutConversation()
 
     /** Vrai si tous les champs renseignés correspondent au message. */
     bool matches(const ACLMessage& msg) const;
 
-    /** 1 = conversation-id, 2 = protocole, 3 = conversation mère, 4 = autre critère. */
+    /**
+     * 1 = conversation-id (ou suite d'un échange sans conversation-id),
+     * 2 = protocole, 3 = conversation mère, 4 = autre critère.
+     */
     int tier() const;
 
     bool operator==(const MessageTemplate& o) const;
@@ -111,6 +116,15 @@ struct MessageTemplate {
      * sein de 'root' va donc toujours au RequestParticipant.
      */
     static MessageTemplate conversationTree(std::string root);
+    /**
+     * La suite d'un échange ouvert sans conversation-id, comme le permet la
+     * norme : les messages de `sender` qui n'ont pas de conversation-id, de
+     * l'une des performatives données, et dont :in-reply-to vaut
+     * `in_reply_to` ou manque. Elle a le rang d'une règle de conversation.
+     * Sans expéditeur, la règle n'accepte rien.
+     */
+    static MessageTemplate withoutConversation(std::string sender, std::string in_reply_to,
+                                               std::vector<ACLMessage::Performative> perfs);
     static MessageTemplate forProtocol(std::string proto,
                                        std::vector<ACLMessage::Performative> perfs = {});
     static MessageTemplate forPerformatives(std::vector<ACLMessage::Performative> perfs);
@@ -186,6 +200,16 @@ public:
     /** Nombre de messages non réclamés jetés depuis le début. */
     std::size_t dropped() const;
 
+    /** Reçoit chaque message non réclamé jeté par la limite. */
+    using DropHandler = std::function<void(const ACLMessage&)>;
+    /**
+     * Fonction appelée pour chaque message non réclamé jeté (facultative ;
+     * vide : aucune). Elle est appelée hors verrou, par le fil qui a causé le
+     * rejet (souvent celui qui livre les messages) : elle doit être courte et
+     * sûre entre fils. Un agent la règle par Agent::setDroppedHandler().
+     */
+    void setDropHandler(DropHandler handler);
+
     static constexpr std::size_t DEFAULT_UNCLAIMED_LIMIT = 1000;
 
     /** Vrai si la boîte reçoit par livraison poussée. */
@@ -206,6 +230,7 @@ private:
     InboxId route_locked(const ACLMessage& msg) const;
     void    reroute_locked(Item& item, std::vector<Waker>& ws);
     void    trim_locked();
+    void    report_dropped();
     std::optional<ACLMessage> take_locked(InboxId id, const MessageTemplate* filter);
     std::vector<Waker> wakers_for_locked(InboxId routed) const;
     void receiver_loop();
@@ -221,6 +246,8 @@ private:
     std::size_t                 unclaimed_ = 0;      // messages de pending_ sans preneur
     std::size_t                 limit_     = DEFAULT_UNCLAIMED_LIMIT;
     std::size_t                 dropped_   = 0;
+    DropHandler                 on_drop_;        // sous mtx_
+    std::vector<ACLMessage>     dropped_now_;    // jetés, pas encore signalés ; sous mtx_
     std::vector<Rule>           rules_;              // ordre d'enregistrement
     std::map<InboxId, Waker>    wakers_;
     std::vector<InboxId>        unclaimed_listeners_;

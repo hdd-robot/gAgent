@@ -181,8 +181,12 @@ When the send queue of a receiver is full (dead agent, or one that no longer
 reads), ``acl_send()`` waits once, two seconds at most. After that, as long as the
 queue does not drain, every message to that receiver is dropped without
 waiting: ``acl_send()`` returns false and writes the ``acl_drop`` trace,
-reason ``send-queue-full``. In a cluster, if the AMS gives a new address for
-that name, the socket is rebuilt. A message sent to an agent that has not
+reason ``send-queue-full``. A message larger than 16 MiB does not leave
+either (reason ``acl_too_large``). In a cluster, if the AMS gives a new
+address for that name, the socket is rebuilt; if the AMS does not answer,
+the socket and the messages it has queued are kept. The protocols do not
+leave a refused send without consequence: see "Refused send" in
+:doc:`protocols`. A message sent to an agent that has not
 started yet is still kept and delivered when it arrives, within the queue
 limit.
 
@@ -193,6 +197,20 @@ A message no behaviour claims waits in the default queue of the mailbox. This
 queue is bounded: **1000 messages** by default; beyond that, the oldest is
 dropped, with the ``acl_drop`` trace, reason ``unclaimed-limit``. Messages
 claimed by a behaviour are never dropped. There is no age limit.
+
+A dropped message is not lost silently. ``Agent::droppedMessages()`` returns
+the number of messages dropped since the start, over all the mailboxes of the
+agent. ``Agent::setDroppedHandler(f)`` installs a function called for each
+dropped message, with the mailbox name and the message:
+
+.. code-block:: cpp
+
+   setDroppedHandler([](const std::string& box, const ACLMessage& m) {
+       std::cerr << box << ": message dropped, from " << m.getSender().name << "\n";
+   });
+
+This function is called by the thread that delivers the messages, not by the
+behaviours' thread: it must be short and thread-safe.
 
 The limit is set, by order of priority:
 

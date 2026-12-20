@@ -113,6 +113,8 @@ public:
 	// Ne pas conserver de pointeur vers lui au-delà de sa fin. Un behaviour
 	// à thread propre (wantsOwnThread()) n'est libéré qu'avec le processus.
 	void addBehaviour(std::unique_ptr<Behaviour> b);
+	// addBehaviour(nullptr) : rien à ajouter (et pas d'ambiguïté entre les deux formes).
+	void addBehaviour(std::nullptr_t) {}
 	// Exécute b dans son propre thread (code bloquant existant).
 	void addThreadedBehaviour(Behaviour* b);
 	void removeBehaviour(Behaviour*);
@@ -139,6 +141,19 @@ public:
 	// configuration de la plateforme, sinon 1000. Zéro est refusé (trace).
 	// Thread-safe.
 	void setUnclaimedLimit(std::size_t limit);
+
+	// Nombre de messages non réclamés jetés par cette limite depuis le début,
+	// toutes boîtes de l'agent confondues (boîtes fermées comprises).
+	// Thread-safe.
+	std::size_t droppedMessages() const;
+
+	// Fonction appelée pour chaque message non réclamé jeté, avec le nom de
+	// la boîte (facultative ; vide : aucune). Elle est appelée par le fil qui
+	// livre les messages, pas par celui des behaviours : elle doit être
+	// courte et sûre entre fils (compter, tracer, réveiller un behaviour).
+	// Vaut pour les boîtes présentes et à venir. Thread-safe.
+	using DroppedHandler = std::function<void(const std::string& mailbox, const ACLMessage&)>;
+	void setDroppedHandler(DroppedHandler handler);
 
 	// Ferme la file <name> : boîte débranchée, socket fermé, AMS informé.
 	void unlinkMailbox(const std::string& name);
@@ -239,6 +254,8 @@ private:
 	std::vector<std::function<void()>> stop_hooks_;   // sous mailboxes_mtx_
 	std::map<std::string, std::shared_ptr<messaging::Mailbox>> mailboxes_;
 	std::size_t unclaimed_limit_ = 0;   // 0 : celle de la configuration ; sous mailboxes_mtx_
+	std::size_t dropped_closed_  = 0;   // jetés par des boîtes fermées ; sous mailboxes_mtx_
+	DroppedHandler on_dropped_;         // sous mailboxes_mtx_
 
 	Executor* executor_ = nullptr;
 	mutable std::mutex posted_mtx_;
@@ -249,6 +266,8 @@ private:
 	std::atomic<bool> delete_requested_{false};
 	// Exception sortie d'un behaviour : trace, puis arrêt propre de l'agent.
 	void behaviourFailed(const std::string& what);
+	void leavePlatformFailed(const std::string& what);
+	bool left_platform_ = false;   // AMS et DF déjà prévenus (arrêt sur exception)
 	std::atomic<std::uint64_t> conversation_seq_{0};
 	std::shared_ptr<protocols::SubConversations> sub_conversations_ =
 		std::make_shared<protocols::SubConversations>();

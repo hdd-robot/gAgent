@@ -502,6 +502,45 @@ static void test_dead_subscriber()
     };
     same(text(carol_news), "102 alice ", "carol, partie du registre à 500 ms, n'est plus prévenue ensuite");
     same(text(dave_news), "102 alice 1002 bob ", "dave, toujours au registre, reste abonné");
+
+    // Un abonné connu par son nom global (erin@labo) est au registre sous son
+    // nom court : il reste abonné. Celui d'une autre plateforme, que le
+    // registre ne connaît pas, n'est pas retiré non plus.
+    auto dir2 = std::make_shared<fipa::MemoryDfDirectory>();
+    auto reg2 = std::make_shared<fipa::MemoryAmsDirectory>();
+    fipa::DfAgent::Options o2;
+    o2.registry = reg2;
+    o2.platform = "labo";
+    fipa::DfAgent df2(dir2, o2);
+    Node erin("erin@labo"), frank("frank@ailleurs"), gina("gina");
+    reg2->add("erin", "sim://erin");
+    reg2->add("gina", "sim://gina");
+    std::vector<std::string> erin_news, frank_news;
+    subscribe(erin, "erin@labo", erin_news);
+    subscribe(frank, "frank@ailleurs", frank_news);
+    gina.at_ms(1000, [&] {
+        fipa::FipaDF(&gina, "gina").registerAgent(fipa::DfAgentDescription::of("gina").skill("porte"));
+    });
+    {
+        SimExecutor sim(options());
+        sim.add(df2);
+        for (Node* n : {&erin, &frank, &gina}) { n->install(); sim.add(*n); }
+        sim.runUntil(at(2000));
+    }
+    same(text(erin_news), "1002 gina ", "abonné au nom global, inscrit sous son nom court : gardé");
+    same(text(frank_news), "1002 gina ", "abonné d'une autre plateforme : gardé");
+
+    // Contrôle d'un pid avant un signal d'état : sans /proc lisible, le pid
+    // inscrit à l'AMS fait foi (le signal part) ; avec, il faut que le
+    // processus attende ce signal.
+    const std::string status = "/tmp/gagent-test-status-" + std::to_string(::getpid());
+    { std::ofstream f(status); f << "Name:\tagent\nSigBlk:\t0000000000000000\nSigCgt:\t0000000400000000\n"; }
+    check(fipa::signalExpected(status, 35) && !fipa::signalExpected(status, 36),
+          "/proc lisible : seul un signal attendu par le processus est envoyé");
+    { std::ofstream f(status); f << "Name:\tagent\n"; }
+    check(fipa::signalExpected(status, 36), "état sans masques de signaux : le pid inscrit fait foi");
+    ::unlink(status.c_str());
+    check(fipa::signalExpected(status, 36), "/proc illisible : le pid inscrit fait foi, rien n'est refusé");
 }
 
 // -- AMS -----------------------------------------------------------------------------

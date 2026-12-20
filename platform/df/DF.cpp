@@ -186,8 +186,7 @@ void DF::serve_tcp(int port, const std::string& ip)
         return;
     }
 
-    if (::bind(server_fd, reinterpret_cast<struct sockaddr*>(&addr),
-               sizeof(addr)) < 0) {
+    if (!bind_or_any(server_fd, addr, ip, "[DF]")) {
         std::cerr << "[DF] bind TCP échoué sur " << (ip.empty() ? "*" : ip) << ":" << port << "\n";
         ::close(server_fd);
         return;

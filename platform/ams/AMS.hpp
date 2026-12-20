@@ -40,7 +40,9 @@ public:
     bool registerEndpoint(const AgentRecord& rec);
 
     // Désenregistre un agent par nom
-    bool deregisterAgent(const std::string& name);
+    // `failure` non vide : l'agent s'arrête sur une erreur (événement "dead",
+    // avec cette raison) ; vide : fin normale (événement "gone").
+    bool deregisterAgent(const std::string& name, const std::string& failure = "");
 
     // Purge tous les agents d'un esclave donné
     void deregisterSlave(const std::string& slave_ip);

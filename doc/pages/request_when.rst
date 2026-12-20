@@ -328,13 +328,22 @@ Durée de vie, acteur, abandon
 - ``:reply-by`` (date FIPA, voir :doc:`fipa_acl`) est appliqué des deux
   côtés. L'initiateur en tire son délai de première réponse. Le participant
   cesse de garder la demande à cette date : ``handleExpired()`` est appelé,
-  la trace ``request_expired`` est écrite, et aucune réponse n'est envoyée.
+  la trace ``request_expired`` est écrite, et l'initiateur reçoit
+  ``FAILURE``, ``(expired)``. Une date relative se compte depuis la
+  réception.
 - L'acteur de l'action doit être le participant : une demande dont l'action
   nomme un autre agent reçoit ``REFUSE``, ``(unexpected-actor <nom>)``. Le
-  nom court et ``nom@plateforme`` sont acceptés.
+  nom court et ``nom@plateforme`` sont acceptés, pour le nom de l'agent
+  comme pour celui de la file que le participant écoute.
 - ``setCancelOnTimeout(true)`` chez l'initiateur : au délai, il envoie
   ``CANCEL`` avant d'abandonner, pour que le participant ne garde pas une
-  demande que plus personne n'attend. Faux par défaut.
+  demande que plus personne n'attend. Faux par défaut. Un seul ``CANCEL``
+  d'abandon part par conversation : s'il est refusé, le résultat est
+  attendu encore un délai, puis ``handleTimeout()`` ; si le participant ne
+  connaît pas la conversation (``FAILURE``, ``(unknown-conversation)``),
+  c'est ``handleTimeout()`` tout de suite.
+- Demande pas partie (envoi refusé) : ``handleNotSent()``, qui appelle par
+  défaut ``handleFailure()`` avec le contenu ``(not-sent <destinataire>)``.
 - Un ``INFORM`` de ``REQUEST_WHENEVER`` reçu sans ``AGREE`` vaut accord : le
   délai de première réponse ne court plus.
 

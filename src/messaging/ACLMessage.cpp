@@ -69,14 +69,12 @@ static std::string userValue(const std::string& s)
         "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
     bool plain = !s.empty() && std::strchr(first, s[0]) != nullptr
               && s.find_first_not_of(word) == std::string::npos;
-    if (plain) {
-        // un mot réservé du lexeur, quelle que soit sa casse : entre guillemets,
-        // un lecteur plus ancien ne le prend pas pour une valeur
-        std::string low(s);
-        for (char& c : low) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-        plain = ACLMessage::stringToPerformative(low) == ACLMessage::Performative::UNKNOWN
-             && low != "agent-identifier" && low != "set" && low != "sequence";
-    }
+    // Un mot réservé du lexeur, en minuscules exactes : entre guillemets, un
+    // lecteur plus ancien ne le prend pas pour une valeur. "Proxy" ou "Set"
+    // restent des mots, comme ils l'ont toujours été.
+    plain = plain
+         && ACLMessage::stringToPerformative(s) == ACLMessage::Performative::UNKNOWN
+         && s != "agent-identifier" && s != "set" && s != "sequence";
     return plain ? s : escapeString(s);
 }
 

@@ -100,7 +100,7 @@ protected:
             // l'initiateur (ou à ceux que son PROXY désigne).
             if (m.getReplyTo().empty())
                 for (auto& a : job.proxy.replyDestinations()) m.addReplyTo(std::move(a));
-            this_agent->transport().send(t.name, m);
+            sendTraced(this_agent, t.name, m);
         }
         answer(job.proxy, P::INFORM, proxyDoneContent(my_name_, targets));
         close(conv);

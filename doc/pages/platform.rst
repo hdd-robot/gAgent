@@ -71,6 +71,12 @@ de son ``--ip`` : le master le voit sous l'adresse où il écoute. Sans
 ``--ip``, l'adresse de la machine est détectée et les serveurs écoutent sur
 toutes les interfaces, comme avant. Les sockets Unix locaux ne changent pas.
 
+Si l'adresse de ``--ip`` n'est pas une adresse de la machine (adresse
+publique derrière un NAT, adresse de l'hôte vue d'un conteneur), les
+serveurs écoutent sur toutes les interfaces et un avertissement est écrit
+sur la sortie d'erreur ; l'adresse reste celle qui est annoncée aux autres
+machines.
+
 Plusieurs plateformes sur une machine
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
@@ -126,6 +132,9 @@ Protocole (socket Unix ``/tmp/gagent_ams.sock``)
    <- OK  |  ERROR already_registered
 
    -> DEREGISTER <nom>
+   <- OK  |  ERROR not_found
+
+   -> DEREGISTER <nom> failed <raison...>     (arrêt sur une erreur : événement dead)
    <- OK  |  ERROR not_found
 
    -> LOOKUP <nom>
@@ -326,7 +335,8 @@ s'exécute sur le thread de l'agent, dans l'ordre des événements.
    * - ``gone``
      - Agent désenregistré, fin normale
    * - ``dead``
-     - Processus mort sans se désenregistrer, ou machine esclave perdue
+     - Processus mort sans se désenregistrer, machine esclave perdue, ou
+       agent arrêté par une exception (``ev.reason`` en donne alors le texte)
    * - ``removed``
      - Service retiré, expiré, ou dont l'agent est mort
    * - ``reset``

@@ -89,6 +89,7 @@ public:
         TimedOut,       ///< aucune réponse avant l'échéance
         Cancelled,      ///< CANCEL confirmé (INFORM)
         CancelRefused,  ///< CANCEL refusé (FAILURE)
+        NotSent,        ///< l'offre n'est pas partie (envoi refusé par le transport)
     };
 
     /**
@@ -121,6 +122,13 @@ public:
     virtual void handleTimeout() {}
     virtual void handleCancelConfirmed(const ACLMessage&) {}
     virtual void handleCancelRefused(const ACLMessage&) {}
+    /**
+     * L'offre n'est pas partie (envoi refusé par le transport) : la
+     * conversation finit tout de suite, outcome() vaut NotSent. `failure` est
+     * un FAILURE fabriqué sur place, contenu `(not-sent <destinataire>)`. Ce
+     * protocole n'a pas de handleFailure() : par défaut, handleTimeout().
+     */
+    virtual void handleNotSent(const ACLMessage& /*failure*/) { handleTimeout(); }
 
     /**
      * Demande l'annulation de l'offre. Sans effet si la négociation est
@@ -162,7 +170,13 @@ public:
                 p.setReplyWith("prp-" + conv_id_);
                 p.setProtocol(FIPA_PROPOSE);
                 if (!ontology_.empty()) p.setOntology(ontology_);
-                this_agent->transport().send(target_, p);
+                if (!sendTraced(this_agent, target_, p)) {
+                    // L'offre n'est pas partie : inutile d'attendre le délai.
+                    outcome_ = Outcome::NotSent;
+                    handleNotSent(notSentFailure(p, target_));
+                    finish();
+                    return;
+                }
                 deadline_ = now() + std::chrono::milliseconds(timeout_ms_);
                 state_ = State::WAIT_REPLY;
                 continue;
@@ -186,7 +200,7 @@ public:
                     c.addReceiver(AgentIdentifier{target_});
                     c.setConversationId(conv_id_);
                     c.setProtocol(FIPA_PROPOSE);
-                    this_agent->transport().send(target_, c);
+                    sendTraced(this_agent, target_, c);
                     deadline_ = now() + std::chrono::milliseconds(timeout_ms_);
                     state_ = State::WAIT_CANCEL;
                     continue;

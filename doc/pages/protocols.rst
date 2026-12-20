@@ -554,9 +554,10 @@ c'est ``timeout_ms`` : un délai court repère vite un agent muet, sans prendre
 pour muet un agent qui s'arrête proprement.
 
 Une demande qui porte ``:reply-by`` en date FIPA a une fin de vie : si elle
-est encore différée à cette date, le participant l'abandonne sans répondre
-(``handleExpired()``, trace ``request_expired``), et l'initiateur en tire son
-délai de première réponse.
+est encore différée à cette date, le participant l'abandonne
+(``handleExpired()``, trace ``request_expired``) et répond ``FAILURE``,
+contenu ``(expired)`` : l'initiateur sait tout de suite que rien ne viendra.
+L'initiateur tire aussi de ``:reply-by`` son délai de première réponse.
 
 Exemples : ``tests/test_deferred_reply.cpp``.
 
@@ -655,9 +656,32 @@ Cas irréguliers
 
 Ce que font les protocoles quand l'échange ne suit pas le schéma :
 
-- **Sans identifiant de conversation** : un ``CFP`` ou un ``SUBSCRIBE`` sans
-  ``:conversation-id`` reçoit ``REFUSE`` ; rien ne relierait la suite à cet
-  échange.
+- **Sans identifiant de conversation** : la norme rend ``:conversation-id``
+  facultatif, et un agent d'une autre plateforme peut ne pas le mettre. Un
+  ``CFP`` ou un ``SUBSCRIBE`` sans lui est accepté. La suite se reconnaît à
+  l'expéditeur et aux étiquettes : chaque réponse reprend en
+  ``:in-reply-to`` le ``:reply-with`` du message auquel elle répond, et
+  l'offre porte un ``:reply-with`` que l'``ACCEPT_PROPOSAL`` doit reprendre
+  (ou ne rien mettre). Les notifications d'un abonnement reprennent le
+  ``:reply-with`` du ``SUBSCRIBE``. Limites : un seul abonnement sans
+  identifiant par agent, et la ronde suivante d'un Contract Net itéré n'est
+  pas suivie sans identifiant. Les initiateurs de gAgent mettent toujours
+  un identifiant. ``MessageTemplate::conversation("")`` ne réclame rien.
+- **Envoi refusé** : quand le message qui ouvre une conversation ne part pas
+  (file du destinataire pleine, message trop long), l'initiateur finit tout
+  de suite : ``handleNotSent()`` reçoit un ``FAILURE`` fabriqué sur place,
+  contenu ``(not-sent <destinataire>)``, et appelle par défaut
+  ``handleFailure()`` (``handleProxyFailure()`` pour Brokering et
+  Recruiting, ``handleTimeout()`` pour Propose, dont ``outcome()`` vaut
+  ``NotSent`` ; ``handleRefuse()`` pour l'invité d'un Contract Net, qui
+  n'est alors pas attendu). Une réponse d'un participant qui ne part pas
+  laisse la trace ``acl_not_sent``, avec la conversation.
+- **Abandon** : un initiateur n'envoie qu'un ``CANCEL`` d'abandon par
+  conversation. Si le participant le refuse, le résultat est attendu encore
+  un délai, puis la conversation finit. Si le participant répond
+  ``FAILURE``, ``(unknown-conversation)`` (il a pu être relancé), la
+  conversation finit tout de suite (``handleCancelUnknown()``, qui appelle
+  par défaut ``handleCancelRefused()``).
 - **Contract Net** : une seule offre et un seul résultat comptent par agent ;
   l'offre d'un agent qui n'a pas reçu le ``CFP``, ou le résultat d'un agent
   qui n'a pas été retenu, est ignoré (trace ``cnp_ignored``). Quand un
@@ -665,14 +689,19 @@ Ce que font les protocoles quand l'échange ne suit pas le schéma :
   est appelé pour lui et il reçoit ``CANCEL``. Le délai des offres suit
   ``:reply-by`` du ``CFP`` quand c'est une date FIPA.
 - **Iterated Contract Net** : un ``CFP`` révisé reprend langue, ontologie,
-  ``:reply-by``, ``:reply-to`` et paramètres ``X-`` du précédent ; un
+  ``:reply-by``, ``:reply-to`` et paramètres ``X-`` du précédent, sauf un
+  ``:reply-by`` absolu déjà passé (la ronde a alors le délai des offres) ; un
   participant gardé qui ne répond pas à une ronde reçoit
   ``REJECT_PROPOSAL`` à la fin.
 - **Subscribe** : ``SUBSCRIBE`` et ``CANCEL`` portent ``:receiver`` ; une
   notification arrivée avant l'``AGREE`` est gardée ; ``FAILURE`` finit
   l'abonnement (``handleFailure()``) ; sans ``AGREE`` dans le délai,
-  l'abonné envoie ``CANCEL`` avant d'abandonner ; le publisher confirme
-  toujours un ``CANCEL`` par un ``INFORM``.
+  l'abonné envoie ``CANCEL`` avant d'abandonner ; le publisher confirme un
+  ``CANCEL`` par un ``INFORM`` dont ``:in-reply-to`` reprend le
+  ``:reply-with`` du ``CANCEL``, ce qui le distingue d'une notification. Un
+  ``CANCEL`` sans ``:reply-with`` (abonné d'une version 3.7 ou antérieure)
+  ne reçoit, comme avant, que le dernier message de ``handleCancel()`` s'il
+  y en a un.
 - **Propose** : le ``CANCEL`` d'une offre revient au répondant même sans
   champ ``:protocol`` ; l'état des offres répondues est gardé pour les
   ``ProposeResponder::MAX_ANSWERED`` (1024) dernières.
@@ -687,8 +716,13 @@ Ce que font les protocoles quand l'échange ne suit pas le schéma :
   conversations.
 - **Message arrivé après son ``:reply-by``** : un ``CFP``, une ``PROPOSE``
   ou un ``SUBSCRIBE`` en retard est ignoré, avec la trace
-  ``request_expired`` ; une offre ou une tâche différée est abandonnée à
-  l'échéance (``handleExpired()``).
+  ``request_expired`` : celui qui l'a envoyé a déjà cessé d'attendre, une
+  réponse arriverait dans une conversation close. Une demande déjà
+  acceptée, elle, n'est pas abandonnée en silence : à l'échéance, le
+  participant de Request, de Request-When et du Contract Net répond
+  ``FAILURE``, ``(expired)`` (``handleExpired()``). Une offre différée de
+  Propose est abandonnée sans réponse, ce protocole n'ayant pas de
+  ``FAILURE``. Une date relative se compte depuis la réception du message.
 - **S'adresser à soi-même** : un initiateur ne réclame que les réponses de sa
   conversation, pas l'acte qui l'ouvre ; un agent peut donc être à la fois
   initiateur et participant de la même conversation.

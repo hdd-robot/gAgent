@@ -331,13 +331,22 @@ Lifetime, actor, giving up
 - ``:reply-by`` (FIPA date, see :doc:`fipa_acl`) is enforced on both sides.
   The initiator derives its first-reply timeout from it. The participant
   stops keeping the request at that date: ``handleExpired()`` is called, the
-  ``request_expired`` trace is written, and no reply is sent.
+  ``request_expired`` trace is written, and the initiator receives
+  ``FAILURE``, ``(expired)``. A relative date is counted from reception.
 - The actor of the action must be the participant: a request whose action
   names another agent receives ``REFUSE``, ``(unexpected-actor <name>)``. The
-  short name and ``name@platform`` are accepted.
+  short name and ``name@platform`` are accepted, for the agent name as well
+  as for the name of the queue the participant listens on.
 - ``setCancelOnTimeout(true)`` on the initiator: at the timeout, it sends
   ``CANCEL`` before giving up, so that the participant does not keep a
-  request nobody waits for. False by default.
+  request nobody waits for. False by default. A single give-up ``CANCEL``
+  leaves per conversation: if it is refused, the result is awaited for one
+  more timeout, then ``handleTimeout()``; if the participant does not know
+  the conversation (``FAILURE``, ``(unknown-conversation)``),
+  ``handleTimeout()`` is called at once.
+- Request that did not leave (refused send): ``handleNotSent()``, which by
+  default calls ``handleFailure()`` with the content
+  ``(not-sent <receiver>)``.
 - An ``INFORM`` of ``REQUEST_WHENEVER`` received without ``AGREE`` counts as
   agreement: the first-reply timeout no longer runs.
 

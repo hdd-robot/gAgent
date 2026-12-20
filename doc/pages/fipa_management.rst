@@ -211,7 +211,9 @@ Le DF
 Une inscription faite par un message part avec le processus de l'agent : si
 l'agent meurt, le DF la retire, comme pour une inscription par ``DFClient``.
 De même, l'abonnement d'un agent mort est retiré : le DF ne continue pas à
-lui écrire.
+lui écrire. Un abonné connu par son nom global (``bob@plateforme``) est
+cherché au registre sous son nom court ; celui d'une autre plateforme, que
+le registre ne connaît pas, est gardé.
 
 S'abonner
 ~~~~~~~~~
@@ -321,7 +323,9 @@ changent une inscription ; un autre agent reçoit ``REFUSE``,
 
 Le changement d'état par l'AMS n'envoie un signal qu'à un processus qui
 l'attend : un pid qui n'est pas celui d'un agent gAgent est refusé, au lieu
-de recevoir un signal qui le tuerait.
+de recevoir un signal qui le tuerait. Ce contrôle lit ``/proc`` ; là où
+``/proc`` n'est pas lisible, le pid que l'agent a inscrit lui-même à l'AMS
+fait foi et le signal est envoyé.
 
 Réponses et erreurs
 -------------------

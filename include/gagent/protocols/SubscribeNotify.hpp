@@ -139,6 +139,13 @@ public:
     virtual void handleFailure(const ACLMessage& /*msg*/) {}
 
     /**
+     * Le SUBSCRIBE n'est pas parti (envoi refusé par le transport) :
+     * l'abonnement finit tout de suite. `failure` est un FAILURE fabriqué sur
+     * place, contenu `(not-sent <destinataire>)`. Par défaut : handleFailure().
+     */
+    virtual void handleNotSent(const ACLMessage& failure) { handleFailure(failure); }
+
+    /**
      * Évaluée à chaque réveil (et au plus tard toutes les cancelPollMs()).
      * Retourner true pour envoyer CANCEL et se désabonner.
      */
@@ -185,7 +192,12 @@ public:
                 prepareSubscribe(sub);
                 // Les notifications reviennent par ce conversation-id.
                 sub.setConversationId(conv_id_);
-                this_agent->transport().send(publisher_, sub);
+                if (!sendTraced(this_agent, publisher_, sub)) {
+                    // L'abonnement n'est pas parti : inutile d'attendre l'AGREE.
+                    handleNotSent(notSentFailure(sub, publisher_));
+                    finish();
+                    return;
+                }
 
                 deadline_ = now() + std::chrono::milliseconds(agree_timeout_);
                 state_ = State::WAIT_AGREE;
@@ -289,7 +301,7 @@ private:
         cancel.setConversationId(conv_id_);
         cancel.setReplyWith(cancelTag());
         cancel.setProtocol("fipa-subscribe");
-        this_agent->transport().send(publisher_, cancel);
+        sendTraced(this_agent, publisher_, cancel);
         deadline_ = now() + std::chrono::milliseconds(2000);
         state_ = State::WAIT_CANCEL_ACK;
     }
@@ -398,16 +410,6 @@ public:
 
         if (p == ACLMessage::Performative::SUBSCRIBE) {
             if (answeredNotUnderstood(this_agent, my_name_, msg)) return;
-            if (msg.getConversationId().empty()) {
-                // Rien ne relierait les notifications à cet abonnement, ni
-                // son CANCEL à lui seul.
-                ACLMessage refuse = msg.createReply(ACLMessage::Performative::REFUSE);
-                refuse.setSender(AgentIdentifier{my_name_});
-                refuse.setProtocol("fipa-subscribe");
-                refuse.setContent("conversation-id manquant");
-                sendReply(this_agent, msg, refuse);
-                return;
-            }
             // Arrivé après son :reply-by : l'abonné n'attend plus l'accord.
             if (arrivedTooLate(my_name_, msg, now())) return;
             bool accepted = handleSubscribe(msg);
@@ -416,8 +418,19 @@ public:
                 agree.setSender(AgentIdentifier{my_name_});
                 agree.setProtocol("fipa-subscribe");
                 sendReply(this_agent, msg, agree);
-                dropStale(sender, msg.getConversationId());
-                subscriptions_.insert({sender, msg.getConversationId()});
+                const std::string conv = msg.getConversationId();
+                if (conv.empty()) {
+                    // SUBSCRIBE sans conversation-id (la norme le permet) :
+                    // un abonnement par agent, reconnu à son expéditeur ; les
+                    // notifications reprennent son :reply-with en :in-reply-to.
+                    auto old = subscriptions_.find({sender, conv});
+                    if (old != subscriptions_.end()) drop(old);
+                    reply_tags_[sender] = msg.getReplyWith();
+                    claim(anonymousRule(sender));
+                } else {
+                    dropStale(sender, conv);
+                }
+                subscriptions_.insert({sender, conv});
                 // :reply-to : les notifications vont aux agents désignés.
                 if (!msg.getReplyTo().empty())
                     notify_to_[{sender, msg.getConversationId()}] = replyNames(msg);
@@ -437,12 +450,17 @@ public:
             // Le CANCEL est toujours confirmé (INFORM, :in-reply-to du
             // CANCEL) ; le contenu est le dernier message de handleCancel(),
             // s'il y en a un.
+            // Un CANCEL sans :reply-with vient d'un abonné plus ancien, qui
+            // prendrait une confirmation vide pour une notification : il ne
+            // reçoit, comme avant, que le dernier message s'il y en a un.
             std::string last = handleCancel(sender);
-            ACLMessage inf = msg.createReply(ACLMessage::Performative::INFORM);
-            inf.setSender(AgentIdentifier{my_name_});
-            inf.setContent(last);
-            inf.setProtocol("fipa-subscribe");
-            sendReply(this_agent, msg, inf);
+            if (!msg.getReplyWith().empty() || !last.empty()) {
+                ACLMessage inf = msg.createReply(ACLMessage::Performative::INFORM);
+                inf.setSender(AgentIdentifier{my_name_});
+                inf.setContent(last);
+                inf.setProtocol("fipa-subscribe");
+                sendReply(this_agent, msg, inf);
+            }
             // Sans conversation-id : tous les abonnements de cet agent.
             const std::string conv = msg.getConversationId();
             for (auto it = subscriptions_.begin(); it != subscriptions_.end(); ) {
@@ -477,15 +495,30 @@ private:
         inf.setSender(AgentIdentifier{my_name_});
         inf.setContent(content);
         inf.setConversationId(conv);
+        if (conv.empty()) {
+            auto tag = reply_tags_.find(to);
+            if (tag != reply_tags_.end()) inf.setInReplyTo(tag->second);
+        }
         inf.setProtocol("fipa-subscribe");
         if (!ontology.empty()) inf.setOntology(ontology);
         if (!language.empty()) inf.setLanguage(language);
         auto designated = notify_to_.find({to, conv});
-        if (designated == notify_to_.end()) this_agent->transport().send(to, inf);
+        if (designated == notify_to_.end()) sendTraced(this_agent, to, inf);
         else                                sendTo(this_agent, designated->second, inf);
     }
 
+    /** Le CANCEL d'un abonnement pris sans conversation-id, même sans :protocol. */
+    messaging::MessageTemplate anonymousRule(const std::string& sender) const {
+        auto tag = reply_tags_.find(sender);
+        return messaging::MessageTemplate::withoutConversation(
+            sender, tag == reply_tags_.end() ? "" : tag->second, {ACLMessage::Performative::CANCEL});
+    }
+
     Subscriptions::iterator drop(Subscriptions::iterator it) {
+        if (it->second.empty()) {
+            unclaim(anonymousRule(it->first));
+            reply_tags_.erase(it->first);
+        }
         unclaim(messaging::MessageTemplate::conversation(it->second));
         notify_to_.erase(*it);
         return subscriptions_.erase(it);
@@ -498,7 +531,9 @@ private:
     void dropStale(const std::string& sender, const std::string& conv) {
         const std::string origin = conversationOrigin(conv);
         for (auto it = subscriptions_.begin(); it != subscriptions_.end(); ) {
-            if (it->first == sender && conversationOrigin(it->second) != origin) it = drop(it);
+            // Un abonnement sans conversation-id n'a pas d'origine : il reste.
+            if (it->first == sender && !it->second.empty() &&
+                conversationOrigin(it->second) != origin) it = drop(it);
             else ++it;
         }
     }
@@ -509,6 +544,8 @@ private:
     Subscriptions subscriptions_;
     /** Abonnements pris avec :reply-to : les agents à notifier. */
     std::map<std::pair<std::string, std::string>, std::vector<std::string>> notify_to_;
+    /** Abonnements pris sans conversation-id : le :reply-with du SUBSCRIBE, par abonné. */
+    std::map<std::string, std::string> reply_tags_;
 };
 
 } // namespace protocols

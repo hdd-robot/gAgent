@@ -13,6 +13,8 @@
 #include <cstddef>
 #include <unistd.h>
 #include <cstring>
+#include <cerrno>
+#include <iostream>
 
 namespace gagent {
 namespace platform {
@@ -76,6 +78,32 @@ inline bool set_ipv4(struct sockaddr_in& addr, const std::string& ip)
 {
     if (ip.empty()) { addr.sin_addr.s_addr = htonl(INADDR_ANY); return true; }
     return ::inet_pton(AF_INET, ip.c_str(), &addr.sin_addr) == 1;
+}
+
+/* Vrai si <ip> est une adresse IPv4 de cette machine : un socket peut s'y lier. */
+inline bool is_local_ipv4(const std::string& ip)
+{
+    struct sockaddr_in addr{};
+    addr.sin_family = AF_INET;
+    if (ip.empty() || !set_ipv4(addr, ip)) return false;
+    const int fd = ::socket(AF_INET, SOCK_STREAM, 0);
+    if (fd < 0) return false;
+    const bool ok = ::bind(fd, reinterpret_cast<struct sockaddr*>(&addr), sizeof(addr)) == 0;
+    ::close(fd);
+    return ok;
+}
+
+/* Lie <fd> à <addr>. Si l'adresse <ip> demandée n'est pas une adresse de
+ * cette machine (derrière un NAT, dans un conteneur), le serveur écoute sur
+ * toutes les interfaces, avec un avertissement, plutôt que de ne pas écouter. */
+inline bool bind_or_any(int fd, struct sockaddr_in& addr, const std::string& ip, const char* who)
+{
+    if (::bind(fd, reinterpret_cast<struct sockaddr*>(&addr), sizeof(addr)) == 0) return true;
+    if (ip.empty() || errno != EADDRNOTAVAIL) return false;
+    std::cerr << who << " ATTENTION : " << ip << " n'est pas une adresse de cette machine ;"
+              << " écoute sur toutes les interfaces, port " << ntohs(addr.sin_port) << "\n";
+    addr.sin_addr.s_addr = htonl(INADDR_ANY);
+    return ::bind(fd, reinterpret_cast<struct sockaddr*>(&addr), sizeof(addr)) == 0;
 }
 
 /* Écrit une chaîne sur le fd. */

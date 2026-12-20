@@ -189,6 +189,16 @@ public:
     bool setState(const platform::AgentInfo& agent, const std::string& state) override;
 };
 
+/**
+ * Vrai si le processus décrit par le fichier `status_path` (la forme de
+ * `/proc/<pid>/status`) attend le signal `sig` : il l'attrape ou le bloque.
+ * C'est le cas d'un agent gAgent, qui écoute ses signaux d'état ; pour tout
+ * autre processus, un signal temps réel le tuerait. Si le fichier est
+ * illisible ou ne donne pas les masques, la réponse est vrai : le pid inscrit
+ * à l'AMS fait foi, comme avant ce contrôle.
+ */
+bool signalExpected(const std::string& status_path, int sig);
+
 } // namespace fipa
 } // namespace gagent
 

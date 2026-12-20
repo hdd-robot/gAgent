@@ -21,6 +21,7 @@
 #include <string>
 
 #include <gagent/messaging/ACLMessage.hpp>
+#include <gagent/messaging/AclMQ.hpp>
 
 using namespace gagent;
 
@@ -277,8 +278,15 @@ static void test_user_parameters()
     // Un paramètre inconnu qui ne commence pas par X- reste une erreur de lecture.
     CHECK(!ACLMessage::parse("(inform :sender (agent-identifier :name a) :priorite 5)"),
           "paramètre inconnu sans X- : message refusé, comme avant");
-    CHECK(!ACLMessage::parse("(inform :sender (agent-identifier :name a) :x-priorite 5)"),
-          "x- minuscule : message refusé");
+    {
+        // Le préfixe se lit sans tenir compte de la casse, comme les autres paramètres.
+        auto low = ACLMessage::parse("(inform :sender (agent-identifier :name a) :x-priorite 5 :X-Autre 6)");
+        CHECK(low && low->getUserParameter("X-priorite") == std::optional<std::string>("5")
+                  && low->getUserParameter("X-Autre") == std::optional<std::string>("6"),
+              ":x- minuscule : accepté, le nom gardé commence par X-");
+        auto again = low ? ACLMessage::parse(low->toString()) : std::nullopt;
+        CHECK(again && again->getUserParameters() == low->getUserParameters(), ":x- minuscule : aller-retour");
+    }
 }
 
 static void test_reply_by_datetime()
@@ -431,6 +439,26 @@ static void test_valeurs_quelconques()
     }
     CHECK(all, "tous les champs se relisent, quelle que soit la valeur");
 
+    // Seuls les mots réservés en minuscules exactes sont mis entre
+    // guillemets ; "Proxy" ou "Set" restent des mots, lisibles par un
+    // lecteur plus ancien, qui ne connaît pas les guillemets à cet endroit.
+    {
+        ACLMessage m(ACLMessage::Performative::INFORM);
+        m.setSender(AgentIdentifier{"Proxy"});
+        m.setOntology("Set");
+        m.setProtocol("proxy");
+        m.setLanguage("set");
+        const std::string t = m.toString();
+        CHECK(t.find(":name Proxy") != std::string::npos && t.find(":ontology Set") != std::string::npos,
+              "Proxy, Set : écrits comme des mots (" + t + ")");
+        CHECK(t.find(":protocol \"proxy\"") != std::string::npos
+              && t.find(":language \"set\"") != std::string::npos,
+              "proxy, set en minuscules : entre guillemets");
+        auto r = ACLMessage::parse(t);
+        CHECK(r && r->getSender().name == "Proxy" && r->getOntology() == "Set"
+              && r->getProtocol() == "proxy" && r->getLanguage() == "set", "et tous relus");
+    }
+
     // Les mots réservés sont des valeurs comme les autres à la lecture.
     auto kw = ACLMessage::parse(
         "(inform :sender (agent-identifier :name request) :protocol cancel"
@@ -527,6 +555,24 @@ static void test_taille_et_temps()
     const std::string big = "(inform :content \"" + std::string(ACLMessage::MAX_TEXT_SIZE, 'a') + "\")";
     CHECK(!ACLMessage::parse(big, &why) && why.find("trop long") != std::string::npos,
           "message au-dessus de la taille maximale refusé");
+
+    // Trop long à l'envoi aussi : refusé avant tout socket, send() rend faux
+    // tout de suite (trace acl_drop, raison acl_too_large).
+    {
+        ACLMessage huge(ACLMessage::Performative::INFORM);
+        huge.setSender(AgentIdentifier{"a"});
+        huge.setContent(std::string(ACLMessage::MAX_TEXT_SIZE, 'a'));
+        CHECK(!messaging::acl_send("personne-trop-long", huge),
+              "message au-dessus de la taille maximale : envoi refusé");
+    }
+
+    // Adresse d'un destinataire (cluster) : un AMS muet ne fait pas refaire
+    // le socket ; seule une autre adresse réellement rendue le fait.
+    CHECK(!messaging::acl_address_changed(std::nullopt, "tcp://10.0.0.2:5000")
+          && !messaging::acl_address_changed(std::string(), "tcp://10.0.0.2:5000")
+          && !messaging::acl_address_changed(std::string("tcp://10.0.0.2:5000"), "tcp://10.0.0.2:5000")
+          && messaging::acl_address_changed(std::string("tcp://10.0.0.3:5000"), "tcp://10.0.0.2:5000"),
+          "AMS muet : socket gardé ; nouvelle adresse : socket refait");
 
     // Trop profond : refusé.
     const std::string deep = "(inform :content " + std::string(5000, '(') + std::string(5000, ')') + ")";

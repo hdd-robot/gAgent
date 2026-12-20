@@ -21,6 +21,11 @@ namespace messaging {
 bool MessageTemplate::matches(const ACLMessage& msg) const
 {
     if (nothing) return false;
+    if (no_conversation) {
+        if (!msg.getConversationId().empty()) return false;
+        if (!in_reply_to.empty() && !msg.getInReplyTo().empty() && msg.getInReplyTo() != in_reply_to)
+            return false;
+    }
     if (!conversation_id.empty() && msg.getConversationId() != conversation_id)
         return false;
     if (!conversation_root.empty() && msg.getConversationId() != conversation_root &&
@@ -40,6 +45,7 @@ bool MessageTemplate::matches(const ACLMessage& msg) const
 int MessageTemplate::tier() const
 {
     if (!conversation_id.empty())   return 1;
+    if (no_conversation)            return 1;
     if (!protocol.empty())          return 2;
     if (!conversation_root.empty()) return 3;
     return 4;
@@ -49,7 +55,8 @@ bool MessageTemplate::operator==(const MessageTemplate& o) const
 {
     return conversation_id == o.conversation_id && protocol == o.protocol
         && performatives == o.performatives && sender == o.sender
-        && conversation_root == o.conversation_root && nothing == o.nothing;
+        && conversation_root == o.conversation_root && nothing == o.nothing
+        && no_conversation == o.no_conversation && in_reply_to == o.in_reply_to;
 }
 
 MessageTemplate MessageTemplate::conversation(std::string conv_id)
@@ -80,6 +87,18 @@ MessageTemplate MessageTemplate::conversationTree(std::string root)
 {
     MessageTemplate t;
     t.conversation_root = std::move(root);
+    return t;
+}
+
+MessageTemplate MessageTemplate::withoutConversation(
+    std::string sender, std::string in_reply_to, std::vector<ACLMessage::Performative> perfs)
+{
+    MessageTemplate t;
+    t.nothing         = sender.empty();
+    t.no_conversation = true;
+    t.sender          = std::move(sender);
+    t.in_reply_to     = std::move(in_reply_to);
+    t.performatives   = std::move(perfs);
     return t;
 }
 
@@ -230,17 +249,21 @@ void Mailbox::push(ACLMessage msg)
         cv_.notify_all();
     }
     call_all(ws);   // hors verrou
+    report_dropped();
 }
 
 void Mailbox::setUnclaimedLimit(std::size_t limit)
 {
-    std::lock_guard<std::mutex> lk(mtx_);
-    if (limit == 0) {
-        LOG_JSON("mailbox_limit_invalid", {"mailbox", name_}, {"kept", std::to_string(limit_)});
-        return;
+    {
+        std::lock_guard<std::mutex> lk(mtx_);
+        if (limit == 0) {
+            LOG_JSON("mailbox_limit_invalid", {"mailbox", name_}, {"kept", std::to_string(limit_)});
+            return;
+        }
+        limit_ = limit;
+        trim_locked();
     }
-    limit_ = limit;
-    trim_locked();
+    report_dropped();
 }
 
 std::size_t Mailbox::unclaimedLimit() const
@@ -268,10 +291,31 @@ void Mailbox::trim_locked()
             {"reason", "unclaimed-limit"},
             {"limit",  std::to_string(limit_)}
         );
+        if (on_drop_) dropped_now_.push_back(std::move(it->msg));
         it = pending_.erase(it);
         --unclaimed_;
         ++dropped_;
     }
+}
+
+void Mailbox::setDropHandler(DropHandler handler)
+{
+    std::lock_guard<std::mutex> lk(mtx_);
+    on_drop_ = std::move(handler);
+}
+
+void Mailbox::report_dropped()
+{
+    std::vector<ACLMessage> gone;
+    DropHandler             handler;
+    {
+        std::lock_guard<std::mutex> lk(mtx_);
+        if (dropped_now_.empty()) return;
+        gone.swap(dropped_now_);
+        handler = on_drop_;
+    }
+    if (!handler) return;
+    for (const auto& m : gone) handler(m);
 }
 
 void Mailbox::reroute_locked(Item& item, std::vector<Waker>& ws)
@@ -329,6 +373,7 @@ void Mailbox::removeRule(InboxId id, const MessageTemplate& tpl)
         cv_.notify_all();
     }
     call_all(ws);
+    report_dropped();
 }
 
 void Mailbox::listenUnclaimed(InboxId id, bool on)
@@ -369,6 +414,7 @@ void Mailbox::closeInbox(InboxId id)
         cv_.notify_all();
     }
     call_all(ws);
+    report_dropped();
 }
 
 std::optional<ACLMessage> Mailbox::take_locked(InboxId id, const MessageTemplate* filter)

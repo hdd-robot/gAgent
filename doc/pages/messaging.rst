@@ -182,8 +182,11 @@ Quand la file d'envoi d'un destinataire est pleine (agent mort, ou qui ne lit
 plus), ``acl_send()`` attend une fois, deux secondes au plus. Ensuite, tant que la
 file ne se vide pas, chaque message vers ce destinataire est perdu sans
 attendre : ``acl_send()`` rend faux et écrit la trace ``acl_drop``, raison
-``send-queue-full``. En cluster, si l'AMS donne une nouvelle adresse pour ce
-nom, le socket est refait. Un message envoyé à un agent pas encore démarré
+``send-queue-full``. Un message de plus de 16 Mio ne part pas non plus
+(raison ``acl_too_large``). En cluster, si l'AMS donne une nouvelle adresse
+pour ce nom, le socket est refait ; si l'AMS ne répond pas, le socket et les
+messages qu'il a en file sont gardés. Les protocoles ne laissent pas un
+envoi refusé sans suite : voir « Envoi refusé » dans :doc:`protocols`. Un message envoyé à un agent pas encore démarré
 est toujours gardé et remis à son arrivée, dans la limite de la file.
 
 Messages que personne ne réclame
@@ -194,6 +197,20 @@ boîte aux lettres. Cette file est bornée : **1000 messages** par défaut ;
 au-delà, le plus ancien est jeté, avec la trace ``acl_drop``, raison
 ``unclaimed-limit``. Les messages réclamés par un behaviour ne sont jamais
 jetés. Il n'y a pas de limite d'âge.
+
+Un message jeté n'est pas perdu en silence. ``Agent::droppedMessages()`` rend
+le nombre de messages jetés depuis le début, toutes boîtes de l'agent
+confondues. ``Agent::setDroppedHandler(f)`` installe une fonction appelée
+pour chaque message jeté, avec le nom de la boîte et le message :
+
+.. code-block:: cpp
+
+   setDroppedHandler([](const std::string& boite, const ACLMessage& m) {
+       std::cerr << boite << " : message jeté, de " << m.getSender().name << "\n";
+   });
+
+Cette fonction est appelée par le fil qui livre les messages, pas par celui
+des behaviours : elle doit être courte et sûre entre fils.
 
 La limite se règle, par ordre de priorité :
 

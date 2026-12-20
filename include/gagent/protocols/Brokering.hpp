@@ -154,7 +154,7 @@ protected:
                 ACLMessage m = actFor(act, t);
                 m.clearReplyTo();   // rien ne revient : la conversation fille s'arrête là
                 m.setConversationId(childConversationId(conv, makeConversationId(this_agent, "fwd", my_name_)));
-                this_agent->transport().send(t.name, m);
+                sendTraced(this_agent, t.name, m);
                 continue;
             }
             job.pending.insert(t.name);
@@ -212,6 +212,8 @@ private:
         void handleTimeout() override                          { owner_->relay(parent_, job_, target_, nullptr); }
         void handleCancelConfirmed(const ACLMessage&) override { owner_->cancelled(parent_, job_, target_); }
         void handleCancelRefused(const ACLMessage&) override   { owner_->cancelNotConfirmed(parent_, job_); }
+        // L'agent ne connaît pas la demande : il ne fera rien, c'est annulé.
+        void handleCancelUnknown(const ACLMessage&) override   { owner_->cancelled(parent_, job_, target_); }
 
     private:
         BrokeringParticipant* owner_;
@@ -255,6 +257,8 @@ private:
         void handleTimeout() override                          { owner_->relay(parent_, job_, this->target_, nullptr); }
         void handleCancelConfirmed(const ACLMessage&) override { owner_->cancelled(parent_, job_, this->target_); }
         void handleCancelRefused(const ACLMessage&) override   { owner_->cancelNotConfirmed(parent_, job_); }
+        // L'agent ne connaît pas la demande : il ne garde rien, c'est annulé.
+        void handleCancelUnknown(const ACLMessage&) override   { owner_->cancelled(parent_, job_, this->target_); }
 
     private:
         BrokeringParticipant* owner_;

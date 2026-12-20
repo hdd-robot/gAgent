@@ -143,7 +143,13 @@ messaging::Inbox& Behaviour::inbox() {
 		std::string name = queue_;
 		if (name.empty()) name = this_agent->getAgentId().getAgentName();
 		if (name.empty()) name = this_agent->getAgentId().getAgentID();
-		inbox_ = messaging::Inbox(this_agent->mailbox(name), [this] { notifyWake(); });
+		// Le réveil est appelé hors verrou par le thread qui dépose un message :
+		// il tient le témoin de vie, pas le behaviour, qui peut être libéré
+		// entre-temps (behaviour confié à l'agent, fini).
+		inbox_ = messaging::Inbox(this_agent->mailbox(name), [life = life_] {
+			std::lock_guard<std::mutex> lk(life->mtx);
+			if (life->self) life->self->notifyWake();
+		});
 	}
 	return inbox_;
 }

@@ -195,7 +195,12 @@ public:
             // conversation-id : il ne peut pas être changé.
             m.setConversationId(conv_id_);
 
-            this_agent->transport().send(proxy_agent_, m);
+            if (!sendTraced(this_agent, proxy_agent_, m)) {
+                // Le PROXY n'est pas parti : inutile d'attendre le délai.
+                handleNotSent(notSentFailure(m, proxy_agent_));
+                finish();
+                return;
+            }
             deadline_ = now() + std::chrono::milliseconds(timeout_ms_);
             state_ = WAIT;
         }
@@ -295,6 +300,13 @@ public:
     virtual void handleCancelConfirmed(const ACLMessage&) {}
     /** L'annulation est refusée : la conversation continue. */
     virtual void handleCancelRefused(const ACLMessage&) {}
+    /**
+     * Le PROXY n'est pas parti (envoi refusé par le transport) : la
+     * conversation finit tout de suite. `failure` est un FAILURE fabriqué sur
+     * place, contenu `(not-sent <intermédiaire>)`. Par défaut :
+     * handleProxyFailure().
+     */
+    virtual void handleNotSent(const ACLMessage& failure) { handleProxyFailure(failure); }
 
 protected:
     void ensureClaimed() {
@@ -335,7 +347,7 @@ private:
         c.setConversationId(conv_id_);
         c.setReplyWith(cancelTag());
         if (!protocol.empty()) c.setProtocol(protocol);
-        this_agent->transport().send(to, c);
+        sendTraced(this_agent, to, c);
     }
 
     /** Vrai si les réponses des agents arrivent à cet initiateur. */
@@ -353,6 +365,15 @@ private:
 
         if (cancel_sent_ && msg.getInReplyTo() == cancelTag()) {
             const bool confirmed = msg.getPerformative() == P::INFORM;
+            if (isUnknownConversation(msg)) {
+                // Celui qui répond ne connaît pas cette conversation : rien
+                // ne viendra de lui.
+                handleCancelRefused(msg);
+                if (from_proxy) { finish(); return; }
+                pending_.erase(msg.getSender().name);
+                if (pending_.empty()) finish();
+                return;
+            }
             if (from_proxy) {
                 if (confirmed) { handleCancelConfirmed(msg); finish(); return; }
                 cancel_sent_ = false;   // refusée : la conversation continue

@@ -52,6 +52,10 @@ public:
     // Désenregistre l'agent
     bool deregisterAgent(const std::string& name);
 
+    // Désenregistre un agent qui s'arrête sur une erreur : les abonnés de
+    // l'AMS reçoivent l'événement "dead", avec `reason` (une ligne).
+    bool deregisterFailed(const std::string& name, const std::string& reason);
+
     // Cherche un agent par nom
     std::optional<AgentInfo> lookup(const std::string& name);
 

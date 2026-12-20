@@ -497,6 +497,64 @@ static std::string two_at_once()
     return b1->log + "| " + b2->log;
 }
 
+// -- :reply-by absolu du premier CFP, déjà passé à la ronde suivante --------------
+
+static void test_past_reply_by()
+{
+    std::cout << "\n--- 10. :reply-by absolu : pas repris par une ronde une fois passé ---\n";
+    struct Shop : ContractNetParticipant {
+        int cfps = 0; std::string log;
+        Shop(Agent* a) : ContractNetParticipant(a, "a", 60000) {}
+        ACLMessage prepareProposal(const ACLMessage& cfp) override {
+            ++cfps;
+            log += "cfp@" + std::to_string(ms(now())) + "[" + cfp.getReplyBy() + "] ";
+            ACLMessage r(Perf::PROPOSE);
+            r.setContent("prix " + std::to_string(100 - 10 * cfps));
+            return r;
+        }
+        ACLMessage executeTask(const ACLMessage&) override { ACLMessage r(Perf::INFORM); r.setContent("ok"); return r; }
+    };
+    struct Client : IteratedContractNetInitiator {
+        std::string log;
+        static ACLMessage first(const std::string& by) {
+            ACLMessage c(Perf::CFP); c.setContent("x"); c.setReplyBy(by); return c;
+        }
+        Client(Agent* a, const std::string& by)
+            : IteratedContractNetInitiator(a, "acheteur", first(by),
+                  {AgentIdentifier{"a"}, AgentIdentifier{"fantome"}}, 1000, 5000, 3) {}
+        Round decideRound(int round, const std::vector<ACLMessage>& offers) override {
+            log += "r" + std::to_string(round) + ":" + std::to_string(offers.size()) + "@" + std::to_string(ms(now())) + " ";
+            std::vector<std::string> names;
+            for (const auto& o : offers) names.push_back(o.getSender().name);
+            if (round < 2) { ACLMessage c(Perf::CFP); c.setContent("moins cher"); return Round::iterate(names, c); }
+            return Round::accept(names);
+        }
+        void handleInform(const ACLMessage&) override { log += "inform@" + std::to_string(ms(now())) + " "; }
+        void handleNoAgreement(int r) override { log += "sans-accord" + std::to_string(r) + "@" + std::to_string(ms(now())) + " "; }
+    };
+    auto run = [](const std::string& by, std::string& shop_log) {
+        Shop* shop = nullptr; Client* client = nullptr;
+        Node na("a", [&](Agent* a) { a->addBehaviour(shop = new Shop(a)); });
+        Node nb("acheteur", [&](Agent* a) { a->addBehaviour(client = new Client(a, by)); });
+        SimExecutor sim(options());
+        sim.add(na); sim.add(nb);
+        sim.runUntil(at(100000));
+        shop_log = shop->log;
+        return client->log;
+    };
+    std::string shop;
+    // Date absolue (500 ms de l'époque de la simulation) : "fantome" ne répond
+    // pas, la première ronde finit à 500 ms. La date est alors passée : la
+    // deuxième ronde ne la reprend pas et a le délai des offres.
+    same(run("19700101T000000500Z", shop), "r1:1@500 r2:1@520 inform@540 ",
+         "date absolue passée : la ronde suivante se tient quand même");
+    same(shop, "cfp@10[19700101T000000500Z] cfp@510[] ", "le CFP révisé ne porte plus la date passée");
+    // Date relative : elle se compte de nouveau à chaque ronde, elle reste reprise.
+    same(run("+00000000T000000500", shop), "r1:1@500 r2:1@520 inform@540 ",
+         "date relative : reprise, comptée de nouveau");
+    same(shop, "cfp@10[+00000000T000000500] cfp@510[+00000000T000000500] ", "le CFP révisé la porte encore");
+}
+
 static void test_concurrent()
 {
     std::cout << "\n--- 8. Deux négociations en même temps ---\n";
@@ -517,6 +575,7 @@ int main()
     test_plain();
     test_concurrent();
     test_revised_cfp();
+    test_past_reply_by();
     std::cout << "\n=== " << g_ok << " OK, " << g_fail << " FAIL ===\n";
     return g_fail == 0 ? 0 : 1;
 }

@@ -66,8 +66,10 @@ static int fipa_acl_digits(const char* p, int n)
 (?i::addresses)        { return tok::make_PARAM_ADDRESSES(driver.loc); }
 (?i::resolvers)        { return tok::make_PARAM_RESOLVERS(driver.loc); }
 
-    /* Paramètre défini par l'utilisateur (SC00061) : le nom, sans le ':'. */
-":X-"[a-zA-Z0-9_\-\.]+ { return tok::make_USER_PARAM(std::string(yytext + 1), driver.loc); }
+    /* Paramètre défini par l'utilisateur (SC00061) : le nom, sans le ':'.
+     * Le préfixe se lit sans tenir compte de la casse, comme les autres
+     * paramètres ; le nom gardé commence toujours par "X-". */
+":"[xX]"-"[a-zA-Z0-9_\-\.]+ { return tok::make_USER_PARAM("X-" + std::string(yytext + 3), driver.loc); }
 
 (?i:accept-proposal)   { return tok::make_KW_ACCEPT_PROPOSAL(std::string(yytext), driver.loc); }
 (?i:agree)             { return tok::make_KW_AGREE(std::string(yytext), driver.loc); }

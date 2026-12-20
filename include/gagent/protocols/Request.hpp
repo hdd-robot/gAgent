@@ -204,7 +204,12 @@ public:
             // conversation-id : il ne peut pas être changé.
             req.setConversationId(conv_id_);
 
-            this_agent->transport().send(target_, req);
+            if (!sendTraced(this_agent, target_, req)) {
+                // La demande n'est pas partie : inutile d'attendre le délai.
+                handleNotSent(notSentFailure(req, target_));
+                finish();
+                return;
+            }
             // :reply-by, s'il est donné, est le délai de la première réponse.
             deadline_ = replyDeadline(req, now()).value_or(
                 now() + std::chrono::milliseconds(timeout_ms_));
@@ -219,6 +224,12 @@ public:
                 // Réponse au CANCEL, et non à la REQUEST.
                 if (msg.getPerformative() == ACLMessage::Performative::INFORM) {
                     handleCancelConfirmed(msg);
+                    finish();
+                    return;
+                }
+                if (isUnknownConversation(msg)) {
+                    // Le participant ne connaît pas cette demande : rien ne viendra.
+                    handleCancelUnknown(msg);
                     finish();
                     return;
                 }
@@ -255,7 +266,7 @@ public:
             c.setReplyWith(cancelTag());
             c.setProtocol(exchange_.protocol);
             if (!ontology_.empty()) c.setOntology(ontology_);
-            this_agent->transport().send(target_, c);
+            sendTraced(this_agent, target_, c);
             cancel_sent_ = true;
             deadline_ = now() + std::chrono::milliseconds(
                 cancel_timeout_ms_ < 0 ? timeout_ms_ : cancel_timeout_ms_);
@@ -336,6 +347,21 @@ public:
 
     /** L'annulation est refusée : la demande continue, le résultat viendra. */
     virtual void handleCancelRefused(const ACLMessage&) {}
+
+    /**
+     * Le participant répond au CANCEL qu'il ne connaît pas cette conversation
+     * (FAILURE, (unknown-conversation)) : il n'y aura ni annulation ni
+     * résultat, la conversation finit. Par défaut : handleCancelRefused().
+     */
+    virtual void handleCancelUnknown(const ACLMessage& failure) { handleCancelRefused(failure); }
+
+    /**
+     * La demande n'est pas partie (envoi refusé par le transport) : la
+     * conversation finit tout de suite. `failure` est un FAILURE fabriqué
+     * sur place, contenu `(not-sent <destinataire>)`. Par défaut :
+     * handleFailure().
+     */
+    virtual void handleNotSent(const ACLMessage& failure) { handleFailure(failure); }
 
 protected:
     /**
@@ -573,8 +599,9 @@ public:
 
     /**
      * L'échéance (:reply-by) d'une demande différée est passée sans
-     * réponse : la demande est abandonnée, respond() rendra faux. À
-     * l'application d'arrêter le travail.
+     * réponse : la demande est abandonnée, son auteur reçoit FAILURE, contenu
+     * (expired), et respond() rendra faux. À l'application d'arrêter le
+     * travail.
      */
     virtual void handleExpired(const ACLMessage& /*req*/) {}
 
@@ -646,6 +673,7 @@ private:
             unclaim(messaging::MessageTemplate::conversation(conv));
             LOG_JSON("request_expired", {"agent", my_name_}, {"from", req.getSender().name},
                      {"conv", conv});
+            sendExpired(this_agent, my_name_, req);
             handleExpired(req);
         }
     }

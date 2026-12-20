@@ -196,6 +196,9 @@ La norme réserve aux applications les paramètres dont le nom commence par
    if (auto p = msg.getUserParameter("X-priorite")) std::cout << *p << "\n";
    for (const auto& [nom, valeur] : msg.getUserParameters()) { /* ... */ }
 
+À la lecture, le préfixe est accepté en minuscules (``:x-priorite``), comme
+les autres paramètres ; le nom gardé commence toujours par ``X-``.
+
 Le nom se donne en entier, ``X-`` compris, et s'écrit avec des lettres, des
 chiffres, ``_``, ``-`` ou ``.`` ; un autre nom lève ``std::invalid_argument``.
 La valeur est un texte : un mot est écrit tel quel, le reste entre guillemets.
@@ -240,14 +243,28 @@ Quand ``:reply-by`` porte une date FIPA, les protocoles l'appliquent là où
 c'est sans risque : l'initiateur de Request et de Request-When en tire son
 délai de première réponse, le participant de ces deux protocoles abandonne à
 cette date une demande différée ou gardée (``handleExpired()``, trace
-``request_expired``, pas de réponse), et l'initiateur du Contract Net en tire
+``request_expired``, réponse ``FAILURE`` de contenu ``(expired)``), et
+l'initiateur du Contract Net en tire
 le délai des offres, repris dans les CFP révisés. Chez les participants de
 Contract Net, Propose et Subscribe, un ``CFP``, une ``PROPOSE`` ou un
 ``SUBSCRIBE`` arrivé après son ``:reply-by`` est ignoré (sa réponse ne
 compterait plus) ; une offre différée de Propose, ou une tâche différée du
 Contract Net, est abandonnée à l'échéance (``handleExpired()``). Un texte
-libre n'est pas appliqué. En temps réel, une date absolue suppose des
-horloges accordées entre les machines ; une date relative n'en dépend pas.
+libre n'est pas appliqué.
+
+Trois règles à connaître :
+
+- **Une date relative se compte depuis la réception du message**, chez
+  celui qui la lit. Le message ne porte pas son heure d'envoi : c'est la
+  seule règle applicable. L'émetteur, lui, la compte depuis l'envoi : les
+  deux échéances diffèrent du temps de trajet.
+- **Une date absolue suppose des horloges accordées** entre les machines
+  (mode cluster) ; une date relative n'en dépend pas, et lui est donc
+  préférable entre plusieurs machines.
+- **En simulation, l'échéance suit l'horloge virtuelle** : une date relative
+  est comptée en temps simulé, et une date absolue est lue depuis l'époque 0
+  de la simulation (``19700101T000000500Z`` : 500 ms après le début), comme
+  l'horodatage des traces.
 
 Ce qui est écrit, ce qui est lu
 -------------------------------
@@ -257,15 +274,17 @@ Tout champ simple (nom d'agent, adresses, ``:language``, ``:encoding``,
 ``:in-reply-to``, paramètres ``X-``) est écrit comme un mot s'il se relit
 comme tel, sinon entre guillemets : un nom avec une espace, une parenthèse,
 un guillemet, ou un mot réservé comme ``inform`` ou ``set``, ne rend plus le
-message illisible. Plusieurs destinataires sont écrits
+message illisible. Seuls les mots réservés en minuscules exactes sont mis
+entre guillemets : ``Proxy`` ou ``Set`` restent des mots, lisibles par une
+version plus ancienne. Plusieurs destinataires sont écrits
 ``:receiver (set ...)`` ; un destinataire sans nom n'est pas écrit, et
 ``createReply()`` d'un message sans expéditeur n'a aucun destinataire.
 
 À la lecture :
 
 - les mots-clés (performatives, noms de champs, ``agent-identifier``,
-  ``set``, ``sequence``) sont reconnus sans tenir compte de la casse ; les
-  paramètres ``:X-`` gardent leur ``X`` majuscule ;
+  ``set``, ``sequence``) sont reconnus sans tenir compte de la casse ; ``:x-nom``
+  est lu comme ``:X-nom``, et le nom gardé commence toujours par ``X-`` ;
 - un mot réservé est une valeur comme une autre là où une valeur est
   attendue, y compris dans un contenu écrit sans guillemets ;
 - un mot suit la norme : tout caractère sauf blanc, parenthèse et guillemet
@@ -279,6 +298,10 @@ message illisible. Plusieurs destinataires sont écrits
 - un message de plus de ``ACLMessage::MAX_TEXT_SIZE`` (16 Mio), ou de plus de
   512 parenthèses imbriquées, est refusé ; le temps de lecture est
   proportionnel à la taille.
+
+La taille maximale est aussi vérifiée à l'envoi : un message trop long ne
+part pas, ``send()`` rend faux, et la trace ``acl_drop`` est écrite avec la
+raison ``acl_too_large``.
 
 ``ACLMessage::parse(texte, &erreur)`` donne la cause d'un refus. Un message
 reçu et illisible laisse la trace ``acl_parse_error`` (destinataire, taille,

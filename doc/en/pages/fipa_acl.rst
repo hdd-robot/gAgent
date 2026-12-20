@@ -196,6 +196,9 @@ The standard leaves to applications the parameters whose name starts with
    if (auto p = msg.getUserParameter("X-priority")) std::cout << *p << "\n";
    for (const auto& [name, value] : msg.getUserParameters()) { /* ... */ }
 
+When reading, the prefix is accepted in lower case (``:x-priority``), like the
+other parameters; the kept name always starts with ``X-``.
+
 The name is given in full, ``X-`` included, and is made of letters, digits,
 ``_``, ``-`` or ``.``; any other name throws ``std::invalid_argument``. The
 value is a text: a word is written as is, anything else between quotes. An
@@ -238,15 +241,27 @@ instance): it is carried as is, and ``getReplyByTime()`` then returns
 When ``:reply-by`` holds a FIPA date, the protocols enforce it where it is
 safe: the initiator of Request and Request-When derives its first-reply
 timeout from it, the participant of these two protocols drops a deferred or
-kept request at that date (``handleExpired()``, ``request_expired`` trace, no
-reply), and the Contract Net initiator derives the proposal deadline from it,
+kept request at that date (``handleExpired()``, ``request_expired`` trace,
+``FAILURE`` reply with content ``(expired)``), and the Contract Net initiator derives the proposal deadline from it,
 carried over to revised CFPs. On the participants of Contract Net, Propose
 and Subscribe, a ``CFP``, ``PROPOSE`` or ``SUBSCRIBE`` that arrives after its
 ``:reply-by`` is ignored (its reply would no longer count); a deferred
 proposal of Propose, or a deferred task of Contract Net, is dropped at the
-deadline (``handleExpired()``). Free text is not enforced. In real time, an
-absolute date assumes the machines' clocks agree; a relative date does not
-depend on them.
+deadline (``handleExpired()``). Free text is not enforced.
+
+Three rules to know:
+
+- **A relative date is counted from the reception of the message**, by
+  whoever reads it. The message does not carry its sending time: this is the
+  only rule that can be applied. The sender counts it from the send: the two
+  deadlines differ by the travel time.
+- **An absolute date assumes the machines' clocks agree** (cluster mode); a
+  relative date does not depend on them, and is therefore preferable between
+  several machines.
+- **In a simulation, the deadline follows the virtual clock**: a relative
+  date is counted in simulated time, and an absolute date is read from epoch
+  0 of the simulation (``19700101T000000500Z``: 500 ms after the start),
+  like the timestamps of the traces.
 
 What is written, what is read
 -----------------------------
@@ -256,15 +271,16 @@ Every simple field (agent name, addresses, ``:language``, ``:encoding``,
 ``:in-reply-to``, ``X-`` parameters) is written as a word if it reads back as
 one, otherwise between quotes: a name with a space, a parenthesis, a quote,
 or a reserved word such as ``inform`` or ``set``, no longer makes the message
-unreadable. Several receivers are written ``:receiver (set ...)``; a receiver
+unreadable. Only reserved words in exact lower case are quoted: ``Proxy`` or
+``Set`` stay words, readable by an older version. Several receivers are written ``:receiver (set ...)``; a receiver
 without a name is not written, and ``createReply()`` of a message without a
 sender has no receiver.
 
 When reading:
 
 - keywords (performatives, field names, ``agent-identifier``, ``set``,
-  ``sequence``) are recognised whatever their case; ``:X-`` parameters keep
-  their capital ``X``;
+  ``sequence``) are recognised whatever their case; ``:x-name`` is read as
+  ``:X-name``, and the kept name always starts with ``X-``;
 - a reserved word is a value like any other where a value is expected,
   including in a content written without quotes;
 - a word follows the standard: any character except blank, parenthesis and
@@ -278,6 +294,10 @@ When reading:
 - a message larger than ``ACLMessage::MAX_TEXT_SIZE`` (16 MiB), or with more
   than 512 nested parentheses, is refused; reading time is proportional to
   the size.
+
+The maximum size is also checked when sending: a message that is too long
+does not leave, ``send()`` returns false, and the ``acl_drop`` trace is
+written with reason ``acl_too_large``.
 
 ``ACLMessage::parse(text, &error)`` gives the cause of a refusal. A received
 message that cannot be read leaves the ``acl_parse_error`` trace (receiver,

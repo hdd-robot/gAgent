@@ -44,18 +44,72 @@ inline std::vector<std::string> replyNames(const ACLMessage& msg)
     return names;
 }
 
+/**
+ * Envoie `msg` à `to`. Un envoi refusé par le transport (file pleine,
+ * message trop long...) laisse la trace acl_not_sent, avec la conversation :
+ * un message de protocole ne se perd pas sans qu'on puisse le retrouver.
+ */
+inline bool sendTraced(Agent* ag, const std::string& to, const ACLMessage& msg)
+{
+    if (ag->transport().send(to, msg)) return true;
+    LOG_JSON("acl_not_sent",
+             {"agent", msg.getSender().name}, {"to", to},
+             {"perf", ACLMessage::performativeToString(msg.getPerformative())},
+             {"conv", msg.getConversationId()}, {"in-reply-to", msg.getInReplyTo()});
+    return false;
+}
+
 /** Envoie `msg` à chacun des agents nommés. */
 inline bool sendTo(Agent* ag, const std::vector<std::string>& names, const ACLMessage& msg)
 {
     bool ok = true;
-    for (const auto& n : names) ok = ag->transport().send(n, msg) && ok;
+    for (const auto& n : names) ok = sendTraced(ag, n, msg) && ok;
     return ok;
+}
+
+/**
+ * Le FAILURE que reçoit un initiateur dont le message d'ouverture `sent`
+ * n'est pas parti vers `to` : fabriqué sur place, contenu `(not-sent <to>)`.
+ */
+inline ACLMessage notSentFailure(const ACLMessage& sent, const std::string& to)
+{
+    ACLMessage f(ACLMessage::Performative::FAILURE);
+    f.setSender(AgentIdentifier{to});
+    f.addReceiver(sent.getSender());
+    f.setConversationId(sent.getConversationId());
+    f.setProtocol(sent.getProtocol());
+    f.setInReplyTo(sent.getReplyWith());
+    f.setContent("(not-sent " + to + ")");
+    return f;
+}
+
+/** Contenu du FAILURE qui répond au CANCEL d'une conversation jamais vue. */
+inline const char* const UNKNOWN_CONVERSATION = "(unknown-conversation)";
+
+/** Vrai si `reply` dit que le participant ne connaît pas la conversation annulée. */
+inline bool isUnknownConversation(const ACLMessage& reply)
+{
+    return reply.getPerformative() == ACLMessage::Performative::FAILURE
+        && reply.getContent() == UNKNOWN_CONVERSATION;
 }
 
 /** Envoie `reply`, réponse à `to` : aux agents de son :reply-to, sinon à son expéditeur. */
 inline bool sendReply(Agent* ag, const ACLMessage& to, const ACLMessage& reply)
 {
     return sendTo(ag, replyNames(to), reply);
+}
+
+/**
+ * Prévient l'auteur de `request` que sa demande, acceptée puis gardée, est
+ * abandonnée à son échéance (:reply-by) : FAILURE, contenu (expired). Sans
+ * lui, l'initiateur attendrait son propre délai sans savoir pourquoi.
+ */
+inline bool sendExpired(Agent* ag, const std::string& me, const ACLMessage& request)
+{
+    ACLMessage f = request.createReply(ACLMessage::Performative::FAILURE);
+    f.setSender(AgentIdentifier{me});
+    f.setContent("(expired)");
+    return sendReply(ag, request, f);
 }
 
 /**

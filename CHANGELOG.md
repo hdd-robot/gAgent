@@ -7,7 +7,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Compatibilité
+- **L'ABI change : les applications doivent être recompilées.** Des classes publiques ont de nouveaux membres ou de nouvelles méthodes virtuelles (`Agent`, `Behaviour`, `Mailbox`, `MessageTemplate`, `AgentEvent`, les initiateurs et participants des protocoles). Le code source existant se compile sans changement.
+- Comportements qui changent pour une application existante :
+  - une exception dans un behaviour arrête l'agent proprement (il quitte l'AMS et le DF) au lieu de tuer le processus ;
+  - la file des messages non réclamés est bornée à 1000 messages ;
+  - un envoi vers une file pleine n'attend qu'une fois, puis rend faux tout de suite ; un message de plus de 16 Mio ne part pas ;
+  - un initiateur dont le message d'ouverture ne part pas finit tout de suite par `handleFailure()` (contenu `(not-sent <destinataire>)`) au lieu d'attendre son délai ;
+  - `:reply-by` en date FIPA est appliqué ; à l'échéance, une demande acceptée reçoit `FAILURE`, `(expired)` ;
+  - un `CANCEL` pour une conversation jamais vue reçoit `FAILURE`, `(unknown-conversation)`, et l'initiateur finit alors tout de suite ;
+  - Subscribe : un `CANCEL` qui porte `:reply-with` est toujours confirmé par un `INFORM` ; un abonné d'une version précédente (CANCEL sans `:reply-with`) ne reçoit rien de plus qu'avant ;
+  - DF par messages : `deregister` et `modify` sont réservés à l'agent inscrit et à la plateforme ;
+  - le recruteur ne transmet plus `CFP`, `SUBSCRIBE` ni `PROPOSE` ;
+  - `MessageTemplate::conversation("")` ne réclame plus rien ;
+  - `agentplatform --ip` : les serveurs TCP n'écoutent que sur cette adresse quand elle est à la machine ;
+  - texte ACL : plusieurs destinataires s'écrivent `:receiver (set ...)`, et une valeur qui n'est pas un mot, ou qui est un mot réservé en minuscules, est entre guillemets. Une version 3.7.0 lit ces messages, sauf une valeur égale à un mot réservé en minuscules (`inform`, `set`...), qu'elle ne savait déjà pas lire.
+
 ### Ajouté
+- `handleNotSent()` chez les initiateurs (Request, Request-When, Subscribe, Propose, Contract Net, Proxy) : le message d'ouverture n'est pas parti ; par défaut `handleFailure()` avec un `FAILURE` fabriqué, contenu `(not-sent <destinataire>)`. `ProposeInitiator::Outcome::NotSent`. `protocols::sendTraced()` et trace `acl_not_sent` (avec la conversation) pour toute réponse de protocole qui ne part pas.
+- `handleCancelUnknown()` chez les initiateurs de Request et de Request-When : le participant ne connaît pas la conversation annulée.
+- `Agent::droppedMessages()` : nombre de messages non réclamés jetés ; `Agent::setDroppedHandler()` et `Mailbox::setDropHandler()` : fonction appelée pour chacun.
+- `MessageTemplate::withoutConversation(expéditeur, étiquette, actes)` : la suite d'un échange ouvert sans `:conversation-id`.
+- `AMSClient::deregisterFailed(nom, raison)`, commande `DEREGISTER <nom> failed <raison>` de l'AMS et `AgentEvent::reason` : un agent arrêté sur une erreur, et pourquoi.
+- `Agent::addBehaviour(std::nullptr_t)` : `addBehaviour(nullptr)` se compile comme avant et n'ajoute rien.
+- `fipa::signalExpected()`.
 - `Agent::addBehaviour(std::unique_ptr<Behaviour>)` : le behaviour appartient à l'agent, qui le libère dès qu'il est fini. `addBehaviour(Behaviour*)` ne change pas : le behaviour reste à l'appelant.
 - `Agent::setUnclaimedLimit(n)`, clé `unclaimed_limit` du fichier de configuration et `PlatformConfig::unclaimedLimit()` : taille de la file des messages que personne ne réclame. `PlatformConfig::fromFile()` lit un fichier donné.
 - `MessageTemplate::conversationReplies(id, ouvertures)` : les réponses d'une conversation, sans les actes qui l'ouvrent ni `CANCEL`.
@@ -27,12 +50,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Request et Request-When : un `CANCEL` pour une conversation jamais vue reçoit `FAILURE`, `(unknown-conversation)` ; pour une conversation déjà finie, toujours pas de réponse.
 - `agentplatform --ip` : en mode master, l'AMS et le DF n'écoutent en TCP que sur cette adresse ; en mode esclave, le serveur de contrôle aussi, et les connexions vers le master partent de cette adresse. Sans `--ip`, rien ne change (toutes les interfaces).
 - Le recruteur ne transmet plus `CFP`, `SUBSCRIBE` ni `PROPOSE` (`unsupported-act`), comme le courtier ; `canForward()` se surcharge.
-- Un `CFP` ou un `SUBSCRIBE` sans `:conversation-id` reçoit `REFUSE`. `MessageTemplate::conversation("")` ne réclame plus rien.
-- Subscribe : le publisher confirme toujours un `CANCEL` par un `INFORM` ; l'abonné finit donc dès cette confirmation.
+- Un `CFP` ou un `SUBSCRIBE` sans `:conversation-id` est accepté, comme la norme le permet : la suite se reconnaît à l'expéditeur et aux étiquettes `:reply-with` / `:in-reply-to`. `MessageTemplate::conversation("")` ne réclame plus rien.
+- Subscribe : le publisher confirme un `CANCEL` par un `INFORM` qui reprend son `:reply-with` en `:in-reply-to` ; l'abonné finit donc dès cette confirmation. Un `CANCEL` sans `:reply-with` est traité comme avant.
+- `:reply-by` : à l'échéance, le participant qui abandonne une demande acceptée (Request, Request-When, Contract Net) répond `FAILURE`, `(expired)`. Une date relative se compte depuis la réception ; en simulation, l'échéance suit l'horloge virtuelle.
+- Abandon au délai (Contract Net, Request-When, courtier) : un seul `CANCEL` d'abandon par conversation ; après un refus, le résultat est attendu encore un délai, puis la conversation finit. `FAILURE`, `(unknown-conversation)` en réponse à un `CANCEL` finit la conversation tout de suite (Request, Request-When, Proxy, courtier).
+- Une exception dans un behaviour : l'agent prévient l'AMS avec la raison (événement `dead`, `AgentEvent::reason`) et se retire du DF, y compris quand il tourne dans un exécuteur de l'application.
+- La taille maximale d'un message (16 Mio) est vérifiée aussi à l'envoi : trace `acl_drop`, raison `acl_too_large`, `send()` rend faux.
+- `agentplatform --ip` avec une adresse qui n'est pas à la machine (NAT, conteneur) : avertissement, et écoute sur toutes les interfaces.
 - DF par messages FIPA : `deregister` et `modify` sont réservés à l'agent inscrit et à la plateforme (`unauthorised` sinon).
-- Écriture de l'ACL : plusieurs destinataires sont écrits `:receiver (set ...)` ; toute valeur qui n'est pas un mot est entre guillemets. Lecture : mots-clés sans tenir compte de la casse, mots de la norme (`-5`, `a=b`, lettres accentuées), mots réservés acceptés comme valeurs, une chaîne dans un contenu sans guillemets garde ses guillemets, `:addresses` et `:resolvers` gardés.
+- Écriture de l'ACL : plusieurs destinataires sont écrits `:receiver (set ...)` ; toute valeur qui n'est pas un mot, ou qui est un mot réservé en minuscules, est entre guillemets (`Proxy`, `Set` restent des mots). Lecture : mots-clés sans tenir compte de la casse, `:x-nom` lu comme `:X-nom`, mots de la norme (`-5`, `a=b`, lettres accentuées), mots réservés acceptés comme valeurs, une chaîne dans un contenu sans guillemets garde ses guillemets, `:addresses` et `:resolvers` gardés.
 - `fipa-sl0`, `fipa-sl1` et `fipa-sl2` sont reconnus dans `:language` comme `fipa-sl`.
-- Envoi ZeroMQ : un verrou par destinataire ; file pleine, une seule attente de 2 s au plus, puis les messages vers ce destinataire sont perdus sans attendre, avec la trace `acl_drop` (avant : 2 s par message, tous les envois retenus).
+- Envoi ZeroMQ : un verrou par destinataire ; file pleine, une seule attente de 2 s au plus, puis les messages vers ce destinataire sont perdus sans attendre, avec la trace `acl_drop` (avant : 2 s par message, tous les envois retenus). En cluster, un AMS qui ne répond pas ne fait plus refaire le socket d'un destinataire.
 - Une exception sortie de `action()` arrête l'agent proprement (trace `behaviour_exception`, `takeDown()`, retrait de la plateforme) au lieu de tuer le processus.
 - Serveurs AMS et DF : cinq secondes au plus pour lire la commande d'un client, 256 Kio au plus par ligne ; `REGISTER_ENDPOINT` ne remplace pas l'adresse d'un agent local en vie tenu par un autre processus.
 
@@ -41,15 +69,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Brokering : un `REQUEST_WHEN` ou `REQUEST_WHENEVER` transmis par un courtier suit le vrai protocole : attente de la condition sans délai par défaut, toutes les exécutions d'un `REQUEST_WHENEVER` relayées, `CANCEL` de l'initiateur transmis, `CANCEL` envoyé à l'agent quand le courtier abandonne.
 - La confirmation d'un `CANCEL` allait aux agents du `:reply-to` de la demande d'origine ; elle va à celui qui a envoyé le `CANCEL` (Request, Request-When, Contract Net, Brokering).
 - Recruiting : l'initiateur peut faire partie des agents choisis ; plus généralement un agent peut être initiateur et participant de la même conversation. Un refus d'annuler relance le délai ; un `PROXY` sans `:protocol` est accepté.
-- Iterated Contract Net : un CFP révisé reprend langue, ontologie, `:reply-by`, `:reply-to` et paramètres `X-` ; un participant gardé mais muet reçoit `REJECT_PROPOSAL` ; un CFP révisé dans une langue non comprise reçoit `NOT_UNDERSTOOD`.
+- Iterated Contract Net : un CFP révisé reprend langue, ontologie, `:reply-by` (sauf une date absolue déjà passée), `:reply-to` et paramètres `X-` ; un participant gardé mais muet reçoit `REJECT_PROPOSAL` ; un CFP révisé dans une langue non comprise reçoit `NOT_UNDERSTOOD`.
 - Contract Net : offres et résultats comptés par agent (un doublon ou un intrus ne fausse plus le compte) ; un gagnant muet est signalé et reçoit `CANCEL`.
 - Subscribe : `SUBSCRIBE` et `CANCEL` portent `:receiver` ; notification avant l'`AGREE` gardée ; `FAILURE` traité ; `CANCEL` envoyé quand l'`AGREE` n'arrive pas.
-- Request-When : un `INFORM` de `REQUEST_WHENEVER` sans `AGREE` lève le délai de première réponse ; l'acteur de l'action doit être le participant (`unexpected-actor`).
+- Request-When : un `INFORM` de `REQUEST_WHENEVER` sans `AGREE` lève le délai de première réponse ; l'acteur de l'action doit être le participant, nommé par son nom d'agent ou par celui de sa file (`unexpected-actor` sinon).
 - Propose : le `CANCEL` sans `:protocol` revient au répondant ; l'état des offres répondues est borné.
 - ACL : un nom d'agent, de protocole ou un identifiant avec un caractère spécial ou un mot réservé ne rend plus le message illisible ; `createReply()` d'un message sans expéditeur n'écrit plus de destinataire vide ; un octet nul ne coupe plus le message ; antislash suivi d'un saut de ligne accepté dans une chaîne ; lecture en temps proportionnel à la taille, bornée à 16 Mio et 512 parenthèses imbriquées ; tout message reçu illisible laisse la trace `acl_parse_error`.
 - Boîte aux lettres : l'aiguillage d'un message en attente n'est plus recalculé à chaque `receive()`.
 - Les behaviours finis sont retirés de la liste de l'agent ; les conversations filles du courtier et ses recherches au DF sont libérées à leur fin.
-- DF et AMS par messages FIPA : l'abonnement d'un agent mort est retiré ; `bob@autre` n'est plus pris pour l'agent local `bob` ; un changement d'état n'envoie un signal qu'à un processus qui l'attend.
+- DF et AMS par messages FIPA : l'abonnement d'un agent mort est retiré (un abonné au nom global `bob@plateforme` est cherché sous son nom court) ; `bob@autre` n'est plus pris pour l'agent local `bob` ; un changement d'état n'envoie un signal qu'à un processus qui l'attend (là où `/proc` n'est pas lisible, le pid inscrit fait foi).
 - `agentplatform --fipa` : un signal d'arrêt reçu pendant le lancement des agents d'accueil n'est plus perdu.
 
 ## [3.7.0] - 2026-12-19

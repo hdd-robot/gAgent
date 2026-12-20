@@ -64,9 +64,15 @@ void AMS::handle_client(int fd, const std::string& peer_ip)
         write_str(fd, registerAgent(rec) ? "OK\n" : "ERROR already_registered\n");
 
     } else if (cmd == "DEREGISTER") {
-        std::string name;
-        ss >> name;
-        write_str(fd, deregisterAgent(name) ? "OK\n" : "ERROR not_found\n");
+        // DEREGISTER <nom> [failed <raison...>] : avec "failed", l'agent
+        // s'arrête sur une erreur ; ses abonnés reçoivent "dead" et la raison.
+        std::string name, how, why;
+        ss >> name >> how;
+        if (how == "failed") {
+            std::getline(ss >> std::ws, why);
+            if (why.empty()) why = "failed";
+        }
+        write_str(fd, deregisterAgent(name, why) ? "OK\n" : "ERROR not_found\n");
 
     } else if (cmd == "LOOKUP") {
         std::string name;
@@ -245,8 +251,7 @@ void AMS::serve_tcp(int port, const std::string& ip)
         return;
     }
 
-    if (::bind(server_fd, reinterpret_cast<struct sockaddr*>(&addr),
-               sizeof(addr)) < 0) {
+    if (!bind_or_any(server_fd, addr, ip, "[AMS]")) {
         std::cerr << "[AMS] bind TCP échoué sur " << (ip.empty() ? "*" : ip) << ":" << port << "\n";
         ::close(server_fd);
         return;
@@ -328,14 +333,20 @@ bool AMS::registerEndpoint(const AgentRecord& rec_in)
     return true;
 }
 
-bool AMS::deregisterAgent(const std::string& name)
+bool AMS::deregisterAgent(const std::string& name, const std::string& failure)
 {
     std::lock_guard<std::mutex> lk(mutex_);
     auto it = registry_.find(name);
     if (it == registry_.end()) return false;
-    emit("gone", it->second);
+    if (failure.empty()) {
+        emit("gone", it->second);
+        std::cout << "[AMS] désenregistré : " << name << "\n";
+    } else {
+        // Arrêt sur une erreur : pour qui surveille, l'agent est mort.
+        events_.publish(name, event_line("dead", it->second) + " " + failure);
+        std::cout << "[AMS] arrêté sur une erreur : " << name << " (" << failure << ")\n";
+    }
     registry_.erase(it);
-    std::cout << "[AMS] désenregistré : " << name << "\n";
     return true;
 }
 

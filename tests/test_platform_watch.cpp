@@ -12,6 +12,9 @@
  *   6. cluster : mort d'un agent sur un esclave, retrait d'un esclave
  */
 
+#include <algorithm>
+#include <atomic>
+#include <stdexcept>
 #include <gagent/core/Agent.hpp>
 #include <gagent/core/Executor.hpp>
 #include <gagent/messaging/MockTransport.hpp>
@@ -93,6 +96,7 @@ struct WatchAgents : AMSWatchBehaviour {
     WatchAgents(Agent* a, Journal& x) : AMSWatchBehaviour(a), j(x) {}
     void onAgentEvent(const AgentEvent& e) override {
         j.add(e.kind + (e.kind == "reset" ? "" : " " + e.agent.name + " " + e.agent.state));
+        if (!e.reason.empty()) j.add("reason " + e.agent.name + " " + e.reason);
     }
 };
 struct WatchSkills : DFWatchBehaviour {
@@ -284,6 +288,45 @@ static void test_local()
     check(skills.next("removed victim-skill"), "et ses abonnés le savent");
     ::waitpid(victim, nullptr, 0);
 
+    std::cout << "\n--- 4 bis. Agent arrêté par une exception ---\n";
+    {
+        // L'agent tourne dans un thread de ce processus, qui reste en vie :
+        // seul son propre départ peut le retirer de l'AMS et du DF.
+        struct Faulty : Behaviour {
+            std::atomic<bool>& fail;
+            Faulty(Agent* a, std::atomic<bool>& f) : Behaviour(a), fail(f) {}
+            void action() override {
+                if (fail) throw std::runtime_error("capteur perdu");
+                block(std::chrono::milliseconds(20));
+            }
+            bool done() override { return false; }
+        };
+        std::atomic<bool> fail{false};
+        Node faulty("faulty", [&](Agent* a) {
+            a->mailbox("faulty");   // file ZeroMQ : l'agent est inscrit à l'AMS
+            a->addBehaviour(new Faulty(a, fail));
+        });
+        RealExecutor ex2;
+        ex2.add(faulty);
+        faulty.setup();
+        std::thread loop2([&] { ex2.run(); });
+        check(agents.next("born faulty active"), "agent d'un exécuteur inscrit à l'AMS");
+        ServiceInfo fs;
+        fs.agentName = "faulty"; fs.type = "skill"; fs.serviceName = "faulty-skill";
+        check(df.registerService(fs) && skills.next("added faulty-skill"), "sa compétence est au DF");
+        fail = true;
+        check(agents.next("dead faulty active"), "exception dans un behaviour : l'AMS annonce sa mort");
+        check(wait_for([&] { return agents.count("reason faulty capteur perdu") == 1; }),
+              "avec la raison de l'arrêt");
+        check(skills.next("removed faulty-skill"), "le DF retire sa compétence, ses abonnés le savent");
+        auto still = df.search("skill");
+        check(std::none_of(still.begin(), still.end(), [](const ServiceInfo& x) { return x.agentName == "faulty"; })
+                  && !ams.lookup("faulty"),
+              "ni le DF ni l'AMS ne le rendent plus");
+        loop2.join();
+        faulty.stopMailboxes();
+    }
+
     std::cout << "\n--- 5. Plateforme relancée ---\n";
     stop_process(platform);
     check(agents.next("reset") && skills.next("reset"), "plateforme perdue : reset");
@@ -406,6 +449,18 @@ static void test_cluster()
           "sans --ip : le master écoute sur toutes les interfaces");
     stop_process(open_master);
     ::unlink(("/tmp/gagent_" + inst + "o.cfg").c_str());
+
+    // --ip avec une adresse qui n'est pas à cette machine (adresse publique
+    // derrière un NAT, hôte d'un conteneur) : avertissement, et écoute sur
+    // toutes les interfaces plutôt que pas du tout.
+    const int port3 = free_ports();
+    const pid_t nat_master = start_platform(inst + "n", {"--master", "--ip", "192.0.2.1",
+                                                         "--port", std::to_string(port3)});
+    check(wait_for([&] { return ::tcp(port3, "LIST").rfind("OK", 0) == 0 &&
+                                ::tcp(port3 + 1, "SEARCH *").rfind("OK", 0) == 0; }),
+          "--ip d'une autre machine : l'AMS et le DF écoutent sur toutes les interfaces");
+    stop_process(nat_master);
+    ::unlink(("/tmp/gagent_" + inst + "n.cfg").c_str());
 }
 
 int main()

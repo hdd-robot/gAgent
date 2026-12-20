@@ -111,6 +111,17 @@ An exception that leaves ``action()``, ``done()`` or ``onEnd()`` is traced
 stops as after ``doDelete()``: ``takeDown()`` is called and the agent is
 removed from the platform. The other agents go on.
 
+The stop does not go unnoticed. The agent tells the AMS with the reason: its
+subscribers (``AMSWatchBehaviour``, see :doc:`platform`) receive the ``dead``
+event, whose ``reason`` holds the text of the exception. It also removes
+itself from the DF, under its name and under the name of each of its queues:
+the DF no longer advertises the skills of an agent that no longer answers.
+This holds for an agent process as well as for an agent of an executor
+connected to the platform (ZeroMQ transport); a simulated agent is not
+registered there.
+
+``addBehaviour(nullptr)`` adds nothing.
+
 Execution and parallelism
 -------------------------
 

@@ -158,6 +158,8 @@ std::shared_ptr<messaging::Mailbox> Agent::mailbox(const std::string& name) {
 			// de la configuration de la plateforme (1000 à défaut).
 			slot->setUnclaimedLimit(unclaimed_limit_ > 0
 				? unclaimed_limit_ : platform::PlatformConfig::instance().unclaimedLimit());
+			if (on_dropped_)
+				slot->setDropHandler([h = on_dropped_, name](const ACLMessage& m) { h(name, m); });
 			created = true;
 		}
 		mb = slot;
@@ -180,13 +182,37 @@ void Agent::setUnclaimedLimit(std::size_t limit) {
 	for (auto& mb : all) mb->setUnclaimedLimit(limit);
 }
 
+std::size_t Agent::droppedMessages() const {
+	std::lock_guard<std::mutex> lk(mailboxes_mtx_);
+	std::size_t n = dropped_closed_;
+	for (const auto& m : mailboxes_) n += m.second->dropped();
+	return n;
+}
+
+void Agent::setDroppedHandler(DroppedHandler handler) {
+	std::vector<std::pair<std::string, std::shared_ptr<messaging::Mailbox>>> all;
+	{
+		std::lock_guard<std::mutex> lk(mailboxes_mtx_);
+		on_dropped_ = handler;
+		for (auto& m : mailboxes_) all.emplace_back(m.first, m.second);
+	}
+	for (auto& [name, mb] : all) {
+		if (handler) mb->setDropHandler([handler, name = name](const ACLMessage& m) { handler(name, m); });
+		else         mb->setDropHandler(nullptr);
+	}
+}
+
 void Agent::unlinkMailbox(const std::string& name) {
 	std::shared_ptr<messaging::Mailbox> mb;
 	std::shared_ptr<messaging::ITransport> base;
 	{
 		std::lock_guard<std::mutex> lk(mailboxes_mtx_);
 		auto it = mailboxes_.find(name);
-		if (it != mailboxes_.end()) { mb = it->second; mailboxes_.erase(it); }
+		if (it != mailboxes_.end()) {
+			mb = it->second;
+			dropped_closed_ += mb->dropped();
+			mailboxes_.erase(it);
+		}
 		base = transport_;
 	}
 	if (mb) mb->stop();            // plus de livraison (lecteur débranché)
@@ -426,6 +452,33 @@ void Agent::behaviourFailed(const std::string& what) {
 	          << " ; arrêt de l'agent" << std::endl;
 	LOG_JSON("behaviour_exception", {"agent", name}, {"error", what});
 	delete_requested_ = true;
+	leavePlatformFailed(what);
+}
+
+// Arrêt sur exception : l'AMS apprend la raison (ses abonnés reçoivent
+// "dead"), et le DF retire les services de l'agent - sans quoi il
+// continuerait d'annoncer les compétences d'un agent qui ne répond plus.
+// Seulement pour un agent de la plateforme : processus d'agent, ou agent
+// d'un exécuteur relié par le transport ZeroMQ. Un agent de simulation
+// (autre transport) n'y est pas inscrit.
+void Agent::leavePlatformFailed(const std::string& what) {
+	std::set<std::string> names;
+	{
+		std::lock_guard<std::mutex> lk(mailboxes_mtx_);
+		if (!in_process_ && !dynamic_cast<messaging::ZmqTransport*>(transport_.get())) return;
+		for (const auto& m : mailboxes_) names.insert(m.first);
+	}
+	std::string name = agentId.getAgentName();
+	if (name.empty()) name = agentId.getAgentID();
+	names.insert(name);
+	// L'agent peut être connu sous le nom de chacune de ses files.
+	gagent::platform::AMSClient ams;
+	gagent::platform::DFClient  df;
+	for (const auto& n : names) {
+		ams.deregisterFailed(n, what);
+		df.deregisterAgent(n);
+	}
+	left_platform_ = true;
 }
 
 std::optional<time::TimePoint> Agent::nextDeadline() const {
@@ -618,10 +671,12 @@ void Agent::finalizeAndExit() {
 		    {"agent", name},
 		    {"pid",   std::to_string(chldpid)}
 		);
-		gagent::platform::AMSClient ams;
-		ams.deregisterAgent(name);
-		gagent::platform::DFClient df;
-		df.deregisterAgent(name);
+		if (!left_platform_) {   // sinon déjà fait, avec la raison de l'arrêt
+			gagent::platform::AMSClient ams;
+			ams.deregisterAgent(name);
+			gagent::platform::DFClient df;
+			df.deregisterAgent(name);
+		}
 
 		leaveEnvironment();
 	}

@@ -406,8 +406,13 @@ private:
         if (!agents) return;
         const std::size_t before = subs_.size();
         drop([&](const Subscription& s) {
+            // Le registre connaît les noms courts : bob@plateforme y est bob.
+            // Un abonné d'une autre plateforme n'y est pas ; il est gardé.
+            const std::string other = platformOf(s.subscriber);
+            if (!other.empty() && other != s_->options.platform) return false;
+            const std::string local = localName(s.subscriber);
             return std::none_of(agents->begin(), agents->end(),
-                [&](const platform::AgentInfo& a) { return a.name == s.subscriber; });
+                [&](const platform::AgentInfo& a) { return a.name == local; });
         });
         if (before != subs_.size())
             LOG_JSON("fipa_df", {"agent", me_}, {"function", "unsubscribe-dead"},

@@ -426,25 +426,31 @@ bool PlatformAmsDirectory::remove(const std::string& name)
     return platform::AMSClient().deregisterAgent(name);
 }
 
-namespace {
-
-/**
- * Vrai si le processus local `pid` attend le signal `sig` (il l'attrape ou le
- * bloque) : c'est le cas d'un agent gAgent, qui écoute ses signaux d'état.
- * Pour tout autre processus, l'action par défaut d'un signal temps réel est
- * de le tuer : le pid donné à l'inscription n'est pas une preuve.
- */
-bool expectsSignal(int pid, int sig)
+bool signalExpected(const std::string& status_path, int sig)
 {
-    std::ifstream f("/proc/" + std::to_string(pid) + "/status");
+    std::ifstream f(status_path);
     std::string line;
     unsigned long long mask = 0;
+    bool known = false;
     while (f && std::getline(f, line)) {
         // "SigBlk:\t0000000000000000", "SigCgt:\t..." : masques en hexadécimal
-        if (line.compare(0, 7, "SigBlk:") == 0 || line.compare(0, 7, "SigCgt:") == 0)
+        if (line.compare(0, 7, "SigBlk:") == 0 || line.compare(0, 7, "SigCgt:") == 0) {
             mask |= std::strtoull(line.c_str() + 7, nullptr, 16);
+            known = true;
+        }
     }
+    // /proc illisible (conteneur, autre système) : rien ne permet de douter
+    // du pid que l'agent a inscrit lui-même à l'AMS ; le signal est envoyé.
+    if (!known) return true;
     return sig >= 1 && sig <= 64 && ((mask >> (sig - 1)) & 1ULL) != 0;
+}
+
+namespace {
+
+/** Le processus local `pid` attend-il `sig` ? Voir signalExpected(). */
+bool expectsSignal(int pid, int sig)
+{
+    return signalExpected("/proc/" + std::to_string(pid) + "/status", sig);
 }
 
 int stateSignal(const std::string& state)

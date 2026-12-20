@@ -465,8 +465,8 @@ static void test_reply_by()
     };
     std::string expired; int late = 0; std::size_t pending = 9;
     // Travail de 5 s, réponse voulue sous 2 s : le participant abandonne à 2010 ms.
-    same(run("long 5000", "+00000000T000002000", 5000, expired, late, pending), "agree@20 timeout@3020 ",
-         "l'initiateur n'a pas de résultat");
+    same(run("long 5000", "+00000000T000002000", 5000, expired, late, pending), "agree@20 failure:(expired)@2020 ",
+         "l'initiateur apprend l'abandon par FAILURE (expired), sans attendre son délai");
     same(expired, "long 5000@2010 ", "le participant abandonne la demande à l'échéance");
     check(late == 1 && pending == 0, "respond() après l'échéance rend faux ; plus rien n'est gardé");
     // Travail de 1 s : il finit avant l'échéance.

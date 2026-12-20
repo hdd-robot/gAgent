@@ -238,7 +238,12 @@ public:
             // conversation-id : il ne peut pas être changé.
             req.setConversationId(conv_id_);
 
-            this_agent->transport().send(target_, req);
+            if (!sendTraced(this_agent, target_, req)) {
+                // La demande n'est pas partie : inutile d'attendre le délai.
+                handleNotSent(notSentFailure(req, target_));
+                finish();
+                return;
+            }
             // :reply-by, s'il est donné, est le délai de la première réponse.
             deadline_ = replyDeadline(req, now()).value_or(
                 now() + std::chrono::milliseconds(timeout_ms_));
@@ -256,9 +261,23 @@ public:
                     finish();
                     return;
                 }
+                if (isUnknownConversation(msg)) {
+                    // Le participant ne connaît pas cette demande (il a pu
+                    // repartir de zéro) : rien ne viendra, la conversation finit.
+                    if (giving_up_) handleTimeout();
+                    else            handleCancelUnknown(msg);
+                    finish();
+                    return;
+                }
                 cancel_sent_ = false;   // refusée : le résultat viendra
-                giving_up_   = false;
-                waitForResult();
+                if (giving_up_) {
+                    // Abandon refusé : il n'y en aura pas d'autre. Le résultat
+                    // est attendu encore une fois, puis c'est le délai.
+                    giving_up_ = false;
+                    waitFor(result_timeout_ms_ > 0 ? result_timeout_ms_ : timeout_ms_);
+                } else {
+                    waitForResult();
+                }
                 handleCancelRefused(msg);
                 continue;
             }
@@ -296,10 +315,12 @@ public:
 
         if (!deadline_) { block(); return; }
         if (now() >= *deadline_) {
-            if (cancel_on_timeout_ && !cancel_sent_) {
-                // Abandon : le participant garderait la demande. CANCEL,
-                // puis sa réponse est attendue avant handleTimeout().
+            if (cancel_on_timeout_ && !cancel_sent_ && !abandoned_) {
+                // Abandon : le participant garderait la demande. CANCEL, une
+                // seule fois par conversation, puis sa réponse est attendue
+                // avant handleTimeout().
                 giving_up_ = true;
+                abandoned_ = true;
                 sendCancel();
                 blockUntil(*deadline_);
                 return;
@@ -383,6 +404,21 @@ public:
     /** L'annulation est refusée : l'action est en cours, son résultat viendra. */
     virtual void handleCancelRefused(const ACLMessage&) {}
 
+    /**
+     * Le participant répond au CANCEL qu'il ne connaît pas cette conversation
+     * (FAILURE, (unknown-conversation)) : la conversation finit. Par défaut :
+     * handleCancelRefused().
+     */
+    virtual void handleCancelUnknown(const ACLMessage& failure) { handleCancelRefused(failure); }
+
+    /**
+     * La demande n'est pas partie (envoi refusé par le transport) : la
+     * conversation finit tout de suite. `failure` est un FAILURE fabriqué
+     * sur place, contenu `(not-sent <destinataire>)`. Par défaut :
+     * handleFailure().
+     */
+    virtual void handleNotSent(const ACLMessage& failure) { handleFailure(failure); }
+
 protected:
     void ensureClaimed() {
         if (claimed_) return;
@@ -419,7 +455,7 @@ private:
         c.setReplyWith(cancelTag());
         c.setProtocol(FIPA_REQUEST_WHEN);
         if (!ontology_.empty()) c.setOntology(ontology_);
-        this_agent->transport().send(target_, c);
+        sendTraced(this_agent, target_, c);
         cancel_sent_ = true;
         waitFor(cancel_timeout_ms_ < 0 ? timeout_ms_ : cancel_timeout_ms_);
     }
@@ -437,6 +473,7 @@ private:
     State             state_ = SEND_REQUEST;
     SubConversation   sub_;
     bool              claimed_ = false;
+    bool              abandoned_ = false;   // CANCEL d'abandon déjà envoyé
     bool              agreed_  = false;
     bool              cancel_on_timeout_ = false;
     bool              giving_up_ = false;   // le CANCEL en cours suit un délai dépassé
@@ -524,6 +561,7 @@ public:
             drop(request.getConversationId());
             LOG_JSON("request_expired", {"agent", my_name_}, {"from", request.getSender().name},
                      {"conv", request.getConversationId()});
+            sendExpired(this_agent, my_name_, request);
             handleExpired(request);
         }
 
@@ -652,7 +690,8 @@ public:
 
     /**
      * L'échéance (:reply-by) de la demande est passée avant que sa condition
-     * soit vraie : elle n'est plus gardée, rien n'est répondu. Pour un
+     * soit vraie : elle n'est plus gardée, et son auteur reçoit FAILURE,
+     * contenu (expired). Pour un
      * REQUEST_WHENEVER, l'échéance vaut aussi entre deux exécutions. Une
      * action en cours va à son terme.
      */
@@ -708,6 +747,8 @@ private:
             if (!who) return std::nullopt;   // variable ou autre terme : à l'application
             const std::string name = who->name.substr(0, who->name.find('@'));
             if (name == my_name_) return std::nullopt;
+            // Le nom de l'agent vaut celui de sa file, quand ils diffèrent.
+            if (this_agent && name == this_agent->getAgentId().getAgentName()) return std::nullopt;
             return who->name;
         }
         for (const auto& part : action.children)

@@ -82,6 +82,16 @@ bool AMSClient::deregisterAgent(const std::string& name)
     return !resp.empty() && resp.substr(0, 2) == "OK";
 }
 
+bool AMSClient::deregisterFailed(const std::string& name, const std::string& reason)
+{
+    // Une ligne, de longueur bornée : la commande tient sur une ligne.
+    std::string why = reason.substr(0, 200);
+    for (char& c : why)
+        if (static_cast<unsigned char>(c) < 0x20 || c == 0x7f) c = ' ';
+    std::string resp = request("DEREGISTER " + name + " failed " + why);
+    return !resp.empty() && resp.substr(0, 2) == "OK";
+}
+
 std::optional<AgentInfo> AMSClient::lookup(const std::string& name)
 {
     std::string resp = request("LOOKUP " + name);

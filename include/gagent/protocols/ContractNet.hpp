@@ -153,6 +153,13 @@ public:
     virtual void handleInform (const ACLMessage& /*msg*/) {}
     virtual void handleFailure(const ACLMessage& /*msg*/) {}
     virtual void handleRefuse (const ACLMessage& /*msg*/) {}
+    /**
+     * Le CFP n'est pas parti vers un invité (envoi refusé par le transport) :
+     * il n'est pas attendu. `failure` est un FAILURE fabriqué sur place,
+     * contenu `(not-sent <invité>)`. Par défaut : handleRefuse(), comme pour un
+     * invité qui ne fait pas d'offre.
+     */
+    virtual void handleNotSent(const ACLMessage& failure) { handleRefuse(failure); }
 
     /**
      * Le délai du résultat est passé sans réponse de ce gagnant. Un CANCEL
@@ -200,13 +207,19 @@ public:
                 claim(messaging::MessageTemplate::conversationReplies(conv_id_,
                     {ACLMessage::Performative::CFP, ACLMessage::Performative::ACCEPT_PROPOSAL, ACLMessage::Performative::REJECT_PROPOSAL}));
 
-                for (auto& p : participants_)
-                    this_agent->transport().send(p.name, cfp_);
+                responded_ = 0;
+                for (auto& p : participants_) {
+                    if (sendTraced(this_agent, p.name, cfp_)) continue;
+                    // CFP pas parti : cet invité ne fera pas d'offre, il n'est
+                    // pas attendu.
+                    if (answered_.insert(p.name).second) ++responded_;
+                    refused_.insert(p.name);
+                    handleNotSent(notSentFailure(cfp_, p.name));
+                }
 
                 // :reply-by du CFP, s'il est donné, est le délai des offres.
                 deadline_  = replyDeadline(cfp_, now()).value_or(
                     now() + std::chrono::milliseconds(proposal_timeout_ms_));
-                responded_ = 0;
                 state_ = State::WAIT_PROPOSALS;
                 continue;
             }
@@ -325,8 +338,11 @@ public:
                             running_.erase(who);
                             handleCancelConfirmed(*opt);
                             --results_pending_;
-                        } else {   // refusée : le résultat viendra
-                            gave_up_ = false;
+                        } else {
+                            // Refusée : le résultat viendra peut-être. Il est
+                            // attendu encore un délai de résultat ; après un
+                            // abandon au délai (gave_up_), il n'y en a pas
+                            // d'autre : la négociation finit à cette échéance.
                             result_deadline_ = now() + std::chrono::milliseconds(result_timeout_ms_);
                             handleCancelRefused(*opt);
                         }
@@ -477,7 +493,7 @@ private:
         participants_.clear();
         for (const auto& name : keep) {
             participants_.push_back(AgentIdentifier{name});
-            this_agent->transport().send(name, cfp_);
+            sendTraced(this_agent, name, cfp_);
         }
         proposals_.clear();
         answered_.clear();
@@ -489,13 +505,19 @@ private:
 
     /**
      * Le CFP d'une nouvelle ronde : ce qu'il ne donne pas (langue, ontologie,
-     * encodage, :reply-to, :reply-by, paramètres X-) est repris du précédent.
+     * encodage, :reply-to, :reply-by, paramètres X-) est repris du précédent,
+     * sauf un :reply-by absolu déjà passé.
      */
     ACLMessage revised(ACLMessage next) const {
         if (next.getLanguage().empty()) next.setLanguage(cfp_.getLanguage());
         if (next.getOntology().empty()) next.setOntology(cfp_.getOntology());
         if (next.getEncoding().empty()) next.setEncoding(cfp_.getEncoding());
-        if (next.getReplyBy().empty())  next.setReplyBy(cfp_.getReplyBy());
+        if (next.getReplyBy().empty()) {
+            // Une date absolue déjà passée n'est pas reprise : la ronde
+            // finirait avant d'avoir commencé. Elle a alors le délai des offres.
+            const auto by = replyDeadline(cfp_, now());
+            if (!by || now() < *by) next.setReplyBy(cfp_.getReplyBy());
+        }
         if (next.getReplyTo().empty())
             for (const auto& a : cfp_.getReplyTo()) next.addReplyTo(a);
         for (const auto& [name, value] : cfp_.getUserParameters())
@@ -528,7 +550,7 @@ private:
         c.setConversationId(conv_id_);
         c.setReplyWith(cancelTag());
         c.setProtocol(protocol_);
-        this_agent->transport().send(who, c);
+        sendTraced(this_agent, who, c);
         cancelling_.insert(who);
     }
 
@@ -616,8 +638,8 @@ public:
 
     /**
      * L'échéance :reply-by de l'ACCEPT_PROPOSAL est passée avant le résultat
-     * d'une tâche différée : arrêter le travail. Aucun résultat n'est envoyé,
-     * et un respond() tardif rend faux.
+     * d'une tâche différée : arrêter le travail. L'initiateur reçoit FAILURE,
+     * contenu (expired), et un respond() tardif rend faux.
      */
     virtual void handleExpired(const ACLMessage& /*accept*/) {}
 
@@ -678,15 +700,6 @@ public:
                 const ACLMessage& msg = *opt;
                 if (msg.getPerformative() != ACLMessage::Performative::CFP) continue;
                 if (answeredNotUnderstood(this_agent, my_name_, msg)) continue;
-                if (msg.getConversationId().empty()) {
-                    // Rien ne relierait la suite à cette négociation ; et une
-                    // règle sur une conversation vide prendrait tout.
-                    ACLMessage refuse = msg.createReply(ACLMessage::Performative::REFUSE);
-                    refuse.setSender(AgentIdentifier{my_name_});
-                    refuse.setContent("conversation-id manquant");
-                    sendReply(this_agent, msg, refuse);
-                    continue;
-                }
                 // Arrivé après son :reply-by : une offre ne compterait plus.
                 if (arrivedTooLate(my_name_, msg, now())) continue;
 
@@ -708,6 +721,18 @@ public:
                 // Réclamer la conversation avant d'envoyer l'offre, et libérer
                 // les CFP : ce participant ne mène qu'une négociation ; un
                 // autre CFP revient à un autre behaviour (ou à la file par défaut).
+                if (conv_id_.empty()) {
+                    // CFP sans conversation-id (la norme le permet) : la suite
+                    // se reconnaît à son expéditeur et à l'étiquette de notre
+                    // offre, que sa réponse reprend en :in-reply-to.
+                    if (resp.getReplyWith().empty())
+                        resp.setReplyWith(makeConversationId(this_agent, "prop", my_name_));
+                    claim(messaging::MessageTemplate::withoutConversation(
+                        msg.getSender().name, resp.getReplyWith(),
+                        {ACLMessage::Performative::ACCEPT_PROPOSAL,
+                         ACLMessage::Performative::REJECT_PROPOSAL,
+                         ACLMessage::Performative::CANCEL}));
+                }
                 claim(messaging::MessageTemplate::conversation(conv_id_));
                 unclaim(cfpRule());
                 unclaim(iteratedCfpRule());
@@ -812,6 +837,7 @@ public:
             if (task_expires_ && now() >= *task_expires_ && deferred_.expire(conv_id_)) {
                 LOG_JSON("request_expired", {"agent", my_name_},
                          {"from", accept_.getSender().name}, {"conv", conv_id_});
+                sendExpired(this_agent, my_name_, accept_);
                 handleExpired(accept_);
                 finish();
                 return;

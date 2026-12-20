@@ -231,6 +231,7 @@ void AMSWatchBehaviour::onPlatformEvent(const std::string& kind, const std::stri
     std::istringstream ss(fields);
     std::string slave;
     ss >> ev.agent.name >> ev.agent.pid >> ev.agent.address >> ev.agent.state >> slave;
+    std::getline(ss >> std::ws, ev.reason);
     if (kind == "reset") ev.agent = AgentInfo{};
     if (slave != "-") ev.agent.slave_ip = slave;
     onAgentEvent(ev);
