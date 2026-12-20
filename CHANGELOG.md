@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.8.0] - 2026-12-20
+
 ### Compatibilité
 - **L'ABI change : les applications doivent être recompilées.** Des classes publiques ont de nouveaux membres ou de nouvelles méthodes virtuelles (`Agent`, `Behaviour`, `Mailbox`, `MessageTemplate`, `AgentEvent`, les initiateurs et participants des protocoles). Le code source existant se compile sans changement.
 - Comportements qui changent pour une application existante :
