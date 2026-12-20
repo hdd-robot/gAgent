@@ -79,6 +79,9 @@ install(DIRECTORY python/gagent_py
     PATTERN "*.pyc" EXCLUDE
 )
 
+# Lecture des journaux JSON : dist/bin/gagent-trace (Python, bibliothèque standard)
+install(PROGRAMS python/gagent-trace DESTINATION ${CMAKE_INSTALL_BINDIR})
+
 # Texte de la licence (GPL-3.0-or-later), joint à toute distribution
 install(FILES LICENSE DESTINATION .)
 

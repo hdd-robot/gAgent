@@ -70,6 +70,7 @@ set(SRCS
     env/VisualAgent.cpp
     env/EnvWatchBehaviour.cpp
     utils/ErrorHandler.cpp
+    utils/Logger.cpp
     utils/udp_client_server.cpp
     platform/AMSClient.cpp
     platform/DFClient.cpp

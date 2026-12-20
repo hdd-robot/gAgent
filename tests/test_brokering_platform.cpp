@@ -24,6 +24,7 @@
 #include <gagent/protocols/Recruiting.hpp>
 #include <gagent/protocols/Request.hpp>
 
+#include <algorithm>
 #include <chrono>
 #include <csignal>
 #include <cstdio>
@@ -160,6 +161,22 @@ public:
     }
 };
 
+/** Les étapes "a | b | c | d", celles du milieu triées : la première et la dernière restent en place. */
+static std::string middle_sorted(const std::string& steps)
+{
+    std::vector<std::string> parts;
+    for (std::size_t from = 0;;) {
+        const std::size_t bar = steps.find(" | ", from);
+        parts.push_back(steps.substr(from, bar == std::string::npos ? bar : bar - from));
+        if (bar == std::string::npos) break;
+        from = bar + 3;
+    }
+    if (parts.size() > 3) std::sort(parts.begin() + 1, parts.end() - 1);
+    std::string out;
+    for (const auto& p : parts) out += (out.empty() ? "" : " | ") + p;
+    return out;
+}
+
 /** Initiateur qui rapporte, sous `key`, la suite de ses étapes quand il a fini. */
 template <class Base>
 struct Told : Base {
@@ -259,8 +276,10 @@ int main()
          "la réponse de w1 revient par le courtier, avec :X-origin");
 
     std::cout << "\n--- 3. Recruiting ---\n";
-    same(reports.value("recruiting"),
-         "agree | targets w1 | reply w1 ferme fait par w1 pour courtier [de w1] | fini",
+    // La liste des agents retenus vient du courtier, la réponse de w1 : deux
+    // émetteurs, donc aucun ordre garanti entre ces deux étapes.
+    same(middle_sorted(reports.value("recruiting")),
+         "agree | reply w1 ferme fait par w1 pour courtier [de w1] | targets w1 | fini",
          "w1 répond directement à alice, par le :reply-to de l'acte transmis");
 
     std::cout << "\n--- 4. Aucun agent ---\n";

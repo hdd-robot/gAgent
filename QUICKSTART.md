@@ -337,10 +337,15 @@ assert(inform_received);  // OK
 ## Logging
 
 ```bash
-# Activer le log JSON Lines
-GAGENT_LOG=gagent.jsonl ./mon_agent
+# Activer le log JSON Lines : un fichier par processus
+GAGENT_LOG_DIR=logs ./mon_agent
 
-# Suivre en temps réel
+# Ce qui s'est mal passé, puis le diagramme de séquence
+gagent-trace check logs/
+gagent-trace seq logs/
+
+# Ou un seul fichier, à suivre en temps réel
+GAGENT_LOG=gagent.jsonl ./mon_agent
 tail -f gagent.jsonl | jq '{event: .event, from: .from, to: .to}'
 ```
 

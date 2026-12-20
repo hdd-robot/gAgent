@@ -183,7 +183,9 @@ plus), ``acl_send()`` attend une fois, deux secondes au plus. Ensuite, tant que 
 file ne se vide pas, chaque message vers ce destinataire est perdu sans
 attendre : ``acl_send()`` rend faux et écrit la trace ``acl_drop``, raison
 ``send-queue-full``. Un message de plus de 16 Mio ne part pas non plus
-(raison ``acl_too_large``). En cluster, si l'AMS donne une nouvelle adresse
+(raison ``acl_too_large``). Un envoi qui échoue pour une autre raison laisse
+la trace ``acl_drop``, raison ``not-sent``. Chaque envoi refusé écrit une
+seule ligne, qui nomme le message (champ ``msg``). En cluster, si l'AMS donne une nouvelle adresse
 pour ce nom, le socket est refait ; si l'AMS ne répond pas, le socket et les
 messages qu'il a en file sont gardés. Les protocoles ne laissent pas un
 envoi refusé sans suite : voir « Envoi refusé » dans :doc:`protocols`. Un message envoyé à un agent pas encore démarré

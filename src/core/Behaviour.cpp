@@ -342,9 +342,9 @@ void TickerBehaviour::action() {
 			const auto behind = (after - *next_) / period + 1;
 			missed_ += static_cast<unsigned long>(behind);
 			*next_  += behind * period;
-			LOG_JSON("tick_overrun",
+			LOG_JSON_WARNING("tick_overrun",
 				{"agent",  this_agent ? this_agent->getAgentId().getAgentName() : ""},
-				{"missed", std::to_string(behind)});
+				{"missed", behind});
 		}
 	}
 	blockUntil(*next_);

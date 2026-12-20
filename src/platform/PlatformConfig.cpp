@@ -85,8 +85,8 @@ void PlatformConfig::load(const std::string& path)
             const long long n = std::strtoll(value.c_str(), &end, 10);
             while (end && (*end == ' ' || *end == '\t' || *end == '\r')) ++end;
             if (value.empty() || !end || *end != '\0' || errno != 0 || n <= 0)
-                LOG_JSON("config_invalid", {"file", path}, {"key", key}, {"value", value},
-                         {"kept", std::to_string(unclaimed_limit_)});
+                LOG_JSON_WARNING("config_invalid", {"file", path}, {"key", key}, {"value", value},
+                         {"kept", unclaimed_limit_});
             else
                 unclaimed_limit_ = static_cast<std::size_t>(n);
         }

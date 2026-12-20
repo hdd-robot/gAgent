@@ -193,7 +193,9 @@ epistemic formulas from any state.")
    (list bison flex pkg-config))
   ;; S-Planner, H-Planner et E-Planner sont copiés dans les modules
   ;; libgagent_splanner.so, libgagent_hplanner.so et libgagent_eplanner.so :
-  ;; rien à propager.
+  ;; rien à propager. python sert aux agents Python et à bin/gagent-trace,
+  ;; dont la première ligne est réécrite vers lui (phase patch-shebangs) ;
+  ;; le script trouve gagent_py dans lib/pythonX.Y/site-packages.
   (inputs
    (list python s-planner h-planner e-planner))
   ;; Dépendances publiques : gAgentConfig.cmake cherche Boost, AgentCore.hpp

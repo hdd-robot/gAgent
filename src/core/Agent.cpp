@@ -21,7 +21,6 @@
 #include <cstring>
 #include <algorithm>
 
-#define BUFLEN 1024  				// Max length of buffer
 
 
 namespace gagent {
@@ -179,7 +178,7 @@ void Agent::setUnclaimedLimit(std::size_t limit) {
 	{
 		std::lock_guard<std::mutex> lk(mailboxes_mtx_);
 		if (limit == 0) {
-			LOG_JSON("mailbox_limit_invalid", {"agent", agentId.getAgentName()}, {"value", "0"});
+			LOG_JSON_WARNING("mailbox_limit_invalid", {"agent", agentId.getAgentName()}, {"value", 0});
 			return;
 		}
 		unclaimed_limit_ = limit;
@@ -307,12 +306,14 @@ void Agent::_init(int dbg) {
 		std::string name = agentId.getAgentName();
 		if (name.empty()) name = agentId.getAgentID();
 
+		// Les lignes du journal JSON de ce processus portent le nom de l'agent.
+		Logger::setAgent(name);
+
 		auto refuse = [&](const char* why) {
 			std::cerr << "[Agent] nom " << name << " déjà pris (" << why
 			          << ") : agent non démarré\n";
 			LOG_JSON("agent_start",
 			    {"agent", name},
-			    {"pid",   std::to_string(chldpid)},
 			    {"status", "refused_duplicate_name"},
 			    {"reason", why}
 			);
@@ -335,7 +336,6 @@ void Agent::_init(int dbg) {
 			this->agentStatus = AGENT_ACTIVE;
 			LOG_JSON("agent_start",
 			    {"agent", name},
-			    {"pid",   std::to_string(chldpid)},
 			    {"status", "active"}
 			);
 		} else {
@@ -343,7 +343,6 @@ void Agent::_init(int dbg) {
 			// Le routage inter-agents reste fonctionnel en mode local (IPC ZMQ).
 			LOG_JSON("agent_start",
 			    {"agent", name},
-			    {"pid",   std::to_string(chldpid)},
 			    {"status", "degraded_no_ams"}
 			);
 		}
@@ -486,7 +485,7 @@ void Agent::behaviourFailed(const std::string& what) {
 	if (name.empty()) name = agentId.getAgentID();
 	std::cerr << "[Agent] " << name << " : exception dans un behaviour : " << what
 	          << " ; arrêt de l'agent" << std::endl;
-	LOG_JSON("behaviour_exception", {"agent", name}, {"error", what});
+	LOG_JSON_ERROR("behaviour_exception", {"agent", name}, {"error", what});
 	delete_requested_ = true;
 	leavePlatformFailed(what);
 }
@@ -707,10 +706,7 @@ void Agent::finalizeAndExit() {
 	{
 		std::string name = agentId.getAgentName();
 		if (name.empty()) name = agentId.getAgentID();
-		LOG_JSON("agent_stop",
-		    {"agent", name},
-		    {"pid",   std::to_string(chldpid)}
-		);
+		LOG_JSON("agent_stop", {"agent", name});
 		if (!left_platform_) {   // sinon déjà fait, avec la raison de l'arrêt
 			gagent::platform::AMSClient ams;
 			ams.deregisterAgent(name);
@@ -789,8 +785,9 @@ void Agent::takeDown() {
 int Agent::sendMsgMonitor(std::string msg) {
 	if (!this->udpMonitor) return 0;
 	msg = agentId.getAgentID() + " -> " + msg;
-	// Le texte et son zéro final, sans lire au-delà de la chaîne.
-	this->udpMonitor->send(msg.c_str(), std::min<std::size_t>(msg.size() + 1, BUFLEN));
+	// Le texte et son zéro final, sans lire au-delà de la chaîne ; au plus un
+	// datagramme UDP entier (65507 octets de charge utile).
+	this->udpMonitor->send(msg.c_str(), std::min<std::size_t>(msg.size() + 1, 65507));
 	return 0;
 }
 
@@ -930,7 +927,7 @@ void Agent::signal_handler(const boost::system::error_code& error, int signal_nu
 		if (first == 0) {
 			first = signal_number;
 			LOG_JSON("agent_lifecycle", {"agent", agentId.getAgentName()},
-			         {"state", "stopping"}, {"signal", std::to_string(signal_number)});
+			         {"state", "stopping"}, {"signal", signal_number});
 			this_agent->doAction(Agent::AGENT_DELETED);
 		} else if (first == signal_number) {
 			_exit(128 + signal_number);

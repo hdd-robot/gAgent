@@ -124,11 +124,12 @@ namespace {
 
 void log_unclaimed(const std::string& mailbox, const ACLMessage& msg)
 {
-    LOG_JSON("acl_unclaimed",
+    LOG_JSON_WARNING("acl_unclaimed",
         {"to",       mailbox},
         {"from",     msg.getSender().name},
         {"perf",     ACLMessage::performativeToString(msg.getPerformative())},
         {"conv",     msg.getConversationId()},
+        LogField::ifSet("msg", msg.getMessageId()),
         {"protocol", msg.getProtocol()}
     );
 }
@@ -257,7 +258,7 @@ void Mailbox::setUnclaimedLimit(std::size_t limit)
     {
         std::lock_guard<std::mutex> lk(mtx_);
         if (limit == 0) {
-            LOG_JSON("mailbox_limit_invalid", {"mailbox", name_}, {"kept", std::to_string(limit_)});
+            LOG_JSON_WARNING("mailbox_limit_invalid", {"mailbox", name_}, {"kept", limit_});
             return;
         }
         limit_ = limit;
@@ -283,13 +284,14 @@ void Mailbox::trim_locked()
     // File par défaut pleine : le plus ancien message non réclamé est jeté.
     for (auto it = pending_.begin(); unclaimed_ > limit_ && it != pending_.end();) {
         if (it->route != UNCLAIMED) { ++it; continue; }
-        LOG_JSON("acl_drop",
+        LOG_JSON_WARNING("acl_drop",
             {"to",     name_},
             {"from",   it->msg.getSender().name},
             {"perf",   ACLMessage::performativeToString(it->msg.getPerformative())},
             {"conv",   it->msg.getConversationId()},
+            LogField::ifSet("msg", it->msg.getMessageId()),
             {"reason", "unclaimed-limit"},
-            {"limit",  std::to_string(limit_)}
+            {"limit",  limit_}
         );
         if (on_drop_) dropped_now_.push_back(std::move(it->msg));
         it = pending_.erase(it);

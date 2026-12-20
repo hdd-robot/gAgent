@@ -44,7 +44,7 @@ inline void zmq_log_error(const char* op, const std::string& detail = "")
     std::string msg = std::string("[AclMQ] ") + op
                     + " failed: " + zmq_strerror(zmq_errno());
     if (!detail.empty()) msg += " (" + detail + ")";
-    LOG_JSON("acl_error", {"op", op}, {"reason", zmq_strerror(zmq_errno())},
+    LOG_JSON_ERROR("acl_error", {"op", op}, {"reason", zmq_strerror(zmq_errno())},
              {"detail", detail});
 }
 
@@ -159,7 +159,7 @@ public:
             // qu'un autre processus lit encore ne l'est jamais : la lier
             // ici lui volerait ses messages.
             if (acl_endpoint_in_use(name)) {
-                LOG_JSON("acl_error", {"op", "zmq_bind/IPC"},
+                LOG_JSON_ERROR("acl_error", {"op", "zmq_bind/IPC"},
                          {"reason", "queue already read by a live process"},
                          {"detail", name});
                 zmq_close(sock);
@@ -278,7 +278,15 @@ class PushCache {
 public:
     static PushCache& instance(); // défini dans AclMQ.cpp
 
-    bool send(const std::string& to, const char* data, size_t len) {
+    /**
+     * Envoie <len> octets à <to>. Quand la file d'envoi est pleine, le
+     * message est perdu : la trace acl_drop est écrite ici, sauf si
+     * <queue_full> est donné - il reçoit alors le nombre de messages perdus
+     * vers ce destinataire, et l'appelant écrit lui-même la trace (acl_send,
+     * qui connaît le message).
+     */
+    bool send(const std::string& to, const char* data, size_t len,
+              std::uint64_t* queue_full = nullptr) {
         std::shared_ptr<Entry> e = entry(to);
         std::lock_guard<std::mutex> lock(e->mtx);
         if (!e->sock && !connect(to, *e, resolve(to))) return false;
@@ -297,8 +305,12 @@ public:
             return true;
         }
         ++e->dropped;
-        LOG_JSON("acl_drop", {"to", to}, {"reason", "send-queue-full"},
-                 {"dropped", std::to_string(e->dropped)});
+        if (queue_full) {
+            *queue_full = e->dropped;
+            return false;
+        }
+        LOG_JSON_WARNING("acl_drop", {"to", to}, {"reason", "send-queue-full"},
+                 {"dropped", e->dropped});
         return false;
     }
 
@@ -489,20 +501,43 @@ inline std::string acl_bind_direct(const std::string& name)
 }
 
 /**
- * Envoie un ACLMessage à l'agent <to>.
+ * Identifiant neuf pour un message de <sender>, unique d'un processus et
+ * d'une machine à l'autre : "<sender>-<pid>-<aléa>-<numéro>".
  */
-inline bool acl_send(const std::string& to, const ACLMessage& msg)
+std::string acl_new_message_id(const std::string& sender);   // défini dans AclMQ.cpp
+
+/**
+ * Envoie un ACLMessage à l'agent <to>.
+ *
+ * Le message part avec un identifiant unique (paramètre X-gagent-msg-id) :
+ * celui qu'il porte déjà, sinon un identifiant neuf, posé sur la copie
+ * envoyée. Les traces acl_send et acl_recv le donnent dans le champ "msg".
+ */
+inline bool acl_send(const std::string& to, const ACLMessage& original)
 {
+    ACLMessage        stamped;
+    const ACLMessage* out = &original;
+    if (original.getMessageId().empty()) {
+        stamped = original;
+        stamped.setUserParameter(ACLMessage::MESSAGE_ID_PARAMETER,
+                                 acl_new_message_id(original.getSender().name));
+        out = &stamped;
+    }
+    const ACLMessage& msg = *out;
     std::string raw = msg.toString();
 
     // Un message que le destinataire refuserait de lire n'est pas envoyé.
     if (raw.size() > ACLMessage::MAX_TEXT_SIZE) {
-        LOG_JSON("acl_drop", {"to", to}, {"reason", "acl_too_large"},
-                 {"size", std::to_string(raw.size())}, {"conv", msg.getConversationId()});
+        LOG_JSON_WARNING("acl_drop", {"to", to}, {"reason", "acl_too_large"},
+                 {"size", raw.size()}, {"conv", msg.getConversationId()},
+                 {"from", msg.getSender().name},
+                 {"perf", ACLMessage::performativeToString(msg.getPerformative())},
+                 {"msg", msg.getMessageId()});
         return false;
     }
 
-    bool ok = PushCache::instance().send(to, raw.c_str(), raw.size());
+    std::uint64_t queue_full = 0;   // file pleine : messages perdus vers <to>
+    bool ok = PushCache::instance().send(to, raw.c_str(), raw.size(), &queue_full);
     if (ok) {
         std::string recv_name = msg.getReceivers().empty()
                               ? to : msg.getReceivers()[0].name;
@@ -511,8 +546,33 @@ inline bool acl_send(const std::string& to, const ACLMessage& msg)
             {"to",      recv_name},
             {"perf",    ACLMessage::performativeToString(msg.getPerformative())},
             {"conv",    msg.getConversationId()},
-            {"content", msg.getContent().substr(0, 120)}
+            {"msg",     msg.getMessageId()},
+            LogField::ifSet("reply_with",  msg.getReplyWith()),
+            LogField::ifSet("in_reply_to", msg.getInReplyTo()),
+            {"content", msg.getContent()}
         );
+    } else {
+        // Le message n'est pas parti : une seule trace, qui dit lequel.
+        if (queue_full) {
+            LOG_JSON_WARNING("acl_drop",
+                {"from",    msg.getSender().name},
+                {"to",      to},
+                {"perf",    ACLMessage::performativeToString(msg.getPerformative())},
+                {"conv",    msg.getConversationId()},
+                {"msg",     msg.getMessageId()},
+                {"reason",  "send-queue-full"},
+                {"dropped", queue_full}
+            );
+        } else {
+            LOG_JSON_WARNING("acl_drop",
+                {"from",   msg.getSender().name},
+                {"to",     to},
+                {"perf",   ACLMessage::performativeToString(msg.getPerformative())},
+                {"conv",   msg.getConversationId()},
+                {"msg",    msg.getMessageId()},
+                {"reason", "not-sent"}
+            );
+        }
     }
     return ok;
 }
@@ -575,9 +635,9 @@ inline std::optional<ACLMessage> acl_receive_direct(const std::string& my_name,
         auto result = ACLMessage::parse(raw, &error);
         if (!result) {
             // Un message illisible est perdu : il laisse au moins une trace.
-            LOG_JSON("acl_parse_error",
+            LOG_JSON_ERROR("acl_parse_error",
                 {"to",    my_name},
-                {"size",  std::to_string(raw.size())},
+                {"size",  raw.size()},
                 {"error", error}
             );
         }
@@ -587,7 +647,10 @@ inline std::optional<ACLMessage> acl_receive_direct(const std::string& my_name,
                 {"from",    result->getSender().name},
                 {"perf",    ACLMessage::performativeToString(result->getPerformative())},
                 {"conv",    result->getConversationId()},
-                {"content", result->getContent().substr(0, 120)}
+                {"msg",     result->getMessageId()},
+                LogField::ifSet("reply_with",  result->getReplyWith()),
+                LogField::ifSet("in_reply_to", result->getInReplyTo()),
+                {"content", result->getContent()}
             );
         }
         return result;

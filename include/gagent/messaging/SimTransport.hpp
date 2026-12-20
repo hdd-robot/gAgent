@@ -91,6 +91,7 @@ private:
     std::map<std::pair<std::string, std::string>, Link>      links_;
     std::map<std::string, Delivery>                        endpoints_;
     Stats                                                  stats_;
+    std::uint64_t                                          next_message_ = 0;
 };
 
 } // namespace messaging

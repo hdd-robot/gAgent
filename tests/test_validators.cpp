@@ -249,11 +249,11 @@ static void with_script()
     check(replies[3] == "refus(liste): refusé par liste : exécutant inconnu : Z",
           "exécutant inconnu : refus reçu par le script");
     check(w.executed("A") == 2 && w.executed("Z") == 0, "seules les actions acceptées ont été exécutées");
-    const int validated = count(t, "\"event\":\"action_validated\",\"agent\"");
+    const int validated = count(t, "\"event\":\"action_validated\"");
     check(validated == 2 + 5,   // 2 assign + 5 réponses au client
           "trace : action_validated pour chaque action acceptée (2 assign, 5 messages) ; obtenu " +
           std::to_string(validated));
-    check(count(t, "\"event\":\"action_rejected\",\"agent\"") == 3 &&
+    check(count(t, "\"event\":\"action_rejected\"") == 3 &&
           t.find("\"validator\":\"capacite\"") != std::string::npos,
           "trace : action_rejected, avec le validateur et la raison");
 

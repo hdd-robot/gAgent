@@ -25,6 +25,9 @@ anthropic = ["anthropic"]
 openai = ["openai"]          # sert aussi pour "ollama" (API compatible)
 tous = ["anthropic", "openai"]
 
+[project.scripts]
+gagent-trace = "gagent_py.trace:main"
+
 [project.urls]
 Accueil = "https://codeberg.org/hdd-robot/gAgent"
 Tickets = "https://codeberg.org/hdd-robot/gAgent/issues"

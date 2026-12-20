@@ -21,6 +21,10 @@
 #include <thread>
 #include <vector>
 #include <pthread.h>
+#include <atomic>
+#include <cstdint>
+#include <cstdio>
+#include <random>
 
 namespace gagent {
 namespace messaging {
@@ -84,6 +88,20 @@ PushCache& PushCache::instance()
     return inst;
 }
 
+// -- Identifiant des messages ---------------------------------------------------
+
+std::string acl_new_message_id(const std::string& sender)
+{
+    // L'aléa distingue deux processus de même pid (autre machine, pid repris).
+    static const std::uint32_t        nonce = std::random_device{}();
+    static std::atomic<std::uint64_t> next{0};
+    char tail[48];
+    snprintf(tail, sizeof(tail), "-%ld-%08x-%llu", static_cast<long>(::getpid()),
+             static_cast<unsigned>(nonce),
+             static_cast<unsigned long long>(++next));
+    return (sender.empty() ? std::string("anon") : sender) + tail;
+}
+
 // -- ZmqReader ----------------------------------------------------------------
 
 struct ZmqReader::Impl {
@@ -118,9 +136,9 @@ std::optional<ACLMessage> parse_and_log(const std::string& name, const std::stri
     auto result = ACLMessage::parse(raw, &error);
     if (!result) {
         // Un message illisible est perdu : il laisse au moins une trace.
-        LOG_JSON("acl_parse_error",
+        LOG_JSON_ERROR("acl_parse_error",
             {"to",    name},
-            {"size",  std::to_string(raw.size())},
+            {"size",  raw.size()},
             {"error", error}
         );
     }
@@ -130,7 +148,10 @@ std::optional<ACLMessage> parse_and_log(const std::string& name, const std::stri
             {"from",    result->getSender().name},
             {"perf",    ACLMessage::performativeToString(result->getPerformative())},
             {"conv",    result->getConversationId()},
-            {"content", result->getContent().substr(0, 120)}
+            {"msg",     result->getMessageId()},
+            LogField::ifSet("reply_with",  result->getReplyWith()),
+            LogField::ifSet("in_reply_to", result->getInReplyTo()),
+            {"content", result->getContent()}
         );
     }
     return result;

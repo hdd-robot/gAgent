@@ -531,7 +531,7 @@ SignalOutcome sendAgentSignal(const platform::AgentInfo& agent, int sig)
     out.target = signalTarget(agent, sig);
     if (out.withheld()) {
         // Le signal irait peut-être à un autre processus.
-        LOG_JSON("signal_withheld", {"agent", agent.name}, {"pid", std::to_string(agent.pid)},
+        LOG_JSON_WARNING("signal_withheld", {"agent", agent.name}, {"target_pid", agent.pid},
                  {"state", signalState(sig)}, {"reason", toString(out.target)});
         return out;
     }

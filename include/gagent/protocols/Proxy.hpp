@@ -656,7 +656,7 @@ protected:
         const P p = e.kind == fipa::Error::Kind::Refuse  ? P::REFUSE
                   : e.kind == fipa::Error::Kind::Failure ? P::FAILURE
                   : P::NOT_UNDERSTOOD;
-        LOG_JSON("proxy_error", {"agent", my_name_}, {"from", to.getSender().name},
+        LOG_JSON_WARNING("proxy_error", {"agent", my_name_}, {"from", to.getSender().name},
                  {"conv", to.getConversationId()}, {"reason", e.toString()});
         answer(to, p, fipa::errorContent(nullptr, e));
     }

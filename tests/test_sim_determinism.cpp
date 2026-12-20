@@ -302,7 +302,7 @@ int main(int argc, char** argv)
     check(a == c, "même graine, autre processus : trace identique octet pour octet");
     check(a != d, "graine différente : trace différente");
 
-    check(a.rfind("{\"ts\":\"1970-01-01T", 0) == 0 && count(a, "\"vt_us\":") == count(a, "\n"),
+    check(a.rfind("{\"schema\":1,\"ts\":\"1970-01-01T", 0) == 0 && count(a, "\"vt_us\":") == count(a, "\n"),
           "chaque ligne est horodatée en temps virtuel (vt_us)");
     check(a.find("\"pid\"") == std::string::npos, "aucun pid dans la trace");
     check(count(a, "\"reason\":\"sim_loss\"") > 0 && count(a, "\"event\":\"acl_recv\"") > 100 &&

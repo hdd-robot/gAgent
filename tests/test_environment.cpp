@@ -53,6 +53,29 @@
 #include <string>
 #include <thread>
 #include <vector>
+#include <arpa/inet.h>
+#include <netinet/in.h>
+
+/**
+ * Un port TCP libre sur 127.0.0.1, donné par le système. Un numéro calculé
+ * peut tomber sur le port d'une connexion d'un autre test lancé en même
+ * temps (ctest -j).
+ */
+static int free_port()
+{
+    int fd = ::socket(AF_INET, SOCK_STREAM, 0);
+    if (fd < 0) return 0;
+    sockaddr_in addr{};
+    addr.sin_family      = AF_INET;
+    addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    socklen_t len = sizeof(addr);
+    int port = 0;
+    if (::bind(fd, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) == 0 &&
+        ::getsockname(fd, reinterpret_cast<sockaddr*>(&addr), &len) == 0)
+        port = ntohs(addr.sin_port);
+    ::close(fd);
+    return port;
+}
 
 using namespace gagent;
 using gagent::platform::EnvAddress;
@@ -526,7 +549,7 @@ static void scenario_spaces(const std::string& inst, EnvClient& c)
 
     std::cout << "\n-- écritures et lectures en TCP\n";
     EnvAddress t = EnvAddress::forSpace(inst + "_tcp");
-    t.port = 43000 + (::getpid() % 1000) * 3;
+    t.port = free_port();
     Environnement tenv;
     bool up = tenv.open(t);
     CHECK(up, "environnement avec écoute TCP");
@@ -1090,7 +1113,7 @@ static void scenario_review(Environnement& env, EnvClient& c, const std::string&
 
     // Migration vers une autre plateforme : l'entrée quitte l'environnement de départ.
     {
-        g_mig_port = 46000 + (::getpid() % 1000) * 2;
+        g_mig_port = free_port();
         pid_t srv = ::fork();
         if (srv == 0) {
             ::setpgid(0, 0);

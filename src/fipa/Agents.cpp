@@ -69,7 +69,7 @@ ACLMessage errorReply(const ACLMessage& req, const std::string& me, const sl::No
     const Performative p = e.kind == Error::Kind::Refuse  ? Performative::REFUSE
                          : e.kind == Error::Kind::Failure ? Performative::FAILURE
                          : Performative::NOT_UNDERSTOOD;
-    LOG_JSON("fipa_error", {"agent", me}, {"from", req.getSender().name}, {"reason", e.toString()});
+    LOG_JSON_WARNING("fipa_error", {"agent", me}, {"from", req.getSender().name}, {"reason", e.toString()});
     return replyTo(req, p, me, errorContent(subject, e));
 }
 
@@ -270,7 +270,7 @@ public:
         }
         s_->touch();
         LOG_JSON("fipa_df", {"agent", my_name_}, {"function", f}, {"about", d.name.name},
-                 {"from", req.getSender().name}, {"ok", ok ? "true" : "false"});
+                 {"from", req.getSender().name}, {"ok", ok});
         if (!ok)
             return errorReply(req, my_name_, &act,
                               Error::failure("internal-error", {"écriture refusée par l'annuaire"}));
@@ -416,7 +416,7 @@ private:
         });
         if (before != subs_.size())
             LOG_JSON("fipa_df", {"agent", me_}, {"function", "unsubscribe-dead"},
-                     {"count", std::to_string(before - subs_.size())});
+                     {"count", before - subs_.size()});
     }
 
     void publish() {
@@ -569,7 +569,7 @@ public:
             if (!d.ownership.empty()) owners_[d.name.name] = d.ownership;
         }
         LOG_JSON("fipa_ams", {"agent", my_name_}, {"function", f}, {"about", d.name.name},
-                 {"from", req.getSender().name}, {"ok", ok ? "true" : "false"});
+                 {"from", req.getSender().name}, {"ok", ok});
         if (!ok) return answer(Error::failure("internal-error", {"écriture refusée par le registre"}));
         return replyTo(req, Performative::INFORM, my_name_, doneContent(act));
     }

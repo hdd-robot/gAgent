@@ -254,7 +254,7 @@ static void test_crash()
     }
     std::string t = g_trace.str().substr(before);
     check(done && status == 3, "plantage détecté, code de sortie 3");
-    check(count(t, "\"python_exit\"") >= 1 && t.find("\"expected\":\"no\"") != std::string::npos,
+    check(count(t, "\"python_exit\"") >= 1 && t.find("\"expected\":false") != std::string::npos,
           "tracé (python_exit, inattendu)");
 }
 

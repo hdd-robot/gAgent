@@ -26,7 +26,7 @@ The detailed documentation and tutorials are available in English (`doc/en/`) an
 - **DF** - service directory with search by type/ontology
 - **FIPA protocols** - Contract Net (SC00029H), Subscribe-Notify (SC00035H), Request (SC00026H)
 - **PythonBehaviour** - C++ <-> Python bridge for LLM agents (OpenAI, Ollama...)
-- **Structured logging** - JSON Lines through `GAGENT_LOG`
+- **Structured logging** - JSON Lines through `GAGENT_LOG_DIR` (one file per process) or `GAGENT_LOG`, message identifiers, `gagent-trace` to merge and check the logs
 - **Web visualization** - `agentview` HTTP+SVG, no external dependency
 - **CLI** - `agentmanager` to list, suspend, kill agents and search services
 - **Unit tests** - `MockTransport` to test protocols without fork or ZMQ
@@ -463,15 +463,19 @@ void configure(PythonConfig& cfg) override {
 ## Structured logging
 
 ```bash
-GAGENT_LOG=gagent.jsonl ./build/examples/demo_visualization
-tail -f gagent.jsonl | jq .
+GAGENT_LOG_DIR=logs ./build/examples/demo_visualization   # one file per process
+gagent-trace check logs/                                   # what went wrong
+gagent-trace seq logs/ --format mermaid                    # sequence diagram
+cat logs/*.jsonl | jq .
 ```
 
 ```json
-{"ts":"2026-04-01T10:00:00.123Z","event":"acl_send","from":"alice","to":"bob","perf":"request","conv":"req-alice-123","content":"add(3,4)"}
-{"ts":"2026-04-01T10:00:00.145Z","event":"acl_recv","to":"bob","from":"alice","perf":"request","conv":"req-alice-123","content":"add(3,4)"}
-{"ts":"2026-04-01T10:00:00.150Z","event":"agent_start","agent":"bob","pid":"12345","status":"active"}
+{"schema":1,"ts":"2026-04-01T10:00:00.123Z","mono_us":81234567,"seq":12,"agent":"alice","pid":12340,"level":"info","event":"acl_send","from":"alice","to":"bob","perf":"request","conv":"req-alice-123","msg":"alice-12340-9f3c21aa-7","content":"add(3,4)"}
+{"schema":1,"ts":"2026-04-01T10:00:00.145Z","mono_us":81256102,"seq":5,"agent":"bob","pid":12345,"level":"info","event":"acl_recv","to":"bob","from":"alice","perf":"request","conv":"req-alice-123","msg":"alice-12340-9f3c21aa-7","content":"add(3,4)"}
 ```
+
+Every line starts with the same envelope; `msg` identifies one ACL message at
+both ends. `GAGENT_LOG=file.jsonl` still writes everything to one file.
 
 Available events: `acl_send`, `acl_recv`, `acl_error`, `agent_start`, `agent_migrate`.
 

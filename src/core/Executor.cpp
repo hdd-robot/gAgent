@@ -260,7 +260,7 @@ bool SimExecutor::countStep()
     if (clock_.now() != instant_) { instant_ = clock_.now(); steps_at_instant_ = 0; }
     if (++steps_at_instant_ > opt_.max_steps_per_instant) {
         livelock_ = true;
-        LOG_JSON("sim_livelock", {"steps", std::to_string(steps_at_instant_)});
+        LOG_JSON_ERROR("sim_livelock", {"steps", steps_at_instant_});
         return false;
     }
     return true;

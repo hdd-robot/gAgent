@@ -52,7 +52,7 @@ inline std::vector<std::string> replyNames(const ACLMessage& msg)
 inline bool sendTraced(Agent* ag, const std::string& to, const ACLMessage& msg)
 {
     if (ag->transport().send(to, msg)) return true;
-    LOG_JSON("acl_not_sent",
+    LOG_JSON_WARNING("acl_not_sent",
              {"agent", msg.getSender().name}, {"to", to},
              {"perf", ACLMessage::performativeToString(msg.getPerformative())},
              {"conv", msg.getConversationId()}, {"in-reply-to", msg.getInReplyTo()});
@@ -143,7 +143,7 @@ inline bool arrivedTooLate(const std::string& agent, const ACLMessage& msg, time
 {
     const auto by = replyDeadline(msg, now);
     if (!by || now < *by) return false;
-    LOG_JSON("expired_on_arrival", {"agent", agent}, {"from", msg.getSender().name},
+    LOG_JSON_WARNING("expired_on_arrival", {"agent", agent}, {"from", msg.getSender().name},
              {"conv", msg.getConversationId()},
              {"perf", ACLMessage::performativeToString(msg.getPerformative())},
              {"reply_by", msg.getReplyBy()});

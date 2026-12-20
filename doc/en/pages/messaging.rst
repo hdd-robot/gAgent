@@ -182,7 +182,9 @@ reads), ``acl_send()`` waits once, two seconds at most. After that, as long as t
 queue does not drain, every message to that receiver is dropped without
 waiting: ``acl_send()`` returns false and writes the ``acl_drop`` trace,
 reason ``send-queue-full``. A message larger than 16 MiB does not leave
-either (reason ``acl_too_large``). In a cluster, if the AMS gives a new
+either (reason ``acl_too_large``). A send that fails for another reason
+leaves the ``acl_drop`` trace, reason ``not-sent``. Each refused send writes
+one line only, which names the message (``msg`` field). In a cluster, if the AMS gives a new
 address for that name, the socket is rebuilt; if the AMS does not answer,
 the socket and the messages it has queued are kept. The protocols do not
 leave a refused send without consequence: see "Refused send" in

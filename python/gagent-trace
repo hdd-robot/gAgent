@@ -1,0 +1,20 @@
+#!/usr/bin/env python3
+"""gagent-trace - lit les journaux JSON de gAgent (voir gagent_py/trace.py)."""
+import glob
+import os
+import sys
+
+_here = os.path.dirname(os.path.realpath(__file__))
+# Installé : bin/gagent-trace et python/gagent_py, ou gagent_py rangé dans
+# lib/pythonX.Y/site-packages (paquet de distribution) ; dans les sources :
+# côte à côte.
+for _dir in ([os.path.join(_here, "..", "python")]
+             + sorted(glob.glob(os.path.join(_here, "..", "lib", "python3*", "site-packages")))
+             + [_here]):
+    if os.path.isfile(os.path.join(_dir, "gagent_py", "trace.py")):
+        sys.path.insert(0, _dir)
+        break
+
+from gagent_py.trace import main  # noqa: E402
+
+sys.exit(main())

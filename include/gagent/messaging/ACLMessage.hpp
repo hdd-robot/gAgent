@@ -52,6 +52,8 @@ public:
     static std::optional<ACLMessage> parse(const std::string& input);
     /** Comme parse() ; en cas d'échec, `*error` dit pourquoi. */
     static std::optional<ACLMessage> parse(const std::string& input, std::string* error);
+    /** Nom du paramètre X- qui porte l'identifiant unique du message. */
+    static constexpr const char* MESSAGE_ID_PARAMETER = "X-gagent-msg-id";
     /** Taille maximale d'un message lu : au-delà, parse() le refuse sans le lire. */
     static constexpr std::size_t MAX_TEXT_SIZE = 16u * 1024u * 1024u;
 
@@ -130,6 +132,12 @@ public:
     const std::vector<AgentIdentifier>&  getReplyTo()        const { return replyTo_; }
     /** Valeur du paramètre X- de ce nom, ou nullopt. */
     std::optional<std::string>           getUserParameter(const std::string& name) const;
+    /**
+     * Identifiant unique du message : le paramètre X-gagent-msg-id, posé par
+     * le transport à l'envoi s'il est absent. Vide tant que le message n'est
+     * pas parti, ou s'il vient d'une plateforme qui ne le pose pas.
+     */
+    std::string                          getMessageId() const;
     /** Tous les paramètres X-, triés par nom : l'ordre dans lequel ils sont écrits. */
     const std::map<std::string, std::string>& getUserParameters() const { return userParameters_; }
 

@@ -37,6 +37,7 @@ symboliques (HTN/PDDL) et d'agents neuraux (LLM).
    pages/behaviours
    pages/messaging
    pages/logging
+   pages/log_events
    pages/nsap
 
 .. toctree::

@@ -231,7 +231,7 @@ std::string PythonModel::complete(const TextRequest& request)
     while (::waitpid(pid, &status, 0) < 0 && errno == EINTR) {}
 
     if (timed_out) {
-        LOG_JSON("llm_call_timeout", {"label", request.label}, {"provider", cfg_.provider});
+        LOG_JSON_WARNING("llm_call_timeout", {"label", request.label}, {"provider", cfg_.provider});
         throw LlmError("LLM : pas de réponse en " + std::to_string(cfg_.timeout_ms) + " ms");
     }
     json res = json::parse(out, nullptr, false);
@@ -302,7 +302,7 @@ std::string Cassette::complete(const TextRequest& request)
             return e.text;
         }
         if (mode_ == Mode::Replay) {
-            LOG_JSON("llm_replay_miss", {"label", request.label});
+            LOG_JSON_WARNING("llm_replay_miss", {"label", request.label});
             throw LlmError("cassette : aucune réponse enregistrée pour '" + request.label + "'");
         }
     }

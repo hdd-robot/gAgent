@@ -334,8 +334,9 @@ static void test_logger()
     log.setJsonSink(nullptr);
     std::string line = real_out.str();
     check(std::regex_match(line, std::regex(
-              R"(\{"ts":"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z","event":"acl_send","from":"alice","to":"bob"\}\n)")),
-          "RealClock : format inchangé, sans vt_us");
+              R"(\{"schema":1,"ts":"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z","mono_us":\d+,"seq":0,"pid":\d+,)"
+              R"("level":"info","event":"acl_send","from":"alice","to":"bob"\}\n)")),
+          "RealClock : enveloppe (schema, ts, mono_us, seq, pid, level, event), sans vt_us");
 
     auto trace = [&](std::uint64_t seed) {
         std::ostringstream out;
@@ -365,9 +366,9 @@ static void test_logger()
     }
     log.setJsonSink(nullptr);
     check(one.str() ==
-          "{\"ts\":\"1970-01-01T00:00:01.250Z\",\"vt_us\":1250000,"
-          "\"event\":\"acl_send\",\"from\":\"alice\",\"to\":\"bob\"}\n",
-          "VirtualClock : ligne de référence exacte (ts, vt_us, event, champs)");
+          "{\"schema\":1,\"ts\":\"1970-01-01T00:00:01.250Z\",\"vt_us\":1250000,\"seq\":0,"
+          "\"level\":\"info\",\"event\":\"acl_send\",\"from\":\"alice\",\"to\":\"bob\"}\n",
+          "VirtualClock : ligne de référence exacte (schema, ts, vt_us, seq, level, event, champs)");
 
     if (!std::getenv("GAGENT_LOG"))
         check(!log.jsonEnabled(), "sink retiré, sans GAGENT_LOG : JSON désactivé");

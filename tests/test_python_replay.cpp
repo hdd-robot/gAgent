@@ -233,8 +233,14 @@ int main()
     auto miss = replay(path, {"question jamais vue"}, &t4);
     check(miss.empty() && count(t4, "\"llm_replay_miss\"") == 1,
           "llm_replay_miss tracé, aucune réponse");
-    check(t4.find("\"vt_us\":3000000,\"event\":\"llm_timeout\"") != std::string::npos,
-          "la question expire à 3 000 ms virtuelles (délai configuré)");
+    {
+        bool at_3s = false;
+        std::istringstream lines(t4);
+        for (std::string l; std::getline(lines, l);)
+            if (l.find("\"event\":\"llm_timeout\"") != std::string::npos &&
+                l.find("\"vt_us\":3000000,") != std::string::npos) at_3s = true;
+        check(at_3s, "la question expire à 3 000 ms virtuelles (délai configuré)");
+    }
     {
         // Une seule clé "event" par ligne : sinon jq ne garde que la dernière.
         std::istringstream lines(t1 + t4);

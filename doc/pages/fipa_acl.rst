@@ -207,6 +207,12 @@ Une valeur vide retire le paramètre.
 Un paramètre inconnu qui ne commence pas par ``X-`` (``:priorite 5``) reste
 une erreur : ``ACLMessage::parse()`` rend ``std::nullopt``.
 
+gAgent en emploie un lui-même : ``:X-gagent-msg-id``, l'identifiant unique
+du message, posé à l'envoi s'il est absent et rendu par
+``ACLMessage::getMessageId()``. Il relie l'envoi et la réception d'un même
+message dans le journal JSON (:doc:`logging`). Un message reçu sans ce
+paramètre est accepté.
+
 .. _acl-reply-by:
 
 Échéance : ``:reply-by`` en date FIPA

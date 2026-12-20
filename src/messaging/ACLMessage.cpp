@@ -197,6 +197,12 @@ void ACLMessage::setUserParameter(const std::string& name, std::string value)
     else               userParameters_[name] = std::move(value);
 }
 
+std::string ACLMessage::getMessageId() const
+{
+    auto it = userParameters_.find(MESSAGE_ID_PARAMETER);
+    return it == userParameters_.end() ? std::string() : it->second;
+}
+
 std::optional<std::string> ACLMessage::getUserParameter(const std::string& name) const
 {
     auto it = userParameters_.find(name);

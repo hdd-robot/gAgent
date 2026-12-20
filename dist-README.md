@@ -46,6 +46,7 @@ dist/
     +-- agentmanager        < CLI : liste, surveille et contrôle les agents
     +-- agentmonitor        < affiche les logs des agents en temps réel
     +-- agentview           < visualisation web (http://localhost:8080)
+    +-- gagent-trace        < lit les journaux JSON (fusion, conversation, vérifications)
 ```
 
 ---

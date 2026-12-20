@@ -71,6 +71,8 @@ add_gagent_test(test_mock_transport    test_mock_transport.cpp)
 add_gagent_test(test_behaviours        test_behaviours.cpp)
 add_gagent_test(test_clock_random      test_clock_random.cpp)
 add_gagent_test(test_exit_flush        test_exit_flush.cpp)
+# Journal JSON : enveloppe, fichiers par processus, secrets, identifiant des messages
+add_gagent_test(test_logger            test_logger.cpp)
 add_gagent_test(test_multiprotocol     test_multiprotocol.cpp)
 add_gagent_test(test_mailbox_stress    test_mailbox_stress.cpp)
 add_gagent_test(test_mailbox           test_mailbox.cpp)
@@ -159,6 +161,20 @@ target_link_libraries(test_llm_agent nlohmann_json::nlohmann_json)
 # Fournisseurs LLM de gagent_py (faux clients : ni réseau, ni clé)
 add_test(NAME test_python_llm
          COMMAND python3 ${CMAKE_SOURCE_DIR}/tests/python/test_llm_providers.py)
+
+# gagent-trace : fusion, conversation, vérifications et diagramme de séquence,
+# sur la trace d'une vraie simulation (trace_scenario, SimExecutor).
+add_executable(trace_scenario trace_scenario.cpp)
+add_dependencies(trace_scenario gagent)
+target_include_directories(trace_scenario PRIVATE ${CMAKE_SOURCE_DIR}/include)
+target_link_libraries(trace_scenario gagent)
+add_test(NAME test_trace_tool
+         COMMAND python3 ${CMAKE_SOURCE_DIR}/tests/python/test_trace_tool.py
+                 $<TARGET_FILE:trace_scenario> ${CMAKE_CURRENT_BINARY_DIR}/trace_tool)
+# Chaque événement du journal JSON émis par le code est décrit dans la
+# documentation (doc/pages/log_events.rst et doc/en/pages/log_events.rst).
+add_test(NAME test_log_events_doc
+         COMMAND python3 ${CMAKE_SOURCE_DIR}/tests/python/test_log_events_doc.py ${CMAKE_SOURCE_DIR})
 
 # Validateur de plans PDDL (gagent_splanner) : avec -DGAGENT_WITH_SPLANNER=ON
 if(GAGENT_WITH_SPLANNER)

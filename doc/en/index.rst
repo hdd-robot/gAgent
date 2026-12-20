@@ -42,6 +42,7 @@ translation where it helps.
    pages/behaviours
    pages/messaging
    pages/logging
+   pages/log_events
    pages/nsap
 
 .. toctree::

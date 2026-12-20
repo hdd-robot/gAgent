@@ -32,7 +32,7 @@ inline bool answeredNotUnderstood(Agent* ag, const std::string& my_name, const A
     r.setLanguage("");   // la raison n'est pas écrite dans la langue refusée
     r.setContent(*why);
     sendReply(ag, msg, r);
-    LOG_JSON("acl_not_understood",
+    LOG_JSON_WARNING("acl_not_understood",
         {"agent", my_name}, {"from", msg.getSender().name},
         {"conv", msg.getConversationId()}, {"reason", *why});
     return true;

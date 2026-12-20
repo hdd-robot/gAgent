@@ -559,7 +559,7 @@ public:
             if (e.running || !e.expires || now() < *e.expires) { ++i; continue; }
             const ACLMessage request = e.request;
             drop(request.getConversationId());
-            LOG_JSON("request_expired", {"agent", my_name_}, {"from", request.getSender().name},
+            LOG_JSON_WARNING("request_expired", {"agent", my_name_}, {"from", request.getSender().name},
                      {"conv", request.getConversationId()});
             sendExpired(this_agent, my_name_, request);
             handleExpired(request);
@@ -797,7 +797,7 @@ private:
             r.setLanguage("");   // la raison n'est pas écrite en FIPA-SL
             r.setContent(why);
             sendReply(this_agent, msg, r);
-            LOG_JSON("acl_not_understood",
+            LOG_JSON_WARNING("acl_not_understood",
                 {"agent", my_name_}, {"from", msg.getSender().name},
                 {"conv", msg.getConversationId()}, {"reason", why});
             return;

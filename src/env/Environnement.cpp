@@ -1291,7 +1291,8 @@ int Environnement::sendMsgMonitor(std::string msg)
 {
     msg = "Environnement -> " + msg;
     // Le texte et son zéro final, sans lire au-delà de la chaîne.
-    udpMonitor->send(msg.c_str(), std::min<std::size_t>(msg.size() + 1, BUFLEN));
+    // Au plus un datagramme UDP entier (65507 octets de charge utile).
+    udpMonitor->send(msg.c_str(), std::min<std::size_t>(msg.size() + 1, 65507));
     return 0;
 }
 

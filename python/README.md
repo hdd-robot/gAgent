@@ -23,4 +23,18 @@ Assistant(connect("anthropic")).run()     # ou "openai", "ollama", "echo"
 
 Documentation complète : `doc/pages/python_agent.rst` dans le dépôt gAgent.
 
+## gagent-trace
+
+Le paquet fournit aussi `gagent-trace`, qui lit les journaux JSON de gAgent
+(`GAGENT_LOG_DIR`, `GAGENT_LOG`) : fusion des journaux de plusieurs
+processus, suivi d'une conversation, recherche de ce qui s'est mal passé,
+diagramme de séquence. Bibliothèque standard seulement.
+
+```bash
+gagent-trace check logs/            # ou : python3 -m gagent_py.trace check logs/
+gagent-trace seq logs/ --format mermaid
+```
+
+Documentation : `doc/pages/logging.rst`.
+
 Licence : GPL-3.0-or-later.

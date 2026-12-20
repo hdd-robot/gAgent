@@ -671,7 +671,7 @@ private:
             it = expiries_.erase(it);
             if (!deferred_.expire(conv)) continue;   // sa réponse est déposée : elle part
             unclaim(messaging::MessageTemplate::conversation(conv));
-            LOG_JSON("request_expired", {"agent", my_name_}, {"from", req.getSender().name},
+            LOG_JSON_WARNING("request_expired", {"agent", my_name_}, {"from", req.getSender().name},
                      {"conv", conv});
             sendExpired(this_agent, my_name_, req);
             handleExpired(req);

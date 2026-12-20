@@ -290,8 +290,8 @@ void PlannerBehaviour::action()
         LOG_JSON("plan_ready",
                  {"agent", this_agent ? this_agent->getAgentId().getAgentName() : ""},
                  {"label", d.options.label},
-                 {"steps", std::to_string(d.plan.size())},
-                 {"seconds", std::to_string(secs)});
+                 {"steps", d.plan.size()},
+                 {"seconds", secs});
         if (!guarded([&] { planAdopted(a); orderSteps(); }, err)) {
             finishPlan(PlanOutcome::Failed, "plan : " + err);
             return;
@@ -349,8 +349,8 @@ void PlannerBehaviour::startPlanning(bool replanning, bool counted)
         LOG_JSON("plan_replan",
                  {"agent", this_agent ? this_agent->getAgentId().getAgentName() : ""},
                  {"label", d.options.label},
-                 {"replan", std::to_string(d.replans)},
-                 {"executed", std::to_string(d.executed)});
+                 {"replan", d.replans},
+                 {"executed", d.executed});
     }
     std::function<PlanAttempt()> job;
     std::string err;
@@ -395,7 +395,7 @@ void PlannerBehaviour::launchStep(std::size_t step)
     LOG_JSON("step_start",
              {"agent", this_agent ? this_agent->getAgentId().getAgentName() : ""},
              {"label", d.options.label},
-             {"index", std::to_string(step)},
+             {"index", step},
              {"action", action});
     if (d.running == 0) {   // fins en retard d'une étape précédente
         std::lock_guard<std::mutex> lk(d.mtx);
@@ -428,8 +428,8 @@ void PlannerBehaviour::stepEnded(std::size_t step, bool ok)
     LOG_JSON("step_end",
              {"agent", this_agent ? this_agent->getAgentId().getAgentName() : ""},
              {"label", d.options.label},
-             {"index", std::to_string(step)},
-             {"ok", ok ? "true" : "false"});
+             {"index", step},
+             {"ok", ok});
     d.steps[step] = ok ? Impl::Step::Finished : Impl::Step::Todo;
     --d.running;
     if (ok) ++d.executed;
@@ -517,7 +517,7 @@ void PlannerBehaviour::afterStep()
         LOG_JSON("plan_deviation",
                  {"agent", this_agent ? this_agent->getAgentId().getAgentName() : ""},
                  {"label", d.options.label},
-                 {"executed", std::to_string(d.executed)});
+                 {"executed", d.executed});
         if (d.options.replan == ReplanPolicy::OnDeviation) { startPlanning(true, true); return; }
         if (d.options.replan == ReplanPolicy::Never) {
             finishPlan(PlanOutcome::Failed, "le monde diffère de l'état attendu après l'étape " +
@@ -559,8 +559,8 @@ void PlannerBehaviour::finishPlan(PlanOutcome outcome, const std::string& reason
              {"label", d.options.label},
              {"outcome", outcomeName(outcome)},
              {"reason", reason},
-             {"executed", std::to_string(d.executed)},
-             {"replans", std::to_string(d.replans)});
+             {"executed", d.executed},
+             {"replans", d.replans});
     guarded([&] { onPlanEnd(outcome, reason); }, err);
 }
 

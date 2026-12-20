@@ -14,38 +14,64 @@ gAgent has two independent and complementary logging systems:
      - always on (stdout)
      - ``YYYY-MM-DD HH:MM:SS [LVL] msg``
    * - **JSON Lines**
-     - ``GAGENT_LOG`` variable
+     - ``GAGENT_LOG_DIR`` or ``GAGENT_LOG`` variable
      - one JSON object per line
 
-The JSON Lines mode is designed to be ingested by tools such as
-**ELK** (Elasticsearch/Kibana) or **Grafana/Loki**.
+The JSON log is meant to follow an error from one agent to another: every
+line says which process wrote it and when, every ACL message carries an
+identifier found at both the send and the receive, and the ``gagent-trace``
+tool merges the logs and looks for what went wrong. The format also suits
+**ELK** (Elasticsearch/Kibana) or **Grafana/Loki**. The list of events and
+their fields is on the :doc:`log_events` page.
 
 Enabling it
 -----------
 
-Set the ``GAGENT_LOG`` environment variable to the path of the output
-file before starting the application:
-
 .. code-block:: bash
 
-   GAGENT_LOG=gagent.jsonl ./build/tests/test_subscribe_notify
+   # One file per process: logs/<agent>-<pid>.jsonl
+   GAGENT_LOG_DIR=logs ./my_application
 
-   # or for a demo
-   GAGENT_LOG=/var/log/gagent/events.jsonl ./build/examples/demo_visualization
+   # One file for every process
+   GAGENT_LOG=gagent.jsonl ./my_application
 
-If ``GAGENT_LOG`` is not set, ``logJson()`` calls are no-ops
-(no overhead in production).
+.. list-table::
+   :header-rows: 1
+   :widths: 25 75
+
+   * - Variable
+     - Effect
+   * - ``GAGENT_LOG_DIR``
+     - Directory (created when needed) where each process writes its own
+       file: ``<agent>-<pid>.jsonl``, or ``<program>-<pid>.jsonl`` while the
+       process has no agent (the program that starts the agents, a
+       simulation). This is the recommended mode.
+   * - ``GAGENT_LOG``
+     - One file, shared by every process, as in earlier versions.
+   * - ``GAGENT_RUN``
+     - Name of the run: it becomes the ``run`` field of every line (see
+       "Context"). No effect when JSON is not active.
+
+When both are set, ``GAGENT_LOG_DIR`` wins. In code,
+``Logger::setJsonDir(dir)`` and ``Logger::setJsonFile(file)`` do the same,
+and ``setJsonSink(&stream)`` sends the lines to a stream (tests, trace of a
+simulation).
+
+Each line is written in one call, with no buffer: if a process stops
+abruptly, everything it wrote until then is in its file.
+
+With none of these variables, ``LOG_JSON`` does nothing and does not even
+compute its fields.
 
 Line format
 -----------
 
-Each line is a self-contained JSON object (JSON Lines / NDJSON):
+Each line is a self-contained JSON object (JSON Lines / NDJSON). It always
+starts with the same envelope, in the same order:
 
 .. code-block:: json
 
-   {"ts":"2026-03-24T10:00:00.123Z","event":"acl_send","from":"alice","to":"bob","perf":"request","conv":"cnp-alice-75727","content":"compute-plan"}
-
-Fields common to all lines:
+   {"schema":1,"ts":"2026-03-24T10:00:00.123Z","mono_us":81234567,"seq":12,"agent":"alice","pid":4242,"level":"info","event":"acl_send","from":"alice","to":"bob","perf":"request","conv":"cnp-alice-75727","msg":"alice-4242-9f3c21aa-7","content":"compute-plan"}
 
 .. list-table::
    :header-rows: 1
@@ -53,112 +79,91 @@ Fields common to all lines:
 
    * - Field
      - Description
+   * - ``schema``
+     - Format number of the line: ``1``. It will change if an envelope
+       field changes meaning.
    * - ``ts``
-     - ISO 8601 UTC timestamp with milliseconds (``YYYY-MM-DDTHH:MM:SS.mmmZ``)
+     - UTC ISO 8601 timestamp with milliseconds
+       (``YYYY-MM-DDTHH:MM:SS.mmmZ``); in simulation, the virtual time
+       counted from 1970.
+   * - ``vt_us``
+     - Virtual time in microseconds (number). Only in simulation.
+   * - ``mono_us``
+     - Monotonic clock of the machine, in microseconds (number): it never
+       goes back, even when the machine's time is corrected. Use it to
+       measure a duration between two lines of one process. Absent in
+       simulation.
+   * - ``seq``
+     - Number of the line within its process (number), from 0: a gap means
+       lines are missing.
+   * - ``agent``
+     - Agent the line is about: the one the event names, else the agent of
+       the process. Absent when there is none.
+   * - ``pid``
+     - Process that wrote the line (number). Absent in simulation.
+   * - ``level``
+     - ``debug``, ``info``, ``warning``, ``error`` or ``critical``.
    * - ``event``
-     - Event type (see below)
+     - Name of the event (see :doc:`log_events`).
 
-Emitted events
+Then come the context fields (see below), then those of the event. Numbers
+and booleans are written as such (``"size":1024``, ``"ok":true``), the rest
+as text.
+
+In simulation (``SimExecutor``), the line holds nothing that depends on the
+machine or the run: no ``pid``, no ``mono_us``, and ``seq`` restarts at 0 at
+each ``setJsonSink()``. The same seed therefore gives the same trace, byte
+for byte.
+
+Following a message: the ``msg`` field
+--------------------------------------
+
+When it is sent, every ACL message gets a unique identifier, carried by the
+``:X-gagent-msg-id`` parameter (see :ref:`acl-user-parameters`): it travels
+with the message, over ZeroMQ and in simulation alike. The ``acl_send``,
+``acl_recv`` and ``acl_drop`` lines give it in the ``msg`` field, with
+``conv`` (the conversation) and, when they exist, ``reply_with`` and
+``in_reply_to``.
+
+.. code-block:: json
+
+   {"schema":1,"ts":"...","mono_us":81234567,"seq":12,"agent":"alice","pid":4242,"level":"info","event":"acl_send","from":"alice","to":"bob","perf":"request","conv":"req-alice-1","msg":"alice-4242-9f3c21aa-7","content":"add(3,4)"}
+   {"schema":1,"ts":"...","mono_us":81236011,"seq":5,"agent":"bob","pid":4250,"level":"info","event":"acl_recv","to":"bob","from":"alice","perf":"request","conv":"req-alice-1","msg":"alice-4242-9f3c21aa-7","content":"add(3,4)"}
+
+A send whose ``msg`` appears in no ``acl_recv`` never arrived. A message
+that already carries an identifier keeps it; a message received without one
+(another FIPA platform) is accepted, with an empty ``msg``.
+``ACLMessage::getMessageId()`` returns the identifier of a received message;
+a reply made by ``createReply()`` gets its own when it is sent.
+
+.. _log-blobs:
+
+Whole contents
 --------------
 
-agent_start
-~~~~~~~~~~~
-
-Emitted in ``Agent::_init()`` after AMS registration, once per agent
-when its child process starts.
+The content of a message is written whole. With ``GAGENT_LOG_DIR``, a value
+over 64 KiB is written apart, once, in ``<dir>/blobs/<hash>``, and the line
+keeps two fields in its place:
 
 .. code-block:: json
 
-   {"ts":"...","event":"agent_start","agent":"alice","pid":"12345"}
+   {"...":"...","event":"acl_send","msg":"alice-4242-9f3c21aa-8","content_blob":"a871e3d728329333","content_size":70000}
 
-.. list-table::
-   :header-rows: 1
-   :widths: 15 85
+``content_blob`` is the name of the file, ``content_size`` the size in
+bytes. With ``GAGENT_LOG`` or a stream, everything stays in the line.
 
-   * - Field
-     - Description
-   * - ``agent``
-     - Agent name (``AgentID::getAgentName()``)
-   * - ``pid``
-     - PID of the child process
+Text log in the JSON log
+------------------------
 
-agent_stop
-~~~~~~~~~~
-
-Emitted in ``Agent::doDelete()`` before AMS/DF deregistration.
+When JSON is active, ``LOG_WARNING``, ``LOG_ERROR`` and ``LOG_CRITICAL``
+also write a JSON line, event ``log``:
 
 .. code-block:: json
 
-   {"ts":"...","event":"agent_stop","agent":"alice","pid":"12345"}
+   {"schema":1,"ts":"...","mono_us":81300000,"seq":13,"agent":"alice","pid":4242,"level":"error","event":"log","source":"setup","message":"unreadable configuration file"}
 
-agent_lifecycle
-~~~~~~~~~~~~~~~
-
-Emitted at each state transition, on the agent thread (command posted
-by ``doSuspend()``, ``doWake()``... or by the matching signal).
-
-.. code-block:: json
-
-   {"ts":"...","event":"agent_lifecycle","agent":"alice","state":"suspended"}
-
-Possible states: ``active``, ``suspended``, ``waiting``, ``waking``,
-``transit``.
-
-acl_send
-~~~~~~~~
-
-Emitted in ``AclMQ::acl_send()`` after each successful send.
-
-.. code-block:: json
-
-   {"ts":"...","event":"acl_send","from":"monitor","to":"sensor","perf":"subscribe","conv":"snp-monitor-75727","content":"temperature"}
-
-.. list-table::
-   :header-rows: 1
-   :widths: 15 85
-
-   * - Field
-     - Description
-   * - ``from``
-     - Sender (``sender`` field of the ACL message)
-   * - ``to``
-     - Receiver (name of the target queue)
-   * - ``perf``
-     - FIPA performative (``request``, ``inform``, ``agree``, etc.)
-   * - ``conv``
-     - Conversation identifier (``conversation-id``)
-   * - ``content``
-     - Message content, truncated to 120 characters
-
-acl_recv
-~~~~~~~~
-
-Emitted at each reception: by the ZeroMQ reader of the process
-(``ZmqReader``, or ``acl_receive()`` outside an agent), or by ``SimTransport``
-at the virtual delivery time. In simulation, each line also carries
-``vt_us`` (virtual time in µs).
-
-Events added in 2.0: ``acl_drop`` (simulated loss or unknown
-receiver), ``acl_unclaimed`` (message claimed by no behaviour),
-``async_start`` / ``async_end`` (``runAsync``), ``tick_overrun``,
-``sim_livelock``.
-
-Events added later: ``expired_on_arrival`` (message ignored by a participant
-because it arrived after its ``:reply-by``; fields ``agent``, ``from``,
-``conv``, ``perf``, ``reply_by``), ``request_expired`` (request accepted,
-then dropped at its deadline), ``signal_withheld`` (state or stop signal
-not sent, by the AMS, ``agentmanager`` or the control server of a slave,
-because ``/proc`` does not confirm the agent's process; fields ``agent``,
-``pid``, ``state``, ``reason``).
-
-.. code-block:: json
-
-   {"ts":"...","event":"acl_recv","to":"sensor","from":"monitor","perf":"subscribe","conv":"snp-monitor-75727","content":"temperature"}
-
-Same fields as ``acl_send`` (``from``/``to`` roles swapped).
-
-Use from C++ code
------------------
+Using it from C++ code
+----------------------
 
 The ``LOG_JSON`` macro is available by including ``Logger.hpp``:
 
@@ -167,22 +172,132 @@ The ``LOG_JSON`` macro is available by including ``Logger.hpp``:
    #include <gagent/utils/Logger.hpp>
 
    // In a Behaviour or an Agent
-   LOG_JSON("my_event", {
-       {"agent", "alice"},
-       {"detail", some_string},
-       {"count",  std::to_string(n)},
-   });
+   LOG_JSON("my_event",
+       {"agent",  "alice"},
+       {"detail", some_string},           // text
+       {"count",  n},                     // number
+       {"ok",     true},                  // boolean
+       gagent::LogField::raw("args", json_text),        // JSON already formed
+       gagent::LogField::ifSet("note", maybe_empty));   // left out when empty
 
-All values are strings. To emit numeric fields, use
-``std::to_string()``.
+``LOG_JSON_WARNING`` and ``LOG_JSON_ERROR`` write the same line at level
+``warning`` or ``error``. The fields are computed only when JSON is active.
+A field named like an envelope or context field is written with a leading
+underscore (``_pid``); ``agent`` is the exception: it takes the place of
+the envelope's.
 
-Direct call on the singleton:
+Existing code compiles unchanged: ``{"count", std::to_string(n)}`` still
+writes a text. Direct call on the singleton:
 
 .. code-block:: cpp
 
    gagent::Logger::getInstance().logJson("my_event", {
        {"key", "value"},
    });
+   gagent::Logger::getInstance().logJson(gagent::LogLevel::WARNING, "my_event", {
+       {"key", "value"},
+   });
+
+Context
+~~~~~~~
+
+``Logger::setContext()`` adds fields to every line of the process, right
+after the envelope: the name of the experiment, the trial number...
+
+.. code-block:: cpp
+
+   gagent::Logger::setContext({{"run", "2026-12-20-a"}, {"trial", 3}});
+
+Agents started afterwards (``init()``) inherit the context. A new call
+replaces it; an empty list removes it.
+
+To link the logs of programs started separately (the platform, the
+application, a tool), set the ``GAGENT_RUN`` variable in their environment:
+its value becomes the ``run`` field of all their lines, right after the
+envelope, with no change to the code.
+
+.. code-block:: bash
+
+   export GAGENT_RUN=trial-2026-12-20-a GAGENT_LOG_DIR=logs
+   ./agentplatform &
+   ./my_application
+   jq 'select(.run=="trial-2026-12-20-a")' logs/*.jsonl
+
+A ``run`` set by ``setContext()`` replaces the one from ``GAGENT_RUN``: what
+the program says itself wins over its environment.
+
+Secrets
+~~~~~~~
+
+Nothing is searched for automatically. A value that must never be written
+(API key, token, password) is declared:
+
+.. code-block:: cpp
+
+   gagent::Logger::hideSecret(api_key);
+
+From then on, wherever it appears in a value of the JSON log or in a line
+of the text log, it is replaced by ``***``. Declare it before starting the
+agents, which inherit the list. Only declared values are hidden: a key
+written in another form (encoded, cut) is not.
+
+Reading the logs: ``gagent-trace``
+----------------------------------
+
+``gagent-trace`` (Python, standard library only) is installed in ``bin/``;
+from the sources, ``python/gagent-trace`` or ``python3 -m gagent_py.trace``.
+Each command takes one or more directories or ``.jsonl`` files. Its
+messages are in French.
+
+.. list-table::
+   :header-rows: 1
+   :widths: 38 62
+
+   * - Command
+     - Effect
+   * - ``gagent-trace merge logs/``
+     - Every line, from every process, in time order (``-o file`` to write
+       them to a file). The order of each process is kept, and a receive
+       never comes before the send of the same message, even when two
+       machines do not agree on the time.
+   * - ``gagent-trace conv <id> logs/``
+     - One conversation from end to end: its sends, receives and losses,
+       one readable line each (``--json``: the lines as they are;
+       ``--full``: whole contents).
+   * - ``gagent-trace check logs/``
+     - What went wrong (see below). Exit status 0 when nothing is reported,
+       1 otherwise; ``--json`` for a result a program can read.
+   * - ``gagent-trace seq logs/``
+     - Sequence diagram of the messages, as text; ``--format mermaid`` for
+       Mermaid; ``--conv <id>`` for one conversation.
+
+``check`` reports:
+
+- messages sent and never received (an ``acl_send`` whose ``msg`` is in no
+  ``acl_recv`` nor ``acl_drop``);
+- requests left unanswered (``request``, ``query-if``, ``query-ref``,
+  ``cfp``, ``propose``, ``subscribe``, ``request-when``,
+  ``request-whenever``: no message from another agent in the same
+  conversation, nor in reply to its ``reply_with``);
+- dropped messages (``acl_drop``);
+- exceptions in a behaviour (``behaviour_exception``);
+- signals not sent (``signal_withheld``);
+- the other lines of level ``error`` or ``critical``.
+
+A message sent to a process whose log is not in the directory (an agent on
+another machine, for instance) is reported as never received: gather the
+logs of every machine before running ``check``.
+
+.. code-block:: text
+
+   $ gagent-trace seq logs/ --conv req-alice-1
+        alice           bob
+          |-- request -->|
+          |<-- inform ---|
+          |              |
+
+In a diagram, ``x`` marks a dropped message and ``?`` a message never
+received.
 
 Analysis with jq
 --------------------
@@ -200,6 +315,9 @@ Analysis with jq
 
    # Timeline of one agent
    jq 'select(.agent=="alice")' gagent.jsonl
+
+   # Warnings and errors, every process together
+   cat logs/*.jsonl | jq 'select(.level!="info")'
 
 ELK / Grafana Loki integration
 ------------------------------
