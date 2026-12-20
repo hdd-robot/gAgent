@@ -148,10 +148,13 @@ public:
 	std::size_t droppedMessages() const;
 
 	// Fonction appelée pour chaque message non réclamé jeté, avec le nom de
-	// la boîte (facultative ; vide : aucune). Elle est appelée par le fil qui
-	// livre les messages, pas par celui des behaviours : elle doit être
-	// courte et sûre entre fils (compter, tracer, réveiller un behaviour).
-	// Vaut pour les boîtes présentes et à venir. Thread-safe.
+	// la boîte (facultative ; vide : aucune). Elle s'exécute sur le fil des
+	// behaviours de l'agent, entre deux action(), comme les autres rappels :
+	// elle peut lire et modifier l'état de l'agent sans verrou. Le fil qui
+	// livre les messages ne fait que noter le message jeté ; le rappel suit
+	// au prochain pas de l'agent, dans l'ordre des rejets. Un message jeté
+	// après l'arrêt de l'agent n'est plus signalé (le compteur, lui, reste
+	// juste). Vaut pour les boîtes présentes et à venir. Thread-safe.
 	using DroppedHandler = std::function<void(const std::string& mailbox, const ACLMessage&)>;
 	void setDroppedHandler(DroppedHandler handler);
 
@@ -256,6 +259,16 @@ private:
 	std::size_t unclaimed_limit_ = 0;   // 0 : celle de la configuration ; sous mailboxes_mtx_
 	std::size_t dropped_closed_  = 0;   // jetés par des boîtes fermées ; sous mailboxes_mtx_
 	DroppedHandler on_dropped_;         // sous mailboxes_mtx_
+	// Messages jetés notés par le fil de livraison, remis au rappel par
+	// runOnce(). Partagé avec les boîtes, qui peuvent survivre à l'agent.
+	struct DroppedRelay {
+		std::mutex mtx;
+		Agent*     owner = nullptr;   // nul une fois l'agent détruit
+		std::vector<std::pair<std::string, ACLMessage>> events;
+	};
+	std::shared_ptr<DroppedRelay> dropped_relay_ = std::make_shared<DroppedRelay>();
+	messaging::Mailbox::DropHandler droppedRelayFor(const std::string& mailbox) const;
+	bool deliverDropped();
 
 	Executor* executor_ = nullptr;
 	mutable std::mutex posted_mtx_;

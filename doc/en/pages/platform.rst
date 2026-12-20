@@ -137,14 +137,14 @@ Protocol (Unix socket ``/tmp/gagent_ams.sock``)
    <- OK  |  ERROR not_found
 
    -> LOOKUP <name>
-   <- OK <name> <pid> <mq_address> <state>  |  ERROR not_found
+   <- OK <name> <pid> <mq_address> <state> <slave|-> <start>  |  ERROR not_found
 
    -> SETSTATE <name> <state>
    <- OK  |  ERROR not_found
 
    -> LIST
    <- OK <n>
-   <- <name> <pid> <mq_address> <state>
+   <- <name> <pid> <mq_address> <state> <slave|-> <start>
    <- ...
 
    -> SUBSCRIBE <name>|*
@@ -156,6 +156,20 @@ A dead local agent (its process no longer exists, or its pid was taken by
 another process) is removed by ``LOOKUP`` and ``LIST``, and its name can be
 taken again by ``REGISTER``: an agent killed and restarted under the same
 name is accepted. An unknown pid (``-1``) is never declared dead.
+
+``<start>`` is the start time of the process (field 22 of
+``/proc/<pid>/stat``), recorded at registration; ``0`` when unknown. With
+the pid, it recognises the registered process even if its pid is reused
+(``AgentInfo::start``, see :doc:`fipa_management`). An agent on a slave
+gives it itself, after its IP address: ``REGISTER <name> <pid> <mq_address>
+<slave_ip> <start>``.
+
+Compatibility with version 3.7.0: its AMS only reads the name after
+``DEREGISTER``, so it handles ``DEREGISTER <name> failed <reason>`` as
+``DEREGISTER <name>`` (the agent is removed, the reason is lost); likewise
+it ignores ``<start>`` in ``REGISTER``. A 3.7.0 client ignores the
+``<start>`` field of the answers. An unknown word after the name changes
+nothing for the current AMS either.
 
 ``REGISTER_ENDPOINT`` does not replace the address of a live local agent held
 by another process (``ERROR name_taken``); the agent itself, or the

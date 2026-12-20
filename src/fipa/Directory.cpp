@@ -2,6 +2,7 @@
 #include <gagent/platform/PlatformConfig.hpp>
 
 #include <gagent/core/Agent.hpp>
+#include <gagent/utils/Logger.hpp>
 
 #include <arpa/inet.h>
 #include <netinet/in.h>
@@ -12,8 +13,10 @@
 #include <algorithm>
 #include <cstdlib>
 #include <fstream>
+#include <optional>
 #include <string>
 
+#include "../../platform/common/process.hpp"
 #include "../../platform/common/properties.hpp"
 #include "../../platform/common/socket_utils.hpp"
 #include "../platform/PlatformSocket.hpp"
@@ -426,7 +429,10 @@ bool PlatformAmsDirectory::remove(const std::string& name)
     return platform::AMSClient().deregisterAgent(name);
 }
 
-bool signalExpected(const std::string& status_path, int sig)
+namespace {
+
+/** Masques SigBlk | SigCgt d'un fichier de la forme de /proc/<pid>/status. */
+std::optional<unsigned long long> awaitedSignals(const std::string& status_path)
 {
     std::ifstream f(status_path);
     std::string line;
@@ -439,18 +445,63 @@ bool signalExpected(const std::string& status_path, int sig)
             known = true;
         }
     }
-    // /proc illisible (conteneur, autre système) : rien ne permet de douter
-    // du pid que l'agent a inscrit lui-même à l'AMS ; le signal est envoyé.
-    if (!known) return true;
+    if (!known) return std::nullopt;
+    return mask;
+}
+
+bool inMask(unsigned long long mask, int sig)
+{
     return sig >= 1 && sig <= 64 && ((mask >> (sig - 1)) & 1ULL) != 0;
+}
+
+} // namespace
+
+bool signalExpected(const std::string& status_path, int sig)
+{
+    // Fichier illisible ou sans masques : rien ne dit que le processus attend
+    // ce signal, il n'est donc pas envoyé.
+    const auto mask = awaitedSignals(status_path);
+    return mask && inMask(*mask, sig);
+}
+
+SignalTarget checkSignalTarget(unsigned long long registered_start, const std::string& stat_path,
+                               const std::string& status_path, int sig)
+{
+    // Le pid seul ne suffit pas : après la mort de l'agent, il peut être
+    // repris par un autre processus. La date de démarrage, elle, ne se
+    // reprend pas ; sans elle des deux côtés, rien n'est confirmé.
+    const unsigned long long now_start = platform::read_process_stat(stat_path).start;
+    if (registered_start == 0 || now_start == 0) return SignalTarget::Unverified;
+    if (now_start != registered_start)           return SignalTarget::PidReused;
+    const auto mask = awaitedSignals(status_path);
+    if (!mask) return SignalTarget::Unverified;
+    return inMask(*mask, sig) ? SignalTarget::Confirmed : SignalTarget::NotListening;
+}
+
+const char* toString(SignalTarget t)
+{
+    switch (t) {
+        case SignalTarget::Confirmed:    return "confirmed";
+        case SignalTarget::NotListening: return "not-listening";
+        case SignalTarget::PidReused:    return "pid-reused";
+        case SignalTarget::Unverified:   break;
+    }
+    return "pid-unverified";
 }
 
 namespace {
 
-/** Le processus local `pid` attend-il `sig` ? Voir signalExpected(). */
-bool expectsSignal(int pid, int sig)
+/** Le processus local de `agent` peut-il recevoir `sig` ? Voir checkSignalTarget(). */
+SignalTarget signalTarget(const platform::AgentInfo& agent, int sig)
 {
-    return signalExpected("/proc/" + std::to_string(pid) + "/status", sig);
+    const std::string dir = "/proc/" + std::to_string(agent.pid);
+    return checkSignalTarget(agent.start, dir + "/stat", dir + "/status", sig);
+}
+
+bool isHere(const platform::AgentInfo& agent)
+{
+    return agent.slave_ip.empty() ||
+           agent.slave_ip == platform::PlatformConfig::instance().slaveIP();
 }
 
 int stateSignal(const std::string& state)
@@ -466,12 +517,11 @@ bool PlatformAmsDirectory::canSetState(const platform::AgentInfo& agent, const s
 {
     if (agent.state == state) return true;
     if (agent.pid <= 0) return false;                                // processus inconnu
-    const bool local = agent.slave_ip.empty() ||
-                       agent.slave_ip == platform::PlatformConfig::instance().slaveIP();
-    if (local && !expectsSignal(agent.pid, stateSignal(state)))
-        return false;                                                // pas un processus d'agent gAgent
-    if (state == "waiting" && !agent.slave_ip.empty() &&
-        agent.slave_ip != platform::PlatformConfig::instance().slaveIP())
+    // Un processus reconnu qui n'écoute pas ce signal (une file ouverte par un
+    // programme qui n'est pas un agent gAgent) : un signal temps réel le tuerait.
+    if (isHere(agent) && signalTarget(agent, stateSignal(state)) == SignalTarget::NotListening)
+        return false;
+    if (state == "waiting" && !isHere(agent))
         return false;                                                // pas de commande WAIT à distance
     return AmsDirectory::canSetState(agent, state);
 }
@@ -480,12 +530,22 @@ bool PlatformAmsDirectory::setState(const platform::AgentInfo& agent, const std:
 {
     if (!canSetState(agent, state)) return false;
     if (agent.state == state) return true;
-    const bool here = agent.slave_ip.empty() ||
-                      agent.slave_ip == platform::PlatformConfig::instance().slaveIP();
+    const bool here = isHere(agent);
     platform::AMSClient ams;
     if (here) {
         // Signaux de Agent.hpp, ceux de agentmanager suspend / wake.
         const int sig = stateSignal(state);
+        const SignalTarget target = signalTarget(agent, sig);
+        if (target != SignalTarget::Confirmed) {
+            // Rien ne confirme que ce pid est encore celui de l'agent : pas
+            // de signal (il irait peut-être à un autre processus). L'agent
+            // est seulement retiré des annuaires.
+            LOG_JSON("signal_withheld", {"agent", agent.name}, {"pid", std::to_string(agent.pid)},
+                     {"state", state}, {"reason", toString(target)});
+            ams.deregisterFailed(agent.name, toString(target));
+            platform::DFClient().deregisterAgent(agent.name);
+            return false;
+        }
         union sigval value;
         value.sival_int = 0;
         if (::sigqueue(agent.pid, sig, value) < 0) return false;

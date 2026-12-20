@@ -135,14 +135,18 @@ inline std::optional<time::TimePoint> replyDeadline(const ACLMessage& msg, time:
 
 /**
  * Vrai si <msg> est arrivé après son :reply-by (date FIPA) : sa réponse ne
- * compterait plus, le participant l'ignore. Trace request_expired.
+ * compterait plus, le participant l'ignore, sans rien répondre. Trace
+ * expired_on_arrival, avec l'expéditeur, la conversation, l'acte et
+ * l'échéance : sans elle, un tel message disparaîtrait sans laisser de signe.
  */
 inline bool arrivedTooLate(const std::string& agent, const ACLMessage& msg, time::TimePoint now)
 {
     const auto by = replyDeadline(msg, now);
     if (!by || now < *by) return false;
-    LOG_JSON("request_expired", {"agent", agent}, {"from", msg.getSender().name},
-             {"conv", msg.getConversationId()}, {"reason", "late"});
+    LOG_JSON("expired_on_arrival", {"agent", agent}, {"from", msg.getSender().name},
+             {"conv", msg.getConversationId()},
+             {"perf", ACLMessage::performativeToString(msg.getPerformative())},
+             {"reply_by", msg.getReplyBy()});
     return true;
 }
 

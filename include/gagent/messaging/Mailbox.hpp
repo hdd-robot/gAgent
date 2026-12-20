@@ -206,7 +206,8 @@ public:
      * Fonction appelée pour chaque message non réclamé jeté (facultative ;
      * vide : aucune). Elle est appelée hors verrou, par le fil qui a causé le
      * rejet (souvent celui qui livre les messages) : elle doit être courte et
-     * sûre entre fils. Un agent la règle par Agent::setDroppedHandler().
+     * sûre entre fils. Un agent la règle par Agent::setDroppedHandler(), qui
+     * la remplace : son rappel à lui s'exécute sur le fil des behaviours.
      */
     void setDropHandler(DropHandler handler);
 

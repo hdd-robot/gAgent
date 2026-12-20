@@ -209,8 +209,16 @@ dropped message, with the mailbox name and the message:
        std::cerr << box << ": message dropped, from " << m.getSender().name << "\n";
    });
 
-This function is called by the thread that delivers the messages, not by the
-behaviours' thread: it must be short and thread-safe.
+This function runs on the agent's behaviours thread, between two
+``action()`` calls, like the other callbacks: it can read and change the
+agent's state without a lock. The thread that delivers the messages only
+records the dropped message; the callback follows at the agent's next step,
+in the order of the drops. ``droppedMessages()`` can be read at any time,
+from any thread. After the agent has stopped, a dropped message is no longer
+reported, but it is still counted.
+
+``Mailbox::setDropHandler()``, for a mailbox used without an agent, is still
+called by the delivering thread: its function must be short and thread-safe.
 
 The limit is set, by order of priority:
 

@@ -25,6 +25,10 @@ struct AgentInfo {
     int         pid = -1;
     std::string state;     // active | suspended | waiting | deleted
     std::string slave_ip;  // vide = agent local
+    // Date de démarrage du processus (champ 22 de /proc/<pid>/stat), notée
+    // à l'inscription : avec le pid, elle reconnaît le processus même si son
+    // pid est repris par un autre. 0 : inconnue.
+    unsigned long long start = 0;
 };
 
 class AMSClient {

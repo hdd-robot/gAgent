@@ -321,11 +321,40 @@ inscrit et la plateforme (``DfAgent::Options::privileged``) retirent ou
 changent une inscription ; un autre agent reçoit ``REFUSE``,
 ``unauthorised``. ``register`` et ``search`` restent ouverts.
 
-Le changement d'état par l'AMS n'envoie un signal qu'à un processus qui
-l'attend : un pid qui n'est pas celui d'un agent gAgent est refusé, au lieu
-de recevoir un signal qui le tuerait. Ce contrôle lit ``/proc`` ; là où
-``/proc`` n'est pas lisible, le pid que l'agent a inscrit lui-même à l'AMS
-fait foi et le signal est envoyé.
+Le changement d'état par l'AMS n'envoie un signal que si ``/proc`` confirme
+deux choses (``fipa::checkSignalTarget()``) :
+
+- le pid est encore celui du processus inscrit : sa date de démarrage
+  (``/proc/<pid>/stat``) est celle notée à l'inscription
+  (``AgentInfo::start``). Un pid seul ne prouve rien : après la mort de
+  l'agent, il peut être repris par un processus sans rapport ;
+- ce processus attend le signal (``/proc/<pid>/status``) : un programme qui
+  n'est pas un agent gAgent serait tué par un signal temps réel.
+
+Sans cette confirmation, aucun signal ne part :
+
+.. list-table::
+   :header-rows: 1
+   :widths: 34 66
+
+   * - Ce que dit ``/proc``
+     - Ce que fait l'AMS
+   * - même processus, il attend le signal
+     - le signal est envoyé, l'état est noté
+   * - même processus, il n'attend pas ce signal
+     - ``REFUSE`` ; l'inscription reste
+   * - autre date de démarrage (pid repris)
+     - pas de signal ; trace ``signal_withheld``, raison ``pid-reused`` ;
+       l'agent est retiré de l'AMS (événement ``dead``) et du DF ;
+       réponse ``FAILURE``
+   * - ``/proc`` illisible, ou date de démarrage inconnue à l'inscription
+     - pas de signal ; trace ``signal_withheld``, raison ``pid-unverified`` ;
+       l'agent est retiré de l'AMS et du DF ; réponse ``FAILURE``
+
+Sur un système sans ``/proc`` lisible, un agent ne peut donc pas être
+suspendu ni réveillé par l'AMS : la demande le retire des annuaires, son
+processus n'est pas touché, et il peut se réinscrire. Mieux vaut cela qu'un
+signal envoyé à un processus inconnu.
 
 Réponses et erreurs
 -------------------

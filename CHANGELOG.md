@@ -18,6 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - un `CANCEL` pour une conversation jamais vue reçoit `FAILURE`, `(unknown-conversation)`, et l'initiateur finit alors tout de suite ;
   - Subscribe : un `CANCEL` qui porte `:reply-with` est toujours confirmé par un `INFORM` ; un abonné d'une version précédente (CANCEL sans `:reply-with`) ne reçoit rien de plus qu'avant ;
   - DF par messages : `deregister` et `modify` sont réservés à l'agent inscrit et à la plateforme ;
+  - AMS par messages : sur un système sans `/proc` lisible, demander un changement d'état ne signale plus le processus ; l'agent est retiré de l'AMS et du DF ;
   - le recruteur ne transmet plus `CFP`, `SUBSCRIBE` ni `PROPOSE` ;
   - `MessageTemplate::conversation("")` ne réclame plus rien ;
   - `agentplatform --ip` : les serveurs TCP n'écoutent que sur cette adresse quand elle est à la machine ;
@@ -26,7 +27,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Ajouté
 - `handleNotSent()` chez les initiateurs (Request, Request-When, Subscribe, Propose, Contract Net, Proxy) : le message d'ouverture n'est pas parti ; par défaut `handleFailure()` avec un `FAILURE` fabriqué, contenu `(not-sent <destinataire>)`. `ProposeInitiator::Outcome::NotSent`. `protocols::sendTraced()` et trace `acl_not_sent` (avec la conversation) pour toute réponse de protocole qui ne part pas.
 - `handleCancelUnknown()` chez les initiateurs de Request et de Request-When : le participant ne connaît pas la conversation annulée.
-- `Agent::droppedMessages()` : nombre de messages non réclamés jetés ; `Agent::setDroppedHandler()` et `Mailbox::setDropHandler()` : fonction appelée pour chacun.
+- `Agent::droppedMessages()` : nombre de messages non réclamés jetés ; `Agent::setDroppedHandler()` et `Mailbox::setDropHandler()` : fonction appelée pour chacun. Celle de l'agent s'exécute sur le fil des behaviours, entre deux `action()` : elle peut toucher l'état de l'agent sans verrou ; le fil qui livre les messages ne fait que noter le message jeté.
+- Trace `expired_on_arrival` (expéditeur, conversation, acte, échéance) pour un `CFP`, une `PROPOSE` ou un `SUBSCRIBE` ignoré parce qu'arrivé après son `:reply-by`.
+- `fipa::checkSignalTarget()` et `fipa::SignalTarget` : ce que `/proc` dit du processus auquel un signal d'état est destiné ; `AgentInfo::start`, date de démarrage du processus inscrit, donnée par `LOOKUP` et `LIST` de l'AMS (un agent d'un esclave la donne dans `REGISTER`) ; trace `signal_withheld`.
+- Tests : `DEREGISTER <nom> failed <raison>` devant un AMS qui lit ses commandes comme la version 3.7.0 (il retire l'agent comme pour `DEREGISTER <nom>`), et devant l'AMS actuel avec un mot inconnu après le nom.
 - `MessageTemplate::withoutConversation(expéditeur, étiquette, actes)` : la suite d'un échange ouvert sans `:conversation-id`.
 - `AMSClient::deregisterFailed(nom, raison)`, commande `DEREGISTER <nom> failed <raison>` de l'AMS et `AgentEvent::reason` : un agent arrêté sur une erreur, et pourquoi.
 - `Agent::addBehaviour(std::nullptr_t)` : `addBehaviour(nullptr)` se compile comme avant et n'ajoute rien.
@@ -46,7 +50,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Modifié
 - File des messages non réclamés bornée à 1000 messages par défaut ; au-delà, le plus ancien est jeté avec la trace `acl_drop`. Ordre de priorité : `setUnclaimedLimit()`, puis `unclaimed_limit` du fichier de configuration, puis 1000.
 - `:reply-by` en date FIPA est appliqué : délai de première réponse des initiateurs de Request et de Request-When, fin de vie d'une demande différée ou gardée chez leurs participants, délai des offres du Contract Net.
-- `:reply-by` chez les participants de Contract Net, Propose et Subscribe : un `CFP`, une `PROPOSE` ou un `SUBSCRIBE` arrivé après son échéance est ignoré (trace `request_expired`) ; une offre différée de Propose et une tâche différée du Contract Net sont abandonnées à l'échéance.
+- `:reply-by` chez les participants de Contract Net, Propose et Subscribe : un `CFP`, une `PROPOSE` ou un `SUBSCRIBE` arrivé après son échéance est ignoré (trace `expired_on_arrival`) ; une offre différée de Propose et une tâche différée du Contract Net sont abandonnées à l'échéance.
 - Request et Request-When : un `CANCEL` pour une conversation jamais vue reçoit `FAILURE`, `(unknown-conversation)` ; pour une conversation déjà finie, toujours pas de réponse.
 - `agentplatform --ip` : en mode master, l'AMS et le DF n'écoutent en TCP que sur cette adresse ; en mode esclave, le serveur de contrôle aussi, et les connexions vers le master partent de cette adresse. Sans `--ip`, rien ne change (toutes les interfaces).
 - Le recruteur ne transmet plus `CFP`, `SUBSCRIBE` ni `PROPOSE` (`unsupported-act`), comme le courtier ; `canForward()` se surcharge.
@@ -77,7 +81,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - ACL : un nom d'agent, de protocole ou un identifiant avec un caractère spécial ou un mot réservé ne rend plus le message illisible ; `createReply()` d'un message sans expéditeur n'écrit plus de destinataire vide ; un octet nul ne coupe plus le message ; antislash suivi d'un saut de ligne accepté dans une chaîne ; lecture en temps proportionnel à la taille, bornée à 16 Mio et 512 parenthèses imbriquées ; tout message reçu illisible laisse la trace `acl_parse_error`.
 - Boîte aux lettres : l'aiguillage d'un message en attente n'est plus recalculé à chaque `receive()`.
 - Les behaviours finis sont retirés de la liste de l'agent ; les conversations filles du courtier et ses recherches au DF sont libérées à leur fin.
-- DF et AMS par messages FIPA : l'abonnement d'un agent mort est retiré (un abonné au nom global `bob@plateforme` est cherché sous son nom court) ; `bob@autre` n'est plus pris pour l'agent local `bob` ; un changement d'état n'envoie un signal qu'à un processus qui l'attend (là où `/proc` n'est pas lisible, le pid inscrit fait foi).
+- DF et AMS par messages FIPA : l'abonnement d'un agent mort est retiré (un abonné au nom global `bob@plateforme` est cherché sous son nom court) ; `bob@autre` n'est plus pris pour l'agent local `bob` ; un changement d'état n'envoie un signal que si `/proc` confirme que le pid est encore celui du processus inscrit (même date de démarrage) et que ce processus attend le signal ; si le pid a été repris, ou si `/proc` est illisible, aucun signal ne part : trace `signal_withheld`, et l'agent est seulement retiré de l'AMS et du DF.
 - `agentplatform --fipa` : un signal d'arrêt reçu pendant le lancement des agents d'accueil n'est plus perdu.
 
 ## [3.7.0] - 2026-12-19

@@ -313,11 +313,40 @@ registered agent and the platform (``DfAgent::Options::privileged``) remove
 or change a registration; another agent receives ``REFUSE``,
 ``unauthorised``. ``register`` and ``search`` stay open.
 
-A state change through the AMS only sends a signal to a process that expects
-it: a pid that is not a gAgent agent is refused, instead of receiving a
-signal that would kill it. This check reads ``/proc``; where ``/proc`` cannot
-be read, the pid the agent registered itself with the AMS is trusted and the
-signal is sent.
+A state change through the AMS only sends a signal when ``/proc`` confirms
+two things (``fipa::checkSignalTarget()``):
+
+- the pid still belongs to the registered process: its start time
+  (``/proc/<pid>/stat``) is the one recorded at registration
+  (``AgentInfo::start``). A pid alone proves nothing: after the agent has
+  died, an unrelated process may reuse it;
+- that process expects the signal (``/proc/<pid>/status``): a program that is
+  not a gAgent agent would be killed by a real-time signal.
+
+Without this confirmation, no signal is sent:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 34 66
+
+   * - What ``/proc`` says
+     - What the AMS does
+   * - same process, it expects the signal
+     - the signal is sent, the state is recorded
+   * - same process, it does not expect this signal
+     - ``REFUSE``; the registration stays
+   * - another start time (pid reused)
+     - no signal; ``signal_withheld`` trace, reason ``pid-reused``; the agent
+       is removed from the AMS (``dead`` event) and from the DF; ``FAILURE``
+       reply
+   * - ``/proc`` unreadable, or start time unknown at registration
+     - no signal; ``signal_withheld`` trace, reason ``pid-unverified``; the
+       agent is removed from the AMS and from the DF; ``FAILURE`` reply
+
+On a system without a readable ``/proc``, an agent can therefore not be
+suspended or woken through the AMS: the request removes it from the
+directories, its process is left untouched, and it can register again. This
+is better than a signal sent to an unknown process.
 
 Answers and errors
 ------------------

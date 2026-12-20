@@ -209,8 +209,17 @@ pour chaque message jeté, avec le nom de la boîte et le message :
        std::cerr << boite << " : message jeté, de " << m.getSender().name << "\n";
    });
 
-Cette fonction est appelée par le fil qui livre les messages, pas par celui
-des behaviours : elle doit être courte et sûre entre fils.
+Cette fonction s'exécute sur le fil des behaviours de l'agent, entre deux
+``action()``, comme les autres rappels : elle peut lire et modifier l'état de
+l'agent sans verrou. Le fil qui livre les messages ne fait que noter le
+message jeté ; le rappel suit au prochain pas de l'agent, dans l'ordre des
+rejets. ``droppedMessages()``, lui, se lit à tout moment, depuis n'importe
+quel fil. Après l'arrêt de l'agent, un message jeté n'est plus signalé, mais
+il est toujours compté.
+
+``Mailbox::setDropHandler()``, pour une boîte utilisée sans agent, reste
+appelée par le fil qui livre : sa fonction doit être courte et sûre entre
+fils.
 
 La limite se règle, par ordre de priorité :
 

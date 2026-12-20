@@ -641,6 +641,9 @@ static void test_irregular()
               "Request : CANCEL jamais vu -> FAILURE, CANCEL d'une demande déjà répondue -> pas de réponse ("
                   + client->log + ")");
     }
+    // Un message ignoré parce qu'arrivé après son :reply-by laisse une trace.
+    std::ostringstream late_trace;
+    Logger::getInstance().setJsonSink(&late_trace);
     {
         // Contract Net, participant : CFP arrivé après son :reply-by ignoré ;
         // tâche différée abandonnée au :reply-by de l'ACCEPT_PROPOSAL.
@@ -720,6 +723,29 @@ static void test_irregular()
                   && asker->log == "accept-proposal@601 ",
               "Propose : offre en retard ignorée ; offre différée abandonnée à son :reply-by, l'autre gardée ("
                   + slow->log + "/ " + asker->log + ")");
+    }
+    Logger::getInstance().setJsonSink(nullptr);
+    {
+        // Une ligne expired_on_arrival par message ignoré, avec qui l'a
+        // envoyé, à qui, et la conversation ; aucune pour un message à temps.
+        std::string line, seen;
+        int count = 0;
+        std::istringstream lines(late_trace.str());
+        while (std::getline(lines, line)) {
+            if (line.find("\"event\":\"expired_on_arrival\"") == std::string::npos) continue;
+            ++count;
+            for (const char* key : {"agent", "from", "conv", "perf", "reply_by"}) {
+                const std::string k = std::string("\"") + key + "\":\"";
+                const auto at = line.find(k);
+                seen += at == std::string::npos ? "?" : line.substr(at + k.size(), line.find('"', at + k.size()) - at - k.size());
+                seen += " ";
+            }
+            seen += "| ";
+        }
+        check(count == 3 && seen == "ouvrier chef tard cfp " + past + " | journal lecteur s-tard subscribe " + past
+                                        + " | lent client p-tard propose " + past + " | ",
+              "message arrivé après son :reply-by : trace expired_on_arrival avec l'émetteur et la conversation ("
+                  + seen + ")");
     }
 }
 
@@ -966,7 +992,7 @@ static void test_give_up_and_not_sent()
         });
         sim.runUntil(at(100));
         check(nb.droppedMessages() == 2 && gone == "bob:m1 bob:m2 ",
-              "Agent::droppedMessages() compte les messages jetés ; le rappel les reçoit (" + gone + ")");
+              "Agent::droppedMessages() compte les messages jetés ; le rappel les reçoit, dans l'ordre (" + gone + ")");
         check(ne.droppedMessages() == 0, "aucun message jeté chez un agent qui lit les siens");
     }
     {

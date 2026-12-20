@@ -245,7 +245,8 @@ kept request at that date (``handleExpired()``, ``request_expired`` trace,
 ``FAILURE`` reply with content ``(expired)``), and the Contract Net initiator derives the proposal deadline from it,
 carried over to revised CFPs. On the participants of Contract Net, Propose
 and Subscribe, a ``CFP``, ``PROPOSE`` or ``SUBSCRIBE`` that arrives after its
-``:reply-by`` is ignored (its reply would no longer count); a deferred
+``:reply-by`` is ignored (its reply would no longer count;
+``expired_on_arrival`` trace, with the sender and the conversation); a deferred
 proposal of Propose, or a deferred task of Contract Net, is dropped at the
 deadline (``handleExpired()``). Free text is not enforced.
 

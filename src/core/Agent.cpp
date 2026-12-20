@@ -31,10 +31,17 @@ Agent::Agent(){
 	chldpid = 0;
 	ppid    = 0;
 	agentStatus = AGENT_CREATED;
+	dropped_relay_->owner = this;
 }
 
 Agent::~Agent() {
 	stopMailboxes();
+	{
+		// Une boîte encore tenue ailleurs ne doit plus rien noter ici.
+		std::lock_guard<std::mutex> lk(dropped_relay_->mtx);
+		dropped_relay_->owner = nullptr;
+		dropped_relay_->events.clear();
+	}
 	// Les behaviours confiés à l'agent et pas encore finis. Ceux de l'appelant
 	// ne sont pas touchés : ils ont pu être détruits avant l'agent.
 	std::set<Behaviour*> owned;
@@ -158,8 +165,7 @@ std::shared_ptr<messaging::Mailbox> Agent::mailbox(const std::string& name) {
 			// de la configuration de la plateforme (1000 à défaut).
 			slot->setUnclaimedLimit(unclaimed_limit_ > 0
 				? unclaimed_limit_ : platform::PlatformConfig::instance().unclaimedLimit());
-			if (on_dropped_)
-				slot->setDropHandler([h = on_dropped_, name](const ACLMessage& m) { h(name, m); });
+			if (on_dropped_) slot->setDropHandler(droppedRelayFor(name));
 			created = true;
 		}
 		mb = slot;
@@ -197,9 +203,38 @@ void Agent::setDroppedHandler(DroppedHandler handler) {
 		for (auto& m : mailboxes_) all.emplace_back(m.first, m.second);
 	}
 	for (auto& [name, mb] : all) {
-		if (handler) mb->setDropHandler([handler, name = name](const ACLMessage& m) { handler(name, m); });
+		if (handler) mb->setDropHandler(droppedRelayFor(name));
 		else         mb->setDropHandler(nullptr);
 	}
+}
+
+// Appelé par le fil qui a causé le rejet (souvent celui qui livre les
+// messages) : il note le message et réveille l'agent ; le rappel de
+// l'application s'exécute dans runOnce(), sur le fil des behaviours.
+messaging::Mailbox::DropHandler Agent::droppedRelayFor(const std::string& mailbox) const {
+	return [relay = dropped_relay_, mailbox](const ACLMessage& m) {
+		std::lock_guard<std::mutex> lk(relay->mtx);
+		if (!relay->owner) return;
+		relay->events.emplace_back(mailbox, m);
+		if (Executor* ex = relay->owner->executor()) ex->wake(*relay->owner);
+	};
+}
+
+bool Agent::deliverDropped() {
+	std::vector<std::pair<std::string, ACLMessage>> events;
+	{
+		std::lock_guard<std::mutex> lk(dropped_relay_->mtx);
+		events.swap(dropped_relay_->events);
+	}
+	if (events.empty()) return false;
+	DroppedHandler handler;
+	{
+		std::lock_guard<std::mutex> lk(mailboxes_mtx_);
+		handler = on_dropped_;
+	}
+	if (handler)
+		for (const auto& [box, msg] : events) handler(box, msg);
+	return true;
 }
 
 void Agent::unlinkMailbox(const std::string& name) {
@@ -366,7 +401,8 @@ bool Agent::runOnce() {
 		cmds.swap(posted_);
 	}
 	for (auto& c : cmds) c();
-	const bool did_cmds = !cmds.empty();
+	const bool did_dropped = deliverDropped();   // messages jetés : rappel de l'application
+	const bool did_cmds = !cmds.empty() || did_dropped;
 
 	if (delete_requested_ || paused_) return did_cmds;
 
@@ -499,6 +535,10 @@ bool Agent::finished() const {
 	{
 		std::lock_guard<std::mutex> lk(posted_mtx_);
 		if (!posted_.empty()) return false;   // ex. addBehaviour() en attente
+	}
+	{
+		std::lock_guard<std::mutex> lk(dropped_relay_->mtx);
+		if (!dropped_relay_->events.empty()) return false;   // rappel à faire
 	}
 	for (Behaviour* b : behaviourList)
 		if (b->sched_.state != Behaviour::RunState::Done) return false;

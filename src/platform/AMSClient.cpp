@@ -9,6 +9,7 @@
 
 // readline_fd partagé avec le reste de la plateforme
 #include "../../platform/common/socket_utils.hpp"
+#include "../../platform/common/process.hpp"
 #include "PlatformSocket.hpp"
 
 namespace gagent {
@@ -53,7 +54,7 @@ AMSClient::RegisterResult AMSClient::tryRegisterAgent(const std::string& name,
                     + std::to_string(pid) + " " + endpoint;
     // En cluster, inclure explicitement l'IP esclave
     if (cfg.isCluster() && !cfg.slaveIP().empty())
-        cmd += " " + cfg.slaveIP();
+        cmd += " " + cfg.slaveIP() + " " + std::to_string(read_process(pid).start);
 
     std::string resp = request(cmd);
     if (resp.empty()) {
@@ -72,7 +73,7 @@ void AMSClient::registerEndpoint(const std::string& name,
     std::string cmd = "REGISTER_ENDPOINT " + name + " "
                     + std::to_string(pid) + " " + endpoint;
     if (cfg.isCluster() && !cfg.slaveIP().empty())
-        cmd += " " + cfg.slaveIP();
+        cmd += " " + cfg.slaveIP() + " " + std::to_string(read_process(pid).start);
     request(cmd);   // résultat ignoré
 }
 
@@ -103,6 +104,7 @@ std::optional<AgentInfo> AMSClient::lookup(const std::string& name)
     std::string slave;
     ss >> info.name >> info.pid >> info.address >> info.state >> slave;
     if (slave != "-") info.slave_ip = slave;
+    if (!(ss >> info.start)) info.start = 0;   // AMS d'une version précédente
     return info;
 }
 
@@ -136,6 +138,7 @@ std::vector<AgentInfo> AMSClient::list()
         std::string slave;
         ss >> info.name >> info.pid >> info.address >> info.state >> slave;
         if (slave != "-") info.slave_ip = slave;
+        if (!(ss >> info.start)) info.start = 0;   // AMS d'une version précédente
         result.push_back(info);
     }
     ::close(fd);

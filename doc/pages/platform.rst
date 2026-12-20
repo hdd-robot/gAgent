@@ -138,14 +138,14 @@ Protocole (socket Unix ``/tmp/gagent_ams.sock``)
    <- OK  |  ERROR not_found
 
    -> LOOKUP <nom>
-   <- OK <nom> <pid> <adresse_mq> <état>  |  ERROR not_found
+   <- OK <nom> <pid> <adresse_mq> <état> <esclave|-> <début>  |  ERROR not_found
 
    -> SETSTATE <nom> <état>
    <- OK  |  ERROR not_found
 
    -> LIST
    <- OK <n>
-   <- <nom> <pid> <adresse_mq> <état>
+   <- <nom> <pid> <adresse_mq> <état> <esclave|-> <début>
    <- ...
 
    -> SUBSCRIBE <nom>|*
@@ -157,6 +157,20 @@ Un agent local mort (son processus n'existe plus, ou son pid a été repris
 par un autre processus) est retiré par ``LOOKUP`` et ``LIST``, et son nom
 peut être repris par ``REGISTER`` : un agent tué puis relancé sous le même
 nom est accepté. Un pid inconnu (``-1``) n'est jamais déclaré mort.
+
+``<début>`` est la date de démarrage du processus (champ 22 de
+``/proc/<pid>/stat``), notée à l'inscription ; ``0`` si elle est inconnue.
+Avec le pid, elle reconnaît le processus inscrit même si son pid est repris
+(``AgentInfo::start``, voir :doc:`fipa_management`). Un agent d'un esclave
+la donne lui-même, après son adresse IP : ``REGISTER <nom> <pid>
+<adresse_mq> <ip_esclave> <début>``.
+
+Compatibilité avec la version 3.7.0 : son AMS ne lit que le nom après
+``DEREGISTER``, il traite donc ``DEREGISTER <nom> failed <raison>`` comme
+``DEREGISTER <nom>`` (l'agent est retiré, la raison est perdue) ; de même il
+ignore ``<début>`` dans ``REGISTER``. Un client 3.7.0 ignore le champ
+``<début>`` des réponses. Un mot inconnu après le nom ne change rien non
+plus pour l'AMS actuel.
 
 ``REGISTER_ENDPOINT`` ne remplace pas l'adresse d'un agent local en vie tenu
 par un autre processus (``ERROR name_taken``) ; l'agent lui-même, ou un

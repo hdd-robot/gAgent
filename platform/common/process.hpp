@@ -20,12 +20,12 @@ struct ProcessInfo {
     bool               zombie = false; // terminé, pas encore récupéré par son parent
 };
 
-/* Lit /proc/<pid>/stat ; champs par défaut si le processus n'existe pas ou si
- * /proc est illisible. */
-inline ProcessInfo read_process(int pid)
+/* Lit un fichier de la forme de /proc/<pid>/stat ; champs par défaut s'il
+ * est illisible. */
+inline ProcessInfo read_process_stat(const std::string& stat_path)
 {
     ProcessInfo info;
-    std::ifstream f("/proc/" + std::to_string(pid) + "/stat");
+    std::ifstream f(stat_path);
     std::string stat;
     if (!f || !std::getline(f, stat)) return info;
     const auto rp = stat.rfind(')');   // le nom peut contenir des espaces
@@ -41,6 +41,13 @@ inline ProcessInfo read_process(int pid)
     // 'Z' avec d'autres threads : seul le thread principal est fini.
     info.zombie = state == "Z" && threads <= 1;
     return info;
+}
+
+/* Lit /proc/<pid>/stat ; champs par défaut si le processus n'existe pas ou si
+ * /proc est illisible. */
+inline ProcessInfo read_process(int pid)
+{
+    return read_process_stat("/proc/" + std::to_string(pid) + "/stat");
 }
 
 /* Vrai si le processus local <pid>, démarré à <start> (0 : inconnu), n'existe

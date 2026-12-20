@@ -32,6 +32,8 @@
 #include <fstream>
 #include <functional>
 #include <iostream>
+#include <mutex>
+#include <set>
 #include <string>
 #include <sys/mman.h>
 #include <sys/wait.h>
@@ -389,6 +391,83 @@ static void test_ownership_delivery()
               + std::to_string(made.load()) + " créés, " + std::to_string(got.load()) + " messages lus)");
 }
 
+// -- Rappel des messages jetés : sur le fil des behaviours ----------------------
+
+static void test_dropped_handler_thread()
+{
+    std::cout << "\n--- Messages jetés : rappel sur le fil des behaviours (RealExecutor) ---\n";
+    // État de l'agent sans verrou, écrit par le behaviour et par le rappel :
+    // s'ils tournaient sur deux fils, ThreadSanitizer le signalerait.
+    struct State {
+        long                         ticks = 0, calls = 0;
+        std::vector<std::string>     boxes;
+        std::thread::id              behaviour_thread;
+        std::set<std::thread::id>    handler_threads;
+    };
+    struct Tick : Behaviour {
+        State& st;
+        Tick(Agent* a, State& s) : Behaviour(a), st(s) { a->mailbox("d"); }   // boîte que personne ne lit
+        void action() override {
+            st.behaviour_thread = std::this_thread::get_id();
+            ++st.ticks;
+            st.boxes.clear();
+            block(std::chrono::microseconds(200));
+        }
+        bool done() override { return false; }
+    };
+    struct A : Agent {
+        State& st;
+        A(std::shared_ptr<ITransport> t, State& s) : st(s) { setAgentName("d"); setTransport(std::move(t)); }
+        void setup() override { addBehaviour(new Tick(this, st)); }
+    };
+
+    State st;
+    std::atomic<long> seen{0};
+    auto bus = std::make_shared<MockBus>();
+    A a(std::make_shared<MockTransport>(bus), st);
+    a.setUnclaimedLimit(2);
+    a.setDroppedHandler([&](const std::string& box, const ACLMessage&) {
+        st.handler_threads.insert(std::this_thread::get_id());
+        ++st.calls;
+        st.boxes.push_back(box);
+        ++seen;
+    });
+    RealExecutor ex;
+    ex.add(a);
+    a.setup();
+    std::thread th([&] { ex.run(); });
+    std::atomic<bool> stop{false};
+    std::mutex ids_m;
+    std::set<std::thread::id> pusher_ids;
+    std::vector<std::thread> pushers;
+    for (int i = 0; i < 2; ++i) pushers.emplace_back([&] {
+        { std::lock_guard<std::mutex> lk(ids_m); pusher_ids.insert(std::this_thread::get_id()); }
+        MockTransport out(bus);
+        ACLMessage m(ACLMessage::Performative::INFORM);
+        m.setSender(AgentIdentifier{"x"});
+        m.addReceiver(AgentIdentifier{"d"});
+        while (!stop) { out.send("d", m); std::this_thread::sleep_for(std::chrono::microseconds(100)); }
+    });
+    std::this_thread::sleep_for(500ms);
+    stop = true;
+    for (auto& p : pushers) p.join();
+    // Plus aucun rejet : l'agent finit de rappeler ceux qui sont notés.
+    const long dropped = static_cast<long>(a.droppedMessages());
+    for (int i = 0; i < 500 && seen < dropped; ++i) std::this_thread::sleep_for(10ms);
+    a.doDelete();
+    ex.stop();
+    th.join();
+
+    bool from_pusher = false;
+    for (const auto& id : st.handler_threads) from_pusher = from_pusher || pusher_ids.count(id) > 0;
+    check(dropped > 100 && st.calls == dropped,
+          "un rappel par message jeté (" + std::to_string(st.calls) + " rappels, "
+              + std::to_string(dropped) + " messages jetés)");
+    check(st.handler_threads.size() == 1 && *st.handler_threads.begin() == st.behaviour_thread && !from_pusher,
+          "le rappel s'exécute sur le fil des behaviours, jamais sur un fil qui livre");
+    check(st.ticks > 10, "le behaviour a tourné pendant ce temps");
+}
+
 // -- 7-8 : temps réel, dans ce processus --------------------------------------
 
 static void test_real()
@@ -580,6 +659,7 @@ int main()
     test_ownership();
     test_exception();
     test_ownership_delivery();
+    test_dropped_handler_thread();
     test_real();
     test_process_threads();
     std::cout << "\n=== " << g_ok << " OK, " << g_fail << " FAIL ===\n";

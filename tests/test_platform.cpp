@@ -22,11 +22,20 @@
 #include <thread>
 #include <chrono>
 
+#include <sys/socket.h>
+#include <sys/un.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
+#include <atomic>
+#include <cstring>
+#include <sstream>
+#include <vector>
+
+#include <gagent/fipa/Directory.hpp>
 #include <gagent/platform/AMSClient.hpp>
 #include <gagent/platform/DFClient.hpp>
+#include <gagent/platform/PlatformConfig.hpp>
 
 using namespace gagent::platform;
 
@@ -185,6 +194,156 @@ static void test_ams_liveness()
     ams.deregisterAgent("test-tenu-mort");
 }
 
+// -- Date de démarrage : reconnaître le processus inscrit ------------------------
+
+static void test_ams_start()
+{
+    std::cout << "\n-- AMS : date de démarrage du processus inscrit\n";
+    AMSClient ams;
+    const int me = static_cast<int>(::getpid());
+    ams.registerAgent("test-debut", me, "/acl_test_debut");
+    auto info = ams.lookup("test-debut");
+    CHECK(info && info->start != 0, "lookup donne la date de démarrage notée à l'inscription");
+    unsigned long long listed = 0;
+    for (const auto& a : ams.list())
+        if (a.name == "test-debut") listed = a.start;
+    CHECK(info && listed == info->start, "list donne la même");
+    if (info) {
+        using gagent::fipa::SignalTarget;
+        const std::string self = "/proc/" + std::to_string(me);
+        // Ce processus est bien celui inscrit, mais il n'attend pas le signal 64.
+        CHECK(gagent::fipa::checkSignalTarget(info->start, self + "/stat", self + "/status", 64)
+                  == SignalTarget::NotListening,
+              "vrai /proc : le processus inscrit est reconnu");
+        CHECK(gagent::fipa::checkSignalTarget(info->start + 1, self + "/stat", self + "/status", 64)
+                  == SignalTarget::PidReused,
+              "vrai /proc : une autre date de démarrage -> pid repris, pas de signal");
+    }
+    ams.deregisterAgent("test-debut");
+    ams.registerAgent("test-sans-debut", -1, "/acl_test_sans_debut");
+    info = ams.lookup("test-sans-debut");
+    CHECK(info && info->start == 0, "processus inconnu : date de démarrage 0");
+    ams.deregisterAgent("test-sans-debut");
+}
+
+// -- DEREGISTER <nom> failed <raison> : compatibilité ---------------------------
+
+// Une ligne envoyée telle quelle à l'AMS ; sa réponse (première ligne).
+static std::string ams_raw(const std::string& line)
+{
+    int fd = ::socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
+    struct sockaddr_un addr{};
+    addr.sun_family = AF_UNIX;
+    std::strncpy(addr.sun_path, PlatformConfig::ams_socket_path().c_str(), sizeof(addr.sun_path) - 1);
+    std::string out;
+    if (::connect(fd, reinterpret_cast<struct sockaddr*>(&addr), sizeof(addr)) == 0) {
+        const std::string l = line + "\n";
+        if (::send(fd, l.data(), l.size(), MSG_NOSIGNAL) > 0) {
+            char c;
+            while (::recv(fd, &c, 1, 0) == 1 && c != '\n') out += c;
+        }
+    }
+    ::close(fd);
+    return out;
+}
+
+static void test_deregister_words()
+{
+    std::cout << "\n-- AMS : DEREGISTER suivi d'autres mots\n";
+    AMSClient ams;
+    const int me = static_cast<int>(::getpid());
+
+    ams.registerAgent("test-panne", me, "/acl_test_panne");
+    CHECK(ams.deregisterFailed("test-panne", "capteur perdu") && !ams.lookup("test-panne"),
+          "DEREGISTER <nom> failed <raison> : agent retiré");
+
+    // Un mot que l'AMS ne connaît pas après le nom : un DEREGISTER simple,
+    // comme le lisait la version 3.7.0 (elle ne lisait que le nom).
+    ams.registerAgent("test-mot", me, "/acl_test_mot");
+    CHECK(ams_raw("DEREGISTER test-mot autre mot inconnu") == "OK" && !ams.lookup("test-mot"),
+          "DEREGISTER <nom> <mots inconnus> : traité comme DEREGISTER <nom>");
+
+    ams.registerAgent("test-seul", me, "/acl_test_seul");
+    CHECK(ams_raw("DEREGISTER test-seul failed") == "OK" && !ams.lookup("test-seul"),
+          "DEREGISTER <nom> failed, sans raison : agent retiré");
+    CHECK(ams_raw("DEREGISTER test-absent failed jamais inscrit") == "ERROR not_found",
+          "DEREGISTER d'un nom inconnu, avec raison : not_found, comme sans");
+
+    // La raison ne peut pas porter une seconde commande : une seule ligne part.
+    ams.registerAgent("test-ligne", me, "/acl_test_ligne");
+    ams.registerAgent("test-voisin", me, "/acl_test_voisin");
+    CHECK(ams.deregisterFailed("test-ligne", "erreur\nDEREGISTER test-voisin") && !ams.lookup("test-ligne")
+              && ams.lookup("test-voisin"),
+          "raison sur plusieurs lignes : une seule commande, le voisin reste inscrit");
+    ams.deregisterAgent("test-voisin");
+}
+
+// Un AMS qui lit ses commandes comme la version 3.7.0 : le mot DEREGISTER,
+// puis le nom, et rien d'autre de la ligne. Il sert les connexions de la
+// bibliothèque sur le socket d'une instance à lui.
+static void test_deregister_old_ams()
+{
+    std::cout << "\n-- AMS 3.7.0 simulé : DEREGISTER <nom> failed <raison>\n";
+    const char* before = std::getenv("GAGENT_INSTANCE");
+    const std::string saved = before ? before : "";
+    ::setenv("GAGENT_INSTANCE", ("old" + std::to_string(::getpid())).c_str(), 1);
+    const std::string path = PlatformConfig::ams_socket_path();
+
+    int srv = ::socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
+    struct sockaddr_un addr{};
+    addr.sun_family = AF_UNIX;
+    std::strncpy(addr.sun_path, path.c_str(), sizeof(addr.sun_path) - 1);
+    ::unlink(path.c_str());
+    const bool listening = ::bind(srv, reinterpret_cast<struct sockaddr*>(&addr), sizeof(addr)) == 0
+                        && ::listen(srv, 4) == 0;
+    CHECK(listening, "AMS simulé à l'écoute");
+
+    std::vector<std::string> lines, names;
+    std::atomic<bool> stop{false};
+    std::thread old_ams([&] {
+        while (!stop) {
+            int fd = ::accept(srv, nullptr, nullptr);
+            if (fd < 0) break;
+            std::string line;
+            char c;
+            while (::recv(fd, &c, 1, 0) == 1 && c != '\n') line += c;
+            if (line == "STOP") { ::close(fd); break; }
+            lines.push_back(line);
+            // La règle de la 3.7.0 : `ss >> cmd`, puis `ss >> name`.
+            std::istringstream ss(line);
+            std::string cmd, name;
+            ss >> cmd;
+            ss >> name;
+            const bool known = cmd == "DEREGISTER" && name == "vieux";
+            if (cmd == "DEREGISTER") names.push_back(name);
+            const std::string reply = known ? "OK\n" : "ERROR not_found\n";
+            (void)!::write(fd, reply.data(), reply.size());
+            ::close(fd);
+        }
+    });
+
+    bool ok = false, unknown = true;
+    if (listening) {
+        ok      = AMSClient().deregisterFailed("vieux", "capteur perdu\nDEREGISTER autre\tfin");
+        unknown = AMSClient().deregisterFailed("inconnu", "raison");
+        ams_raw("STOP");
+    } else {
+        ::shutdown(srv, SHUT_RDWR);
+    }
+    stop = true;
+    old_ams.join();
+    ::close(srv);
+    ::unlink(path.c_str());
+    if (before) ::setenv("GAGENT_INSTANCE", saved.c_str(), 1);
+    else        ::unsetenv("GAGENT_INSTANCE");
+
+    CHECK(ok && !unknown, "l'ancien AMS répond comme à DEREGISTER <nom>");
+    CHECK(lines.size() == 2 && names.size() == 2 && names[0] == "vieux" && names[1] == "inconnu",
+          "une ligne par commande ; l'ancien AMS y lit le nom, pas la raison");
+    CHECK(!lines.empty() && lines[0] == "DEREGISTER vieux failed capteur perdu DEREGISTER autre fin",
+          "ligne envoyée : DEREGISTER <nom> failed <raison sur une ligne>");
+}
+
 // -- Plateforme privée ----------------------------------------------------------
 
 static pid_t g_platform = -1;
@@ -303,8 +462,11 @@ int main()
 
     test_ams();
     test_ams_liveness();
+    test_ams_start();
+    test_deregister_words();
     test_df();
     stop_platform();
+    test_deregister_old_ams();
 
     std::cout << "\n-----------------------------\n";
     std::cout << "Résultat : " << passed << " OK, "

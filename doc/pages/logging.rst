@@ -143,6 +143,13 @@ inconnu), ``acl_unclaimed`` (message réclamé par aucun behaviour),
 ``async_start`` / ``async_end`` (``runAsync``), ``tick_overrun``,
 ``sim_livelock``.
 
+Événements ajoutés ensuite : ``expired_on_arrival`` (message ignoré par un
+participant parce qu'arrivé après son ``:reply-by`` ; champs ``agent``,
+``from``, ``conv``, ``perf``, ``reply_by``), ``request_expired`` (demande
+acceptée puis abandonnée à son échéance), ``signal_withheld`` (signal d'état
+non envoyé parce que ``/proc`` ne confirme pas le processus de l'agent ;
+champs ``agent``, ``pid``, ``state``, ``reason``).
+
 .. code-block:: json
 
    {"ts":"...","event":"acl_recv","to":"sensor","from":"monitor","perf":"subscribe","conv":"snp-monitor-75727","content":"temperature"}

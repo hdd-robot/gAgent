@@ -248,7 +248,8 @@ l'initiateur du Contract Net en tire
 le délai des offres, repris dans les CFP révisés. Chez les participants de
 Contract Net, Propose et Subscribe, un ``CFP``, une ``PROPOSE`` ou un
 ``SUBSCRIBE`` arrivé après son ``:reply-by`` est ignoré (sa réponse ne
-compterait plus) ; une offre différée de Propose, ou une tâche différée du
+compterait plus ; trace ``expired_on_arrival``, avec l'expéditeur et la
+conversation) ; une offre différée de Propose, ou une tâche différée du
 Contract Net, est abandonnée à l'échéance (``handleExpired()``). Un texte
 libre n'est pas appliqué.
 

@@ -715,8 +715,9 @@ Ce que font les protocoles quand l'échange ne suit pas le schéma :
   envoyée suffit. Le participant retient pour cela ses 256 dernières
   conversations.
 - **Message arrivé après son ``:reply-by``** : un ``CFP``, une ``PROPOSE``
-  ou un ``SUBSCRIBE`` en retard est ignoré, avec la trace
-  ``request_expired`` : celui qui l'a envoyé a déjà cessé d'attendre, une
+  ou un ``SUBSCRIBE`` en retard est ignoré, sans réponse, avec la trace
+  ``expired_on_arrival`` (champs ``agent``, ``from``, ``conv``, ``perf`` et
+  ``reply_by``) : celui qui l'a envoyé a déjà cessé d'attendre, une
   réponse arriverait dans une conversation close. Une demande déjà
   acceptée, elle, n'est pas abandonnée en silence : à l'échéance, le
   participant de Request, de Request-When et du Contract Net répond

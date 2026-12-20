@@ -177,7 +177,9 @@ private:
  * envoie à l'agent le signal de agentmanager suspend / wake (au serveur de
  * contrôle de sa machine s'il est sur un esclave), puis note l'état.
  * L'état d'un agent dont le processus est inconnu ne peut pas changer ;
- * waiting ne se demande pas à un agent d'une autre machine.
+ * waiting ne se demande pas à un agent d'une autre machine. Le signal ne
+ * part que si /proc confirme que le pid est encore celui de l'agent inscrit
+ * (checkSignalTarget()) ; sinon l'agent est retiré de l'AMS et du DF.
  */
 class PlatformAmsDirectory : public AmsDirectory {
 public:
@@ -194,10 +196,36 @@ public:
  * `/proc/<pid>/status`) attend le signal `sig` : il l'attrape ou le bloque.
  * C'est le cas d'un agent gAgent, qui écoute ses signaux d'état ; pour tout
  * autre processus, un signal temps réel le tuerait. Si le fichier est
- * illisible ou ne donne pas les masques, la réponse est vrai : le pid inscrit
- * à l'AMS fait foi, comme avant ce contrôle.
+ * illisible ou ne donne pas les masques, la réponse est faux : sans
+ * confirmation, pas de signal.
  */
 bool signalExpected(const std::string& status_path, int sig);
+
+/** Ce que /proc dit du processus auquel un signal d'état est destiné. */
+enum class SignalTarget {
+    Confirmed,     ///< même processus qu'à l'inscription, et il attend le signal
+    NotListening,  ///< même processus, mais il n'attend pas ce signal
+    PidReused,     ///< le pid est tenu par un autre processus que celui inscrit
+    Unverified     ///< /proc illisible, ou date de démarrage inconnue à l'inscription
+};
+
+/**
+ * Décide si un signal d'état peut partir vers un processus local. Le signal
+ * n'est envoyé que pour `Confirmed`.
+ *
+ * `registered_start` est la date de démarrage notée à l'inscription
+ * (`platform::AgentInfo::start`) ; `stat_path` et `status_path` ont la forme
+ * de `/proc/<pid>/stat` et `/proc/<pid>/status`. Le pid seul ne prouve rien :
+ * après la mort de l'agent, il peut être repris par un autre processus. Pour
+ * `PidReused` et `Unverified`, PlatformAmsDirectory n'envoie rien, écrit la
+ * trace `signal_withheld` et retire l'agent de l'AMS et du DF ; pour
+ * `NotListening`, le changement d'état est refusé et l'inscription reste.
+ */
+SignalTarget checkSignalTarget(unsigned long long registered_start, const std::string& stat_path,
+                               const std::string& status_path, int sig);
+
+/** `confirmed`, `not-listening`, `pid-reused` ou `pid-unverified`. */
+const char* toString(SignalTarget target);
 
 } // namespace fipa
 } // namespace gagent

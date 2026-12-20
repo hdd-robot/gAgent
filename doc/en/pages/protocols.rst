@@ -719,8 +719,9 @@ What the protocols do when the exchange does not follow the diagram:
   reply already sent is enough. The participant remembers its last 256
   conversations for this.
 - **Message that arrives after its ``:reply-by``**: a late ``CFP``,
-  ``PROPOSE`` or ``SUBSCRIBE`` is ignored, with the ``request_expired``
-  trace: its sender has already stopped waiting, a reply would reach a
+  ``PROPOSE`` or ``SUBSCRIBE`` is ignored, without a reply, with the
+  ``expired_on_arrival`` trace (fields ``agent``, ``from``, ``conv``,
+  ``perf`` and ``reply_by``): its sender has already stopped waiting, a reply would reach a
   closed conversation. A request already accepted, however, is not dropped
   silently: at the deadline, the participant of Request, Request-When and
   Contract Net answers ``FAILURE``, ``(expired)`` (``handleExpired()``). A

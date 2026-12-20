@@ -530,17 +530,55 @@ static void test_dead_subscriber()
     same(text(erin_news), "1002 gina ", "abonné au nom global, inscrit sous son nom court : gardé");
     same(text(frank_news), "1002 gina ", "abonné d'une autre plateforme : gardé");
 
-    // Contrôle d'un pid avant un signal d'état : sans /proc lisible, le pid
-    // inscrit à l'AMS fait foi (le signal part) ; avec, il faut que le
-    // processus attende ce signal.
-    const std::string status = "/tmp/gagent-test-status-" + std::to_string(::getpid());
-    { std::ofstream f(status); f << "Name:\tagent\nSigBlk:\t0000000000000000\nSigCgt:\t0000000400000000\n"; }
+    // Contrôle d'un pid avant un signal d'état : le signal ne part que si
+    // /proc confirme que le pid est encore celui du processus inscrit (même
+    // date de démarrage) et que ce processus attend le signal.
+    const std::string base   = "/tmp/gagent-test-proc-" + std::to_string(::getpid());
+    const std::string status = base + "-status", stat = base + "-stat";
+    // Champ 22 de /proc/<pid>/stat : la date de démarrage. Le nom du
+    // processus (entre parenthèses) peut contenir des espaces.
+    auto write_stat = [&](unsigned long long start) {
+        std::ofstream f(stat);
+        f << "4242 (mon agent) S 1 4242 4242 0 -1 4194304 100 0 0 0 1 2 0 0 20 0 3 0 " << start
+          << " 1000000 200 18446744073709551615\n";
+    };
+    auto write_status = [&](const std::string& masks) {
+        std::ofstream f(status);
+        f << "Name:\tagent\n" << masks;
+    };
+    const std::string listening = "SigBlk:\t0000000000000000\nSigCgt:\t0000000400000000\n";   // signal 35
+    using fipa::SignalTarget;
+
+    write_status(listening);
     check(fipa::signalExpected(status, 35) && !fipa::signalExpected(status, 36),
           "/proc lisible : seul un signal attendu par le processus est envoyé");
-    { std::ofstream f(status); f << "Name:\tagent\n"; }
-    check(fipa::signalExpected(status, 36), "état sans masques de signaux : le pid inscrit fait foi");
+    write_stat(777);
+    check(fipa::checkSignalTarget(777, stat, status, 35) == SignalTarget::Confirmed,
+          "/proc confirme (même date de démarrage, signal attendu) : le signal part");
+    check(fipa::checkSignalTarget(777, stat, status, 36) == SignalTarget::NotListening,
+          "même processus qui n'attend pas ce signal : refusé, l'inscription reste");
+    write_stat(990);
+    check(fipa::checkSignalTarget(777, stat, status, 35) == SignalTarget::PidReused,
+          "pid repris par un autre processus (autre date de démarrage) : pas de signal, même s'il l'attend");
+    check(fipa::checkSignalTarget(0, stat, status, 35) == SignalTarget::Unverified,
+          "date de démarrage inconnue à l'inscription : rien n'est confirmé, pas de signal");
+    write_stat(777);
+    write_status("");
+    check(!fipa::signalExpected(status, 35)
+              && fipa::checkSignalTarget(777, stat, status, 35) == SignalTarget::Unverified,
+          "état sans masques de signaux : pas de signal");
     ::unlink(status.c_str());
-    check(fipa::signalExpected(status, 36), "/proc illisible : le pid inscrit fait foi, rien n'est refusé");
+    ::unlink(stat.c_str());
+    check(!fipa::signalExpected(status, 35)
+              && fipa::checkSignalTarget(777, stat, status, 35) == SignalTarget::Unverified,
+          "/proc illisible : pas de signal");
+    write_status(listening);
+    check(fipa::checkSignalTarget(777, stat, status, 35) == SignalTarget::Unverified,
+          "date de démarrage illisible : pas de signal, même si le processus l'attend");
+    ::unlink(status.c_str());
+    check(std::string(fipa::toString(SignalTarget::PidReused)) == "pid-reused"
+              && std::string(fipa::toString(SignalTarget::Unverified)) == "pid-unverified",
+          "raison écrite dans la trace signal_withheld");
 }
 
 // -- AMS -----------------------------------------------------------------------------

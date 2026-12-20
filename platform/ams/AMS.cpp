@@ -59,8 +59,12 @@ void AMS::handle_client(int fd, const std::string& peer_ip)
         // slave_ip optionnel dans la commande (priorité sur peer_ip)
         std::string slave_ip;
         ss >> slave_ip;
+        // Après slave_ip, facultative : la date de démarrage du processus,
+        // lue par l'agent sur sa machine (ici, /proc n'est pas le sien).
+        unsigned long long start = 0;
+        ss >> start;
         if (slave_ip.empty() && !peer_ip.empty()) slave_ip = peer_ip;
-        AgentRecord rec{name, address, pid, "active", slave_ip};
+        AgentRecord rec{name, address, pid, "active", slave_ip, start};
         write_str(fd, registerAgent(rec) ? "OK\n" : "ERROR already_registered\n");
 
     } else if (cmd == "DEREGISTER") {
@@ -84,7 +88,7 @@ void AMS::handle_client(int fd, const std::string& peer_ip)
             write_str(fd, "OK " + rec->name + " "
                       + std::to_string(rec->pid) + " "
                       + rec->address + " " + rec->state
-                      + " " + slave + "\n");
+                      + " " + slave + " " + std::to_string(rec->start) + "\n");
         } else {
             write_str(fd, "ERROR not_found\n");
         }
@@ -103,7 +107,7 @@ void AMS::handle_client(int fd, const std::string& peer_ip)
             std::string slave = r.slave_ip.empty() ? "-" : r.slave_ip;
             resp += r.name + " " + std::to_string(r.pid)
                   + " " + r.address + " " + r.state
-                  + " " + slave + "\n";
+                  + " " + slave + " " + std::to_string(r.start) + "\n";
         }
         write_str(fd, resp);
 
@@ -136,8 +140,12 @@ void AMS::handle_client(int fd, const std::string& peer_ip)
         ss >> name >> pid >> address;
         std::string slave_ip;
         ss >> slave_ip;
+        // Après slave_ip, facultative : la date de démarrage du processus,
+        // lue par l'agent sur sa machine (ici, /proc n'est pas le sien).
+        unsigned long long start = 0;
+        ss >> start;
         if (slave_ip.empty() && !peer_ip.empty()) slave_ip = peer_ip;
-        AgentRecord rec{name, address, pid, "active", slave_ip};
+        AgentRecord rec{name, address, pid, "active", slave_ip, start};
         write_str(fd, registerEndpoint(rec) ? "OK\n" : "ERROR name_taken\n");
 
     } else if (cmd == "REGISTER_SLAVE") {
