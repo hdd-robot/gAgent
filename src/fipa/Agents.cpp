@@ -69,7 +69,7 @@ ACLMessage errorReply(const ACLMessage& req, const std::string& me, const sl::No
     const Performative p = e.kind == Error::Kind::Refuse  ? Performative::REFUSE
                          : e.kind == Error::Kind::Failure ? Performative::FAILURE
                          : Performative::NOT_UNDERSTOOD;
-    LOG_JSON_WARNING("fipa_error", {"agent", me}, {"from", req.getSender().name}, {"reason", e.toString()});
+    LOG_JSON_WARNING("fipa_error", {"subject", me}, {"from", req.getSender().name}, {"reason", e.toString()});
     return replyTo(req, p, me, errorContent(subject, e));
 }
 
@@ -269,7 +269,7 @@ public:
             for (const auto& r : toRows(d)) ok = s_->directory->put(r, ttl) && ok;
         }
         s_->touch();
-        LOG_JSON("fipa_df", {"agent", my_name_}, {"function", f}, {"about", d.name.name},
+        LOG_JSON("fipa_df", {"subject", my_name_}, {"function", f}, {"about", d.name.name},
                  {"from", req.getSender().name}, {"ok", ok});
         if (!ok)
             return errorReply(req, my_name_, &act,
@@ -415,7 +415,7 @@ private:
                 [&](const platform::AgentInfo& a) { return a.name == local; });
         });
         if (before != subs_.size())
-            LOG_JSON("fipa_df", {"agent", me_}, {"function", "unsubscribe-dead"},
+            LOG_JSON("fipa_df", {"subject", me_}, {"function", "unsubscribe-dead"},
                      {"count", before - subs_.size()});
     }
 
@@ -568,7 +568,7 @@ public:
             if (!d.state.empty()) ok = directory_->setState(*known, d.state);
             if (!d.ownership.empty()) owners_[d.name.name] = d.ownership;
         }
-        LOG_JSON("fipa_ams", {"agent", my_name_}, {"function", f}, {"about", d.name.name},
+        LOG_JSON("fipa_ams", {"subject", my_name_}, {"function", f}, {"about", d.name.name},
                  {"from", req.getSender().name}, {"ok", ok});
         if (!ok) return answer(Error::failure("internal-error", {"écriture refusée par le registre"}));
         return replyTo(req, Performative::INFORM, my_name_, doneContent(act));

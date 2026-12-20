@@ -302,7 +302,10 @@ environment variables, set the timeout:
    addBehaviour(new PythonBehaviour(this, "planner", cfg));
 
 The script receives the agent's environment, completed by ``cfg.env``
-(``cfg.clear_env = true``: only ``cfg.env`` and ``PATH``).
+(``cfg.clear_env = true``: only ``cfg.env`` and ``PATH``). The value of a
+variable of ``cfg.env`` whose name contains ``KEY``, ``TOKEN``, ``SECRET``
+or ``PASSWORD`` is replaced by ``***`` in the logs (see "Secrets",
+:doc:`logging`).
 ``PythonBehaviour`` with a real script is refused in simulation (not
 deterministic); it is accepted there in **replay** (next section).
 
@@ -670,6 +673,11 @@ LLM, a text comes back. This helps when a single agent talks to the LLM.
    q.system = "Be concise.";
    q.prompt = "Summarise this plan: ...";
    std::string answer = model.complete(q);    // llm::LlmError on failure
+
+``cfg.env`` adds variables to the environment of the script (an API key,
+for instance). The value of those whose name contains ``KEY``, ``TOKEN``,
+``SECRET`` or ``PASSWORD`` is replaced by ``***`` in the logs, from the
+construction of the ``PythonModel`` (see "Secrets", :doc:`logging`).
 
 The **cassette** records each answer under its label, then replays it exactly,
 with no network and no cost:

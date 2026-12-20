@@ -124,6 +124,8 @@ PythonModel::PythonModel(PythonModelConfig config) : cfg_(std::move(config))
 {
     if (cfg_.provider.empty())
         throw std::invalid_argument("PythonModel : fournisseur manquant");
+    // Une clé confiée au script ne doit pas finir dans un journal.
+    Logger::hideSecretVariables(cfg_.env);
 }
 
 std::string PythonModel::complete(const TextRequest& request)

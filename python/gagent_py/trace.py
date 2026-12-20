@@ -96,11 +96,38 @@ def load(paths: Iterable[str]) -> Tuple[List[List[Event]], int]:
     return list(streams.values()), bad
 
 
+def _msg(ev: Event) -> Optional[str]:
+    """L'identifiant de message de la ligne ; None s'il manque ou n'est pas un texte."""
+    msg = ev.get("msg")
+    return msg if isinstance(msg, str) and msg else None
+
+
 def _public(ev: Event) -> Event:
     return {k: v for k, v in ev.items() if not k.startswith("_")}
 
 
 # -- Fusion --------------------------------------------------------------------
+
+def _before(a: Event, ia: int, b: Event, ib: int) -> bool:
+    """
+    Vrai si la ligne a (du flux ia) passe avant la ligne b (du flux ib). À
+    la même milliseconde, l'horloge monotone départage deux processus d'une
+    même machine, puis le numéro de ligne, puis l'ordre des fichiers.
+    """
+    if a["_t"] != b["_t"]:
+        return a["_t"] < b["_t"]
+    ma, mb = a.get("mono_us"), b.get("mono_us")
+    if _is_int(ma) and _is_int(mb) and ma != mb:
+        return ma < mb
+    sa, sb = a.get("seq"), b.get("seq")
+    if _is_int(sa) and _is_int(sb) and sa != sb:
+        return sa < sb
+    return ia < ib
+
+
+def _is_int(v: Any) -> bool:
+    return isinstance(v, int) and not isinstance(v, bool)
+
 
 def merge(streams: List[List[Event]]) -> List[Event]:
     """
@@ -108,8 +135,8 @@ def merge(streams: List[List[Event]]) -> List[Event]:
     gardé, et une réception ne passe jamais avant l'envoi du même message
     (champ msg), même si deux horloges ne sont pas d'accord.
     """
-    sent_in_logs = {ev["msg"] for s in streams for ev in s
-                    if ev.get("event") == "acl_send" and ev.get("msg")}
+    sent_in_logs = {_msg(ev) for s in streams for ev in s
+                    if ev.get("event") == "acl_send" and _msg(ev)}
     heads = [0] * len(streams)
     emitted = set()
     out: List[Event] = []
@@ -120,19 +147,18 @@ def merge(streams: List[List[Event]]) -> List[Event]:
             if heads[i] >= len(s):
                 continue
             ev = s[heads[i]]
-            waits = (ev.get("event") == "acl_recv" and ev.get("msg") in sent_in_logs
-                     and ev.get("msg") not in emitted)
-            key = (ev["_t"], i)
+            waits = (ev.get("event") == "acl_recv" and _msg(ev) in sent_in_logs
+                     and _msg(ev) not in emitted)
             if waits:
-                if blocked is None or key < blocked[0]:
-                    blocked = (key, i)
-            elif best is None or key < best[0]:
-                best = (key, i)
-        i = (best or blocked)[1]
+                if blocked is None or _before(ev, i, streams[blocked][heads[blocked]], blocked):
+                    blocked = i
+            elif best is None or _before(ev, i, streams[best][heads[best]], best):
+                best = i
+        i = best if best is not None else blocked
         ev = streams[i][heads[i]]
         heads[i] += 1
-        if ev.get("event") == "acl_send" and ev.get("msg"):
-            emitted.add(ev["msg"])
+        if ev.get("event") == "acl_send" and _msg(ev):
+            emitted.add(_msg(ev))
         out.append(ev)
     return out
 
@@ -181,9 +207,9 @@ def describe(ev: Event, full: bool = False) -> str:
 
 def conversation(events: List[Event], conv: str) -> List[Event]:
     """Les lignes d'une conversation, et celles qui parlent de ses messages."""
-    ids = {ev["msg"] for ev in events if ev.get("conv") == conv and ev.get("msg")}
+    ids = {_msg(ev) for ev in events if ev.get("conv") == conv and _msg(ev)}
     return [ev for ev in events
-            if ev.get("conv") == conv or (ev.get("msg") and ev["msg"] in ids)]
+            if ev.get("conv") == conv or (_msg(ev) and _msg(ev) in ids)]
 
 
 # -- Vérifications -------------------------------------------------------------
@@ -192,7 +218,7 @@ def check(events: List[Event]) -> Dict[str, List[Event]]:
     """
     Ce qui s'est mal passé, par rubrique :
       unreceived       envoi (acl_send) dont le message n'a été ni reçu ni jeté
-      unanswered       demande reçue ou non, restée sans aucune réponse
+      unanswered       demande, reçue ou non, à laquelle son destinataire n'a pas répondu
       dropped          acl_drop
       exceptions       behaviour_exception
       signal_withheld  signal non envoyé
@@ -201,18 +227,18 @@ def check(events: List[Event]) -> Dict[str, List[Event]]:
     received: Dict[str, int] = {}
     dropped_ids = set()
     for ev in events:
-        if ev.get("msg"):
+        if _msg(ev):
             if ev.get("event") == "acl_recv":
-                received[ev["msg"]] = received.get(ev["msg"], 0) + 1
+                received[_msg(ev)] = received.get(_msg(ev), 0) + 1
             elif ev.get("event") == "acl_drop":
-                dropped_ids.add(ev["msg"])
+                dropped_ids.add(_msg(ev))
 
     found: Dict[str, List[Event]] = {k: [] for k in (
         "unreceived", "unanswered", "dropped", "exceptions", "signal_withheld", "errors")}
 
     sends = [(i, ev) for i, ev in enumerate(events) if ev.get("event") == "acl_send"]
     for _, ev in sends:
-        msg = ev.get("msg")
+        msg = _msg(ev)
         if not msg or msg in dropped_ids:
             continue
         if received.get(msg, 0) > 0:
@@ -226,10 +252,15 @@ def check(events: List[Event]) -> Dict[str, List[Event]]:
         conv, tag = ev.get("conv"), ev.get("reply_with")
         if not conv and not tag:
             continue          # rien ne relierait une réponse à cette demande
-        asker = ev.get("from")
+        asker, asked = ev.get("from"), ev.get("to")
         answered = False
         for j, other in sends:
             if j <= i or other.get("from") == asker:
+                continue
+            # Seule une réponse de celui à qui la demande était adressée
+            # compte : un autre participant de la conversation ne répond pas
+            # à sa place.
+            if asked and other.get("from") != asked:
                 continue
             if (conv and other.get("conv") == conv) or (tag and other.get("in_reply_to") == tag):
                 answered = True
@@ -266,11 +297,11 @@ def _arrows(events: List[Event]) -> Tuple[List[str], List[Tuple[str, str, str, s
     """Les participants, dans l'ordre d'apparition, et les flèches (de, à, texte, sort)."""
     fate: Dict[str, str] = {}
     for ev in events:
-        if ev.get("msg"):
+        if _msg(ev):
             if ev.get("event") == "acl_recv":
-                fate[ev["msg"]] = "ok"
+                fate[_msg(ev)] = "ok"
             elif ev.get("event") == "acl_drop":
-                fate.setdefault(ev["msg"], "drop")
+                fate.setdefault(_msg(ev), "drop")
     names: List[str] = []
     arrows = []
     for ev in events:
@@ -281,9 +312,26 @@ def _arrows(events: List[Event]) -> Tuple[List[str], List[Tuple[str, str, str, s
             if n not in names:
                 names.append(n)
         # Sans identifiant (ancienne trace), le sort du message est inconnu.
-        how = fate.get(ev["msg"], "lost") if ev.get("msg") else "ok"
+        how = fate.get(_msg(ev), "lost") if _msg(ev) else "ok"
         arrows.append((a, b, str(ev.get("perf", "")), how))
     return names, arrows
+
+
+def _mermaid(text: str) -> str:
+    """
+    Un texte pour Mermaid : tout caractère qui pourrait y avoir un sens
+    (guillemet, deux-points, point-virgule, dièse, retour à la ligne...) est
+    écrit par son code, "#34;" pour un guillemet.
+    """
+    out = []
+    for ch in text:
+        if ch.isalnum() or ch in " _.@-/":
+            out.append(ch)
+        elif ch in "\r\n\t":
+            out.append(" ")
+        else:
+            out.append("#%d;" % ord(ch))
+    return "".join(out) or "?"
 
 
 def sequence(events: List[Event], fmt: str = "text") -> str:
@@ -293,11 +341,11 @@ def sequence(events: List[Event], fmt: str = "text") -> str:
         ident = {n: "p%d" % i for i, n in enumerate(names)}
         lines = ["sequenceDiagram"]
         for n in names:
-            lines.append('    participant %s as %s' % (ident[n], n.replace('"', "'")))
+            lines.append("    participant %s as %s" % (ident[n], _mermaid(n)))
         for a, b, label, how in arrows:
             arrow = "->>" if how == "ok" else "--x"
             note = {"ok": "", "drop": " (jeté)", "lost": " (jamais reçu)"}[how]
-            lines.append("    %s%s%s: %s%s" % (ident[a], arrow, ident[b], label, note))
+            lines.append("    %s%s%s: %s%s" % (ident[a], arrow, ident[b], _mermaid(label), note))
         return "\n".join(lines) + "\n"
 
     if not names:

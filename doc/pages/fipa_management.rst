@@ -356,6 +356,12 @@ suspendu ni réveillé par l'AMS : la demande le retire des annuaires, son
 processus n'est pas touché, et il peut se réinscrire. Mieux vaut cela qu'un
 signal envoyé à un processus inconnu.
 
+Le processus est d'abord tenu par un descripteur (``pidfd_open``, Linux
+5.3), puis vérifié dans ``/proc``, et le signal part par ce descripteur
+(``pidfd_send_signal``) : si le pid est repris entre la vérification et
+l'envoi, le nouveau processus ne reçoit rien. Sur un noyau sans pidfd, le
+signal part par le numéro du processus.
+
 ``agentmanager suspend``, ``wake`` et ``kill``, et le serveur de contrôle
 d'un esclave, appliquent la même règle par la même fonction
 (``fipa::sendAgentSignal()``) : voir :doc:`platform`.

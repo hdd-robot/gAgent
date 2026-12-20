@@ -411,7 +411,7 @@ private:
             const ACLMessage proposal = std::move(p->second);
             pending_.erase(p);
             remember(conv, Status::Rejected);
-            LOG_JSON_WARNING("request_expired", {"agent", my_name_},
+            LOG_JSON_WARNING("request_expired", {"subject", my_name_},
                      {"from", proposal.getSender().name}, {"conv", conv});
             handleExpired(proposal);
         }

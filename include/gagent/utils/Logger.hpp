@@ -20,8 +20,10 @@
  *   vt_us    virtual microseconds - only under a VirtualClock (simulation)
  *   mono_us  monotonic clock, microseconds - not under a VirtualClock
  *   seq      line counter of the process (restarts when a sink is installed)
- *   agent    agent the line is about: the event's "agent" field, else the
- *            agent of the process (setAgent()) - absent when unknown
+ *   agent    agent that writes the line: the agent of the process
+ *            (setAgent()) - absent when the process has none (the program
+ *            that starts the agents, a simulation). The agent an event is
+ *            about is in its "subject" field.
  *   pid      process id - not under a VirtualClock
  *   level    debug | info | warning | error | critical
  *   event    event name
@@ -46,6 +48,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <initializer_list>
+#include <map>
 #include <atomic>
 #include <type_traits>
 #include <utility>
@@ -87,23 +90,26 @@ public:
     template <class T,
               std::enable_if_t<std::is_same<T, bool>::value, int> = 0>
     LogField(const char* key, T value)
-        : key_(key), value_(value ? "true" : "false"), raw_(true) {}
+        : key_(key), value_(value ? "true" : "false"), kind_(Kind::Literal) {}
 
     template <class T,
               std::enable_if_t<std::is_integral<T>::value &&
                                !std::is_same<T, bool>::value, int> = 0>
     LogField(const char* key, T value)
-        : key_(key), value_(std::to_string(value)), raw_(true) {}
+        : key_(key), value_(std::to_string(value)), kind_(Kind::Literal) {}
 
     template <class T,
               std::enable_if_t<std::is_floating_point<T>::value, int> = 0>
     LogField(const char* key, T value)
-        : key_(key), value_(number(static_cast<double>(value))), raw_(true) {}
+        : key_(key), value_(number(static_cast<double>(value))), kind_(Kind::Literal) {}
 
-    /** A value that is already JSON (object, array, number...), written as is. */
+    /**
+     * A value that is already JSON (object, array, number...). A text that
+     * is not valid JSON is written as a text value instead.
+     */
     static LogField raw(const char* key, std::string json) {
         LogField f(key, std::move(json));
-        f.raw_ = true;
+        f.kind_ = Kind::Json;
         return f;
     }
 
@@ -119,8 +125,10 @@ public:
 
     const char*        key()   const { return key_.c_str(); }
     const std::string& value() const { return value_; }
-    /** True when the value is written without quotes. */
-    bool               isRaw() const { return raw_; }
+    /** True when the value is not a text: a number, a boolean or JSON. */
+    bool               isRaw() const { return kind_ != Kind::Text; }
+    /** True when the value was given by raw(). */
+    bool               isJson() const { return kind_ == Kind::Json; }
     /** True when the field is to be left out of the line. */
     bool               skipped() const { return skip_empty_ && value_.empty(); }
 
@@ -130,7 +138,9 @@ private:
 
     std::string key_;
     std::string value_;
-    bool        raw_ = false;
+    enum class Kind { Text, Literal, Json };
+
+    Kind        kind_ = Kind::Text;
     bool        skip_empty_ = false;
 };
 
@@ -197,15 +207,19 @@ public:
     bool jsonEnabled() const { return jsonActive(); }
 
     /**
-     * Same, without building the singleton: what LOG_JSON tests before it
-     * computes any field.
+     * Same: what LOG_JSON tests before it computes any field. The
+     * environment (GAGENT_LOG_DIR, GAGENT_LOG) is read at the first call, so
+     * a setenv() at the start of main() is taken into account.
      */
-    static bool jsonActive() { return json_active_.load(std::memory_order_relaxed); }
+    static bool jsonActive() {
+        const int state = json_state_.load(std::memory_order_relaxed);
+        return state == 0 ? resolveJsonState() : state == 2;
+    }
 
     /**
      * Name of the agent this process runs (called by Agent at start). It goes
-     * in the "agent" field of the lines that name no agent, and in the file
-     * name in directory mode. Empty: no agent.
+     * in the "agent" field of every line, and in the file name in directory
+     * mode. Empty: no agent.
      */
     static void setAgent(const std::string& name);
 
@@ -223,12 +237,27 @@ public:
 
     /**
      * Declare a value that must never be written (key, token, password).
-     * From now on, wherever it appears in a text line or in a value of a
-     * JSON line, it is replaced by "***". Nothing is searched for
-     * automatically: only declared values are hidden. An empty value is
-     * ignored.
+     * From now on, wherever it appears in a text line or in a text of a
+     * JSON line (a text value, or a text inside a raw() value), it is
+     * replaced by "***". Numbers and booleans are never changed. Only
+     * declared values are hidden (PythonBehaviour and llm::PythonModel
+     * declare the values of their configuration's env: see
+     * hideSecretVariables()). An empty value is ignored.
      */
     static void hideSecret(const std::string& value);
+
+    /**
+     * True when a variable of this name holds a secret: the name contains
+     * KEY, TOKEN, SECRET or PASSWORD, in upper or lower case.
+     */
+    static bool isSecretName(const std::string& name);
+
+    /**
+     * hideSecret() for the value of every variable of `variables` whose
+     * name isSecretName(). What PythonBehaviour and llm::PythonModel do
+     * with the environment given to their script.
+     */
+    static void hideSecretVariables(const std::map<std::string, std::string>& variables);
 
     /** Forget every value declared with hideSecret(). */
     static void clearSecrets();
@@ -268,8 +297,8 @@ public:
      *   });
      *
      * A field named like an envelope or context field is written with a
-     * leading underscore ("_pid"), except "agent", which takes the place of
-     * the envelope's.
+     * leading underscore ("_pid"); a name already in the line gets a number
+     * ("size_2"). A line never has the same name twice.
      *
      * Prefer the LOG_JSON macro: it does not compute the fields when JSON
      * is not active.
@@ -291,7 +320,11 @@ private:
 
     struct Json;   // JSON destination and state (Logger.cpp)
 
-    static std::atomic<bool> json_active_;
+    /** First LOG_JSON of the process: builds the logger, which reads the environment. */
+    static bool resolveJsonState();
+
+    // 0: environment not read yet, 1: JSON inactive, 2: JSON active
+    static std::atomic<int> json_state_;
 
     std::mutex    mutex_;
     LogLevel      min_level_;

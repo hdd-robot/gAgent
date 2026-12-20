@@ -8,10 +8,13 @@
 #include <netinet/in.h>
 #include <signal.h>
 #include <sys/socket.h>
+#include <sys/syscall.h>
 #include <unistd.h>
 
 #include <algorithm>
+#include <cerrno>
 #include <cstdlib>
+#include <cstring>
 #include <fstream>
 #include <optional>
 #include <string>
@@ -519,6 +522,47 @@ const char* signalState(int sig)
          : "active";
 }
 
+/**
+ * Descripteur du processus `pid` (pidfd_open, Linux 5.3) : il désigne ce
+ * processus et lui seul, même si son numéro est repris ensuite. -1 sans
+ * pidfd (noyau ancien, appel interdit) ou si le processus n'existe plus ;
+ * `*unsupported` dit lequel des deux.
+ */
+int openProcess(pid_t pid, bool* unsupported)
+{
+    *unsupported = false;
+#ifdef SYS_pidfd_open
+    const int fd = static_cast<int>(::syscall(SYS_pidfd_open, pid, 0));
+    if (fd < 0 && errno != ESRCH) *unsupported = true;   // ENOSYS, EPERM (bac à sable)...
+    return fd;
+#else
+    *unsupported = true;
+    return -1;
+#endif
+}
+
+/** Envoie `sig` au processus de `fd`, comme sigqueue() avec la valeur 0. */
+bool signalProcess(int fd, int sig, bool* unsupported)
+{
+    *unsupported = false;
+#ifdef SYS_pidfd_send_signal
+    siginfo_t info;
+    std::memset(&info, 0, sizeof(info));
+    info.si_signo = sig;
+    info.si_code  = SI_QUEUE;
+    info.si_pid   = ::getpid();
+    info.si_uid   = ::getuid();
+    info.si_value.sival_int = 0;
+    if (::syscall(SYS_pidfd_send_signal, fd, sig, &info, 0) == 0) return true;
+    if (errno == ENOSYS) *unsupported = true;
+    return false;
+#else
+    (void)fd; (void)sig;
+    *unsupported = true;
+    return false;
+#endif
+}
+
 } // namespace
 
 SignalOutcome sendAgentSignal(const platform::AgentInfo& agent, int sig)
@@ -528,16 +572,30 @@ SignalOutcome sendAgentSignal(const platform::AgentInfo& agent, int sig)
         out.target = SignalTarget::NotListening;
         return out;
     }
+    // Le processus est d'abord tenu par un descripteur, puis vérifié dans
+    // /proc, puis signalé par ce descripteur : si le pid est repris entre la
+    // vérification et l'envoi, le signal ne peut plus partir vers un autre
+    // processus. Sans pidfd, le signal part par le numéro, comme avant.
+    bool no_pidfd = false;
+    const int fd = openProcess(agent.pid, &no_pidfd);
+    struct Closer { int fd; ~Closer() { if (fd >= 0) ::close(fd); } } closer{fd};
+
     out.target = signalTarget(agent, sig);
     if (out.withheld()) {
         // Le signal irait peut-être à un autre processus.
-        LOG_JSON_WARNING("signal_withheld", {"agent", agent.name}, {"target_pid", agent.pid},
+        LOG_JSON_WARNING("signal_withheld", {"subject", agent.name}, {"target_pid", agent.pid},
                  {"state", signalState(sig)}, {"reason", toString(out.target)});
         return out;
     }
     // Un processus reconnu qui n'écoute pas ce signal : un signal temps réel
     // le tuerait. C'est ce que demande SIG_AGENT_DELETE, et lui seul.
     if (out.target == SignalTarget::NotListening && sig != SIG_AGENT_DELETE) return out;
+    if (fd >= 0) {
+        out.sent = signalProcess(fd, sig, &no_pidfd);
+        if (!no_pidfd) return out;
+    } else if (!no_pidfd) {
+        return out;                                  // le processus a disparu entre-temps
+    }
     union sigval value;
     value.sival_int = 0;
     out.sent = ::sigqueue(agent.pid, sig, value) == 0;

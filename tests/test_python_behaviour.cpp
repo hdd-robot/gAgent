@@ -28,6 +28,7 @@
 #include <chrono>
 #include <cstdlib>
 #include <filesystem>
+#include <fstream>
 #include <iostream>
 #include <memory>
 #include <sstream>
@@ -258,6 +259,62 @@ static void test_crash()
           "tracé (python_exit, inattendu)");
 }
 
+// -- 8. Secrets de Config::env -------------------------------------------------
+
+static void test_env_secrets()
+{
+    std::cout << "\n--- 8. Secrets de l'environnement du script ---\n";
+    check(Logger::isSecretName("OPENAI_API_KEY") && Logger::isSecretName("hf_token") &&
+          Logger::isSecretName("Client_Secret") && Logger::isSecretName("DB_PASSWORD") &&
+          !Logger::isSecretName("MODEL") && !Logger::isSecretName("PATH"),
+          "noms reconnus : KEY, TOKEN, SECRET, PASSWORD, majuscules ou minuscules");
+
+    ::setenv("GAGENT_TEST_AMBIENT_TOKEN", "ambiant-55", 1);   // pas dans Config::env
+    const auto before = g_trace.str().size();
+    const std::string text_log = (std::filesystem::temp_directory_path() /
+                                  ("gagent-test-py-secrets-" + std::to_string(::getpid()) + ".log")).string();
+    Logger::getInstance().setLogFile(text_log);
+    std::vector<ACLMessage> got;
+    {
+        auto c = cfg_for("env_echo.py");
+        c.env["OPENAI_API_KEY"] = "sk-essai-123456";
+        c.env["db_password"]    = "motdepasse-77";
+        c.env["MODEL"]          = "petit-modele";
+        Harness h(c);
+        h.sendInform("OPENAI_API_KEY db_password MODEL GAGENT_TEST_AMBIENT_TOKEN");
+        got = h.collect(1, 5s);
+        // Ce que l'agent écrirait dans son journal en traitant la réponse.
+        if (!got.empty()) {
+            LOG_JSON("reponse_du_script", {"content", got[0].getContent()});
+            LOG_INFO("réponse : " + got[0].getContent());
+            LOG_WARNING("réponse suspecte : " + got[0].getContent());
+            LOG_ERROR("réponse refusée : " + got[0].getContent());
+        }
+    }
+    check(got.size() == 1 && got[0].getContent() == "sk-essai-123456|motdepasse-77|petit-modele|ambiant-55",
+          "le script reçoit bien ses variables, et sa réponse n'est pas changée");
+    std::string t = g_trace.str().substr(before);
+    check(count(t, "sk-essai-123456") == 0 && count(t, "motdepasse-77") == 0 && count(t, "\"content\":\"***|***|petit-modele|ambiant-55\"") == 1,
+          "les valeurs de KEY et PASSWORD sont remplacées par *** dans le journal");
+    check(count(t, "petit-modele") >= 1 && count(t, "ambiant-55") >= 1,
+          "les autres variables, et celles hors de Config::env, ne sont pas cachées");
+    std::string text;
+    {
+        std::ifstream f(text_log);
+        std::stringstream ss;
+        ss << f.rdbuf();
+        text = ss.str();
+    }
+    std::filesystem::remove(text_log);
+    check(count(text, "sk-essai-123456") == 0 && count(text, "motdepasse-77") == 0 &&
+          count(text, "***|***|petit-modele|ambiant-55") == 3,
+          "journal texte (info, avertissement, erreur) : les mêmes valeurs sont remplacées par ***");
+    check(count(t, "\"event\":\"log\"") == 2 && count(t, "refusée : ***|***|petit-modele|ambiant-55") == 1,
+          "et les lignes JSON de l'avertissement et de l'erreur aussi");
+    Logger::clearSecrets();
+    ::unsetenv("GAGENT_TEST_AMBIENT_TOKEN");
+}
+
 // -- 7. Script v1 ------------------------------------------------------------
 
 static void test_v1()
@@ -289,6 +346,7 @@ int main()
     test_reactivity();
     test_desync_v2();
     test_v1();
+    test_env_secrets();
     Logger::getInstance().setJsonSink(nullptr);
     std::cout << "\n=== " << g_ok << " OK, " << g_fail << " FAIL ===\n";
     return g_fail == 0 ? 0 : 1;

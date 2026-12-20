@@ -174,7 +174,7 @@ static void handle_migration(int cli_fd, AgentFactory& factory)
     finish("OK\n");
 
     LOG_JSON("agent_arrived",
-        {"agent", agent_name},
+        {"subject", agent_name},
         {"type",  type_name}
     );
 

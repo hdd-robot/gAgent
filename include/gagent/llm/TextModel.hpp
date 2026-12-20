@@ -83,7 +83,12 @@ struct PythonModelConfig {
      * PYTHONPATH ; vide : gagent_py doit déjà être importable.
      */
     std::string module_dir;
-    /** Variables ajoutées à l'environnement (clé d'API...). */
+    /**
+     * Variables ajoutées à l'environnement (clé d'API...). La valeur de
+     * celles dont le nom contient KEY, TOKEN, SECRET ou PASSWORD (majuscules
+     * ou minuscules) est déclarée à Logger::hideSecret() à la construction
+     * du PythonModel : elle n'apparaît dans aucun journal.
+     */
     std::map<std::string, std::string> env;
     /** Au-delà, envoi de la question compris, l'appel est abandonné (LlmError). */
     int timeout_ms = 120000;

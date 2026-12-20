@@ -348,6 +348,12 @@ suspended or woken through the AMS: the request removes it from the
 directories, its process is left untouched, and it can register again. This
 is better than a signal sent to an unknown process.
 
+The process is first held by a descriptor (``pidfd_open``, Linux 5.3), then
+checked in ``/proc``, and the signal goes through this descriptor
+(``pidfd_send_signal``): if the pid is reused between the check and the
+send, the new process receives nothing. On a kernel without pidfd, the
+signal goes by the process number.
+
 ``agentmanager suspend``, ``wake`` and ``kill``, and the control server of a
 slave, apply the same rule through the same function
 (``fipa::sendAgentSignal()``): see :doc:`platform`.

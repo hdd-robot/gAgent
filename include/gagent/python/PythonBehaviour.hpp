@@ -103,7 +103,13 @@ struct PythonConfig {
     std::string python = "python3";
     /** Arguments passés au script, après son chemin. */
     std::vector<std::string> args;
-    /** Variables ajoutées (ou remplacées) dans l'environnement du script. */
+    /**
+     * Variables ajoutées (ou remplacées) dans l'environnement du script. La
+     * valeur de celles dont le nom contient KEY, TOKEN, SECRET ou PASSWORD
+     * (majuscules ou minuscules) est déclarée à Logger::hideSecret() au
+     * démarrage du behaviour (Logger::hideSecretVariables()) : elle
+     * n'apparaît dans aucun journal.
+     */
     std::map<std::string, std::string> env;
     /** Si vrai, le script ne reçoit que les variables de <env> (et PATH). */
     bool clear_env = false;

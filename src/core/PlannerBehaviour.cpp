@@ -188,7 +188,7 @@ void PlannerBehaviour::cancel()
 void PlannerBehaviour::onStart()
 {
     LOG_JSON("plan_start",
-             {"agent", this_agent ? this_agent->getAgentId().getAgentName() : ""},
+             {"subject", this_agent ? this_agent->getAgentId().getAgentName() : ""},
              {"label", impl_->options.label},
              {"mode",  modeName(impl_->options.mode)});
 }
@@ -288,7 +288,7 @@ void PlannerBehaviour::action()
         d.failed.reset();
         const double secs = std::chrono::duration<double>(now() - d.job_started).count();
         LOG_JSON("plan_ready",
-                 {"agent", this_agent ? this_agent->getAgentId().getAgentName() : ""},
+                 {"subject", this_agent ? this_agent->getAgentId().getAgentName() : ""},
                  {"label", d.options.label},
                  {"steps", d.plan.size()},
                  {"seconds", secs});
@@ -347,7 +347,7 @@ void PlannerBehaviour::startPlanning(bool replanning, bool counted)
         }
         ++d.replans;
         LOG_JSON("plan_replan",
-                 {"agent", this_agent ? this_agent->getAgentId().getAgentName() : ""},
+                 {"subject", this_agent ? this_agent->getAgentId().getAgentName() : ""},
                  {"label", d.options.label},
                  {"replan", d.replans},
                  {"executed", d.executed});
@@ -393,7 +393,7 @@ void PlannerBehaviour::launchStep(std::size_t step)
     Impl& d = *impl_;
     const std::string action = d.plan[step];
     LOG_JSON("step_start",
-             {"agent", this_agent ? this_agent->getAgentId().getAgentName() : ""},
+             {"subject", this_agent ? this_agent->getAgentId().getAgentName() : ""},
              {"label", d.options.label},
              {"index", step},
              {"action", action});
@@ -426,7 +426,7 @@ void PlannerBehaviour::stepEnded(std::size_t step, bool ok)
 {
     Impl& d = *impl_;
     LOG_JSON("step_end",
-             {"agent", this_agent ? this_agent->getAgentId().getAgentName() : ""},
+             {"subject", this_agent ? this_agent->getAgentId().getAgentName() : ""},
              {"label", d.options.label},
              {"index", step},
              {"ok", ok});
@@ -515,7 +515,7 @@ void PlannerBehaviour::afterStep()
     }
     if (deviation) {
         LOG_JSON("plan_deviation",
-                 {"agent", this_agent ? this_agent->getAgentId().getAgentName() : ""},
+                 {"subject", this_agent ? this_agent->getAgentId().getAgentName() : ""},
                  {"label", d.options.label},
                  {"executed", d.executed});
         if (d.options.replan == ReplanPolicy::OnDeviation) { startPlanning(true, true); return; }
@@ -555,7 +555,7 @@ void PlannerBehaviour::finishPlan(PlanOutcome outcome, const std::string& reason
     std::string err;
     for (std::size_t i : runningSteps()) guarded([&] { cancelStep(i); }, err);
     LOG_JSON("plan_end",
-             {"agent", this_agent ? this_agent->getAgentId().getAgentName() : ""},
+             {"subject", this_agent ? this_agent->getAgentId().getAgentName() : ""},
              {"label", d.options.label},
              {"outcome", outcomeName(outcome)},
              {"reason", reason},

@@ -24,6 +24,7 @@
 #include <atomic>
 #include <cstdint>
 #include <cstdio>
+#include <charconv>
 #include <random>
 
 namespace gagent {
@@ -90,16 +91,43 @@ PushCache& PushCache::instance()
 
 // -- Identifiant des messages ---------------------------------------------------
 
-std::string acl_new_message_id(const std::string& sender)
+std::string acl_new_message_id()
 {
-    // L'aléa distingue deux processus de même pid (autre machine, pid repris).
-    static const std::uint32_t        nonce = std::random_device{}();
-    static std::atomic<std::uint64_t> next{0};
-    char tail[48];
-    snprintf(tail, sizeof(tail), "-%ld-%08x-%llu", static_cast<long>(::getpid()),
-             static_cast<unsigned>(nonce),
-             static_cast<unsigned long long>(++next));
-    return (sender.empty() ? std::string("anon") : sender) + tail;
+    // "m<pid>-<aléa>-<numéro>", en base 36 : une quinzaine d'octets. Le pid
+    // distingue les processus d'une machine, l'aléa ceux de même pid (autre
+    // machine, pid repris plus tard). Après fork(), le fils a un autre pid :
+    // il tire son propre aléa et repart de 1.
+    static std::mutex    m;
+    static pid_t         owner = 0;
+    static std::uint32_t nonce = 0;
+    static std::uint64_t next  = 0;
+
+    auto base36 = [](std::uint64_t v, std::string& out) {
+        char buf[16];
+        const auto r = std::to_chars(buf, buf + sizeof(buf), v, 36);
+        out.append(buf, r.ptr);
+    };
+
+    const pid_t pid = ::getpid();
+    std::uint64_t n;
+    std::uint32_t salt;
+    {
+        std::lock_guard<std::mutex> lk(m);
+        if (owner != pid) {
+            owner = pid;
+            nonce = std::random_device{}();
+            next  = 0;
+        }
+        n    = ++next;
+        salt = nonce;
+    }
+    std::string id = "m";
+    base36(static_cast<std::uint64_t>(pid), id);
+    id += '-';
+    base36(salt, id);
+    id += '-';
+    base36(n, id);
+    return id;
 }
 
 // -- ZmqReader ----------------------------------------------------------------

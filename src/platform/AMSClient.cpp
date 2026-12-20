@@ -122,8 +122,8 @@ std::vector<AgentInfo> AMSClient::list()
     int fd = open_connection();
     if (fd < 0) return result;
 
-    std::string msg = "LIST\n";
-    ::write(fd, msg.c_str(), msg.size());
+    // Demande pas partie : comme une plateforme qui ne répond pas.
+    if (!write_str(fd, "LIST\n")) { ::close(fd); return result; }
 
     std::string first = readline_fd(fd);
     if (first.size() < 2 || first.substr(0, 2) != "OK") {
@@ -152,8 +152,7 @@ std::vector<std::pair<std::string, int>> AMSClient::listSlaves()
     int fd = open_connection();
     if (fd < 0) return result;
 
-    std::string msg = "LIST_SLAVES\n";
-    ::write(fd, msg.c_str(), msg.size());
+    if (!write_str(fd, "LIST_SLAVES\n")) { ::close(fd); return result; }
 
     std::string first = readline_fd(fd);
     if (first.size() < 2 || first.substr(0, 2) != "OK") {

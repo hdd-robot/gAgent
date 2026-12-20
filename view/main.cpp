@@ -20,6 +20,8 @@
 #include <gagent/platform/AMSClient.hpp>
 #include <gagent/platform/PlatformConfig.hpp>
 
+#include "../platform/common/socket_utils.hpp"
+
 #include <sys/socket.h>
 #include <netinet/in.h>
 #include <arpa/inet.h>
@@ -260,9 +262,10 @@ static void send_response(int fd,
         << "Access-Control-Allow-Origin: *\r\n"
         << "Connection: close\r\n"
         << "\r\n";
-    std::string h = hdr.str();
-    ::write(fd, h.c_str(), h.size());
-    ::write(fd, body.c_str(), body.size());
+    // Le navigateur a fermé la connexion : rien d'autre à faire, le corps
+    // n'est pas envoyé après un en-tête qui n'est pas parti.
+    if (gagent::platform::write_str(fd, hdr.str()))
+        gagent::platform::write_str(fd, body);
 }
 
 static std::string read_request_line(int fd)

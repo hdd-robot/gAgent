@@ -24,10 +24,13 @@
 #define GAGENT_MOCKTRANSPORT_HPP_
 
 #include <gagent/messaging/ITransport.hpp>
+#include <condition_variable>
 #include <map>
 #include <queue>
 #include <mutex>
 #include <memory>
+#include <optional>
+#include <thread>
 
 namespace gagent {
 namespace messaging {
@@ -44,7 +47,13 @@ public:
     void deliver(const std::string& to, const ACLMessage& msg) {
         Delivery cb;
         {
-            std::lock_guard<std::mutex> lock(mtx_);
+            std::unique_lock<std::mutex> lock(mtx_);
+            // La file de <to> est en train d'être remise à son rappel
+            // (setPush) : un autre fil attend la fin, pour que son message
+            // ne passe pas avant ceux qui attendaient déjà.
+            auto opening = opening_.find(to);
+            if (opening != opening_.end() && opening->second != std::this_thread::get_id())
+                opened_.wait(lock, [&] { return opening_.count(to) == 0; });
             auto it = push_.find(to);
             if (it == push_.end()) { queues_[to].push(msg); return; }
             cb = it->second;
@@ -52,15 +61,28 @@ public:
         cb(msg);   // hors verrou : le rappel peut renvoyer un message
     }
 
-    /** Enregistre la livraison poussée pour <name> ; vide la file existante. */
+    /**
+     * Enregistre la livraison poussée pour <name>, après avoir remis au
+     * rappel les messages déjà en file, dans leur ordre d'arrivée. Pendant
+     * cette remise, deliver() vers <name> depuis un autre fil attend : sans
+     * cela, son message serait livré avant des messages plus anciens du
+     * même expéditeur (un CANCEL avant sa demande). Un message envoyé par le
+     * rappel lui-même rejoint la file et passe à son tour.
+     */
     void setPush(const std::string& name, Delivery cb) {
-        std::queue<ACLMessage> backlog;
-        {
-            std::lock_guard<std::mutex> lock(mtx_);
-            push_[name] = cb;
+        std::unique_lock<std::mutex> lock(mtx_);
+        opening_[name] = std::this_thread::get_id();
+        for (;;) {
+            std::queue<ACLMessage> backlog;
             std::swap(backlog, queues_[name]);
+            if (backlog.empty()) break;
+            lock.unlock();   // hors verrou : le rappel peut renvoyer un message
+            while (!backlog.empty()) { cb(backlog.front()); backlog.pop(); }
+            lock.lock();
         }
-        while (!backlog.empty()) { cb(backlog.front()); backlog.pop(); }
+        push_[name] = std::move(cb);
+        opening_.erase(name);
+        opened_.notify_all();
     }
 
     void clearPush(const std::string& name) {
@@ -94,6 +116,8 @@ private:
     mutable std::mutex mtx_;
     std::map<std::string, std::queue<ACLMessage>> queues_;
     std::map<std::string, Delivery>               push_;
+    std::map<std::string, std::thread::id>        opening_;   // files en cours de remise (setPush)
+    std::condition_variable                       opened_;
 };
 
 // -- MockTransport -------------------------------------------------------------

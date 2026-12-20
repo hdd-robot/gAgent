@@ -559,7 +559,7 @@ public:
             if (e.running || !e.expires || now() < *e.expires) { ++i; continue; }
             const ACLMessage request = e.request;
             drop(request.getConversationId());
-            LOG_JSON_WARNING("request_expired", {"agent", my_name_}, {"from", request.getSender().name},
+            LOG_JSON_WARNING("request_expired", {"subject", my_name_}, {"from", request.getSender().name},
                      {"conv", request.getConversationId()});
             sendExpired(this_agent, my_name_, request);
             handleExpired(request);
@@ -798,7 +798,7 @@ private:
             r.setContent(why);
             sendReply(this_agent, msg, r);
             LOG_JSON_WARNING("acl_not_understood",
-                {"agent", my_name_}, {"from", msg.getSender().name},
+                {"subject", my_name_}, {"from", msg.getSender().name},
                 {"conv", msg.getConversationId()}, {"reason", why});
             return;
         }
@@ -808,7 +808,7 @@ private:
             return;
         }
         if (find(conv)) {
-            LOG_JSON("request_duplicate", {"agent", my_name_}, {"conv", conv});
+            LOG_JSON("request_duplicate", {"subject", my_name_}, {"conv", conv});
             return;   // déjà gardée
         }
         recent_.add(conv);

@@ -119,6 +119,9 @@ PythonBehaviour::~PythonBehaviour()
 
 void PythonBehaviour::onStart()
 {
+    // Une clé confiée au script ne doit pas finir dans un journal.
+    Logger::hideSecretVariables(cfg_.env);
+
     if (!cfg_.replay_path.empty()) {
         // Rejeu : pas de script ; réponses lues dans la cassette.
         loadCassette();
@@ -277,7 +280,7 @@ void PythonBehaviour::spawn()
     py_pid_  = pid;
     to_py_   = to_py[1];
     from_py_ = from_py[0];
-    LOG_JSON("python_start", {"agent", my_name_}, {"python", cfg_.python},
+    LOG_JSON("python_start", {"subject", my_name_}, {"python", cfg_.python},
              {"script", cfg_.script});
 }
 
@@ -365,7 +368,7 @@ void PythonBehaviour::flushQueue()
             p.reply_with = str_field(ev["msg"], "reply_with");
         }
         pending_[id] = p;
-        LOG_JSON("llm_request", {"agent", my_name_}, {"id", id}, {"kind", kind});
+        LOG_JSON("llm_request", {"subject", my_name_}, {"id", id}, {"kind", kind});
         if (replaying_) replayRequest(p);
         else            writeLine(dump(ev));
     }
@@ -403,7 +406,7 @@ void PythonBehaviour::expireRequests()
     for (auto it = pending_.begin(); it != pending_.end();) {
         if (t < it->second.deadline) { ++it; continue; }
         const std::uint64_t id = it->first;
-        LOG_JSON_WARNING("llm_timeout", {"agent", my_name_}, {"id", id},
+        LOG_JSON_WARNING("llm_timeout", {"subject", my_name_}, {"id", id},
                  {"kind", it->second.kind});
         record(it->second, "null");   // au rejeu : même absence de réponse
         // La réponse, si elle arrive, sera ignorée.
@@ -426,11 +429,11 @@ void PythonBehaviour::onLine(const std::string& line)
     try {
         j = json::parse(line);
     } catch (const json::exception&) {
-        LOG_JSON_WARNING("llm_bad_json", {"agent", my_name_}, {"line", line});
+        LOG_JSON_WARNING("llm_bad_json", {"subject", my_name_}, {"line", line});
         return;
     }
     if (!j.is_object()) {
-        LOG_JSON_WARNING("llm_bad_json", {"agent", my_name_}, {"line", line});
+        LOG_JSON_WARNING("llm_bad_json", {"subject", my_name_}, {"line", line});
         return;
     }
 
@@ -441,18 +444,18 @@ void PythonBehaviour::onLine(const std::string& line)
         if (j.contains("re")) {
             const std::uint64_t id = j["re"].get<std::uint64_t>();
             if (expired_.erase(id)) {
-                LOG_JSON_WARNING("llm_late_response", {"agent", my_name_}, {"id", id});
+                LOG_JSON_WARNING("llm_late_response", {"subject", my_name_}, {"id", id});
             } else if (pending_.count(id)) {
                 record(pending_[id], dump(actions));
                 pending_.erase(id);
-                LOG_JSON("llm_response", {"agent", my_name_}, {"id", id},
+                LOG_JSON("llm_response", {"subject", my_name_}, {"id", id},
                          {"actions", actions.size()});
                 runActions(dump(actions));
             } else {
-                LOG_JSON_WARNING("llm_unknown_re", {"agent", my_name_}, {"id", id});
+                LOG_JSON_WARNING("llm_unknown_re", {"subject", my_name_}, {"id", id});
             }
         } else {
-            LOG_JSON("llm_spontaneous", {"agent", my_name_},
+            LOG_JSON("llm_spontaneous", {"subject", my_name_},
                      {"actions", actions.size()});
             runActions(dump(actions));
         }
@@ -460,29 +463,29 @@ void PythonBehaviour::onLine(const std::string& line)
         if (protocol_ == 0) protocol_ = 1;
         if (!v1_warned_) {
             v1_warned_ = true;
-            LOG_JSON_WARNING("python_protocol_v1", {"agent", my_name_}, {"script", cfg_.script});
+            LOG_JSON_WARNING("python_protocol_v1", {"subject", my_name_}, {"script", cfg_.script});
             std::cerr << "[PythonBehaviour] " << cfg_.script
                       << " parle le protocole v1 (sans id) : accepté, à migrer vers v2\n";
         }
         if (v1_late_to_skip_ > 0) {
             --v1_late_to_skip_;
-            LOG_JSON_WARNING("llm_late_response", {"agent", my_name_}, {"id", "v1"});
+            LOG_JSON_WARNING("llm_late_response", {"subject", my_name_}, {"id", "v1"});
         } else if (!pending_.empty()) {
             const std::uint64_t id = pending_.begin()->first;   // un seul en vol
             record(pending_.begin()->second, dump(json::array({j})));
             expired_.erase(id);
             pending_.erase(pending_.begin());
-            LOG_JSON("llm_response", {"agent", my_name_}, {"id", id},
+            LOG_JSON("llm_response", {"subject", my_name_}, {"id", id},
                      {"actions", 1});
             runAction(line);
         } else {
             runAction(line);   // réponse sans requête : traitée comme spontanée
         }
     } else {
-        LOG_JSON_WARNING("llm_bad_json", {"agent", my_name_}, {"line", line});
+        LOG_JSON_WARNING("llm_bad_json", {"subject", my_name_}, {"line", line});
     }
     } catch (const json::exception&) {   // ex. "re" qui n'est pas un entier
-        LOG_JSON_WARNING("llm_bad_json", {"agent", my_name_}, {"line", line});
+        LOG_JSON_WARNING("llm_bad_json", {"subject", my_name_}, {"line", line});
     }
 
     flushQueue();
@@ -504,7 +507,7 @@ void PythonBehaviour::onEof()
             std::this_thread::sleep_for(std::chrono::milliseconds(20));
         }
     }
-    LOG_JSON("python_exit", {"agent", my_name_}, {"status", exit_status_.load()},
+    LOG_JSON("python_exit", {"subject", my_name_}, {"status", exit_status_.load()},
              {"expected", done_.load()});
     if (!done_) {
         std::cerr << "[PythonBehaviour] le script " << cfg_.script
@@ -549,7 +552,7 @@ void PythonBehaviour::loadCassette()
         cassette_[dump(j["request"])].push_back(std::move(e));
         ++n;
     }
-    LOG_JSON("llm_replay_open", {"agent", my_name_}, {"path", cfg_.replay_path},
+    LOG_JSON("llm_replay_open", {"subject", my_name_}, {"path", cfg_.replay_path},
              {"entries", n}, {"ignored", bad});
 }
 
@@ -561,7 +564,7 @@ void PythonBehaviour::replayRequest(const Pending& p)
             pending_.erase(p.id);
             return;
         }
-        LOG_JSON_WARNING("llm_replay_miss", {"agent", my_name_}, {"id", p.id},
+        LOG_JSON_WARNING("llm_replay_miss", {"subject", my_name_}, {"id", p.id},
                  {"kind", p.kind}, {"request", p.request});
         return;                          // expirera comme une absence de réponse
     }
@@ -582,7 +585,7 @@ void PythonBehaviour::deliverReplays()
     for (auto it = replay_inflight_.begin(); it != replay_inflight_.end();) {
         if (!it->done->ready()) { ++it; continue; }
         if (!pending_.count(it->id)) {   // expirée avant la livraison
-            LOG_JSON_WARNING("llm_late_response", {"agent", my_name_}, {"id", it->id});
+            LOG_JSON_WARNING("llm_late_response", {"subject", my_name_}, {"id", it->id});
             it = replay_inflight_.erase(it);
             continue;
         }
@@ -597,7 +600,7 @@ void PythonBehaviour::deliverReplays()
                 m["in_reply_to"] = it->reply_with;
         }
         pending_.erase(it->id);
-        LOG_JSON("llm_response", {"agent", my_name_}, {"id", it->id},
+        LOG_JSON("llm_response", {"subject", my_name_}, {"id", it->id},
                  {"actions", actions.size()});
         it = replay_inflight_.erase(it);
         runActions(dump(actions));
@@ -631,7 +634,7 @@ void PythonBehaviour::runAction(const std::string& json_action)
         const std::string to = str_field(a, "to");
         auto it = a.find("msg");
         if (to.empty() || it == a.end() || !it->is_object()) {
-            LOG_JSON_WARNING("llm_bad_action", {"agent", my_name_}, {"action", json_action});
+            LOG_JSON_WARNING("llm_bad_action", {"subject", my_name_}, {"action", json_action});
             return;
         }
         const json& m = *it;
@@ -642,7 +645,7 @@ void PythonBehaviour::runAction(const std::string& json_action)
             const tools::ToolResult v =
                 cfg_.tools->validate(tools::ProposedAction{my_name_, "send", dump(args)});
             if (!v.ok) {
-                LOG_JSON_WARNING("action_rejected", {"agent", my_name_}, {"action", "send"},
+                LOG_JSON_WARNING("action_rejected", {"subject", my_name_}, {"action", "send"},
                          {"to", to}, {"validator", v.rejected_by}, {"reason", v.error});
                 json ev;
                 ev["action"]      = "send";
@@ -652,7 +655,7 @@ void PythonBehaviour::runAction(const std::string& json_action)
                 submit("action_rejected", dump(ev));
                 return;
             }
-            LOG_JSON("action_validated", {"agent", my_name_}, {"action", "send"}, {"to", to},
+            LOG_JSON("action_validated", {"subject", my_name_}, {"action", "send"}, {"to", to},
                      {"validators", cfg_.tools->validatorCount()});
         }
         ACLMessage msg(ACLMessage::stringToPerformative(str_field(m, "performative")));
@@ -667,7 +670,7 @@ void PythonBehaviour::runAction(const std::string& json_action)
         this_agent->transport().send(to, msg);
         return;
     }
-    LOG_JSON_WARNING("llm_bad_action", {"agent", my_name_}, {"action", json_action});
+    LOG_JSON_WARNING("llm_bad_action", {"subject", my_name_}, {"action", json_action});
 }
 
 /* ------------------------------------------------------------------ */
@@ -677,7 +680,7 @@ void PythonBehaviour::runAction(const std::string& json_action)
 void PythonBehaviour::callTool(const std::string& tool, const std::string& call_id,
                                const std::string& args_json)
 {
-    LOG_JSON("tool_call", {"agent", my_name_}, {"tool", tool}, {"call_id", call_id});
+    LOG_JSON("tool_call", {"subject", my_name_}, {"tool", tool}, {"call_id", call_id});
 
     const tools::ToolSpec* spec = cfg_.tools ? cfg_.tools->find(tool) : nullptr;
     if (!spec) {
@@ -692,7 +695,7 @@ void PythonBehaviour::callTool(const std::string& tool, const std::string& call_
         return;
     }
     if (p.validated)
-        LOG_JSON("action_validated", {"agent", my_name_}, {"action", tool}, {"call_id", call_id},
+        LOG_JSON("action_validated", {"subject", my_name_}, {"action", tool}, {"call_id", call_id},
                  {"validators", cfg_.tools->validatorCount()});
     if (!spec->long_running) {
         sendToolResult(tool, call_id, p.run());
@@ -726,9 +729,9 @@ void PythonBehaviour::sendToolResult(const std::string& tool, const std::string&
                                      const tools::ToolResult& r)
 {
     if (!r.rejected_by.empty())
-        LOG_JSON_WARNING("action_rejected", {"agent", my_name_}, {"action", tool}, {"call_id", call_id},
+        LOG_JSON_WARNING("action_rejected", {"subject", my_name_}, {"action", tool}, {"call_id", call_id},
                  {"validator", r.rejected_by}, {"reason", r.error});
-    LOG_JSON("tool_result", {"agent", my_name_}, {"tool", tool}, {"call_id", call_id},
+    LOG_JSON("tool_result", {"subject", my_name_}, {"tool", tool}, {"call_id", call_id},
              {"ok", r.ok});
     json ev;
     ev["tool"]    = tool;

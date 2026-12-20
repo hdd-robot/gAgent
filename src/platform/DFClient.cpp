@@ -19,8 +19,8 @@ std::string DFClient::request(const std::string& cmd)
     int fd = open_platform_socket(PlatformService::DF);
     if (fd < 0) return "";
 
-    std::string msg = cmd + "\n";
-    ::write(fd, msg.c_str(), msg.size());
+    // Demande pas partie : réponse vide, comme un DF qui ne répond pas.
+    if (!write_str(fd, cmd + "\n")) { ::close(fd); return ""; }
 
     std::string response = readline_fd(fd);
     ::close(fd);
@@ -113,8 +113,7 @@ static std::vector<ServiceInfo> search_impl(const std::string& cmd)
     int fd = open_platform_socket(PlatformService::DF);
     if (fd < 0) return result;
 
-    std::string msg = cmd + "\n";
-    ::write(fd, msg.c_str(), msg.size());
+    if (!write_str(fd, cmd + "\n")) { ::close(fd); return result; }
 
     std::string first = readline_fd(fd);
     if (first.size() < 2 || first.substr(0, 2) != "OK") {

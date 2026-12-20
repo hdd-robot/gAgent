@@ -488,7 +488,7 @@ public:
         recent_.add(conv);
         const bool opened = !conv.empty() && deferred_.open(msg);
         if (!conv.empty() && !opened) {
-            LOG_JSON("request_duplicate", {"agent", my_name_}, {"conv", conv});
+            LOG_JSON("request_duplicate", {"subject", my_name_}, {"conv", conv});
             return;   // déjà en cours : sa réponse viendra
         }
         if (decide(msg) == Decision::Defer) {
@@ -671,7 +671,7 @@ private:
             it = expiries_.erase(it);
             if (!deferred_.expire(conv)) continue;   // sa réponse est déposée : elle part
             unclaim(messaging::MessageTemplate::conversation(conv));
-            LOG_JSON_WARNING("request_expired", {"agent", my_name_}, {"from", req.getSender().name},
+            LOG_JSON_WARNING("request_expired", {"subject", my_name_}, {"from", req.getSender().name},
                      {"conv", conv});
             sendExpired(this_agent, my_name_, req);
             handleExpired(req);

@@ -7,7 +7,10 @@ envelope (``schema``, ``ts``, ``vt_us`` or ``mono_us``, ``seq``, ``agent``,
 ``pid``, ``level``, ``event``), then the context fields (``run`` when
 ``GAGENT_RUN`` is set, then those of ``setContext()``); the fields
 described here follow, in the order given. Unless stated otherwise, a value is a text. The
-``agent`` field of an event is written in the envelope.
+``agent`` field of the envelope is always the agent of the process that writes
+the line; the agent an event is about is in its ``subject`` field. They are
+often the same; they differ when a process writes about another agent
+(``signal_withheld``), and in a simulation, where ``agent`` is absent.
 
 A test (``test_log_events_doc``) checks that every event emitted by the
 code, and each of its fields, is on this page.
@@ -120,8 +123,8 @@ Level: ``warning``.
 
    * - Field
      - Meaning
-   * - ``agent``
-     - agent that was sending (in the envelope)
+   * - ``subject``
+     - agent that was sending
    * - ``to``
      - receiver of the message
    * - ``perf``
@@ -210,8 +213,8 @@ Level: ``warning``.
 
    * - Field
      - Meaning
-   * - ``agent``
-     - agent the line is about (in the envelope)
+   * - ``subject``
+     - agent the event is about
    * - ``from``
      - sender of the message
    * - ``conv``
@@ -232,8 +235,8 @@ Level: ``warning``.
 
    * - Field
      - Meaning
-   * - ``agent``
-     - agent the line is about (in the envelope)
+   * - ``subject``
+     - agent the event is about
    * - ``from``
      - sender of the message
    * - ``conv``
@@ -259,8 +262,8 @@ Level: ``warning``.
 
    * - Field
      - Meaning
-   * - ``agent``
-     - agent the line is about (in the envelope)
+   * - ``subject``
+     - agent the event is about
    * - ``from``
      - sender of the message
    * - ``conv``
@@ -279,8 +282,8 @@ Level: ``info``.
 
    * - Field
      - Meaning
-   * - ``agent``
-     - agent the line is about (in the envelope)
+   * - ``subject``
+     - agent the event is about
    * - ``conv``
      - conversation identifier (``:conversation-id``), empty when there is none
 
@@ -297,8 +300,8 @@ Level: ``warning``.
 
    * - Field
      - Meaning
-   * - ``agent``
-     - agent the line is about (in the envelope)
+   * - ``subject``
+     - agent the event is about
    * - ``from``
      - sender of the message
    * - ``conv``
@@ -319,8 +322,8 @@ Level: ``warning``.
 
    * - Field
      - Meaning
-   * - ``agent``
-     - agent the line is about (in the envelope)
+   * - ``subject``
+     - agent the event is about
    * - ``from``
      - sender of the message
    * - ``conv``
@@ -341,8 +344,8 @@ Level: ``info``.
 
    * - Field
      - Meaning
-   * - ``agent``
-     - agent the line is about (in the envelope)
+   * - ``subject``
+     - agent the event is about
    * - ``conv``
      - conversation identifier (``:conversation-id``), empty when there is none
 
@@ -359,8 +362,8 @@ Level: ``info``.
 
    * - Field
      - Meaning
-   * - ``agent``
-     - agent the line is about (in the envelope)
+   * - ``subject``
+     - agent the event is about
    * - ``function``
      - function handled
    * - ``about``
@@ -385,8 +388,8 @@ Level: ``info``.
 
    * - Field
      - Meaning
-   * - ``agent``
-     - agent the line is about (in the envelope)
+   * - ``subject``
+     - agent the event is about
    * - ``function``
      - function handled
    * - ``about``
@@ -409,8 +412,8 @@ Level: ``warning``.
 
    * - Field
      - Meaning
-   * - ``agent``
-     - agent the line is about (in the envelope)
+   * - ``subject``
+     - agent the event is about
    * - ``from``
      - sender of the message
    * - ``reason``
@@ -432,8 +435,8 @@ Level: ``info``.
 
    * - Field
      - Meaning
-   * - ``agent``
-     - agent the line is about (in the envelope)
+   * - ``subject``
+     - agent the event is about
    * - ``status``
      - ``active``, ``degraded_no_ams`` (no AMS) or ``refused_duplicate_name`` (name already taken: the agent does not start)
    * - ``reason``
@@ -452,8 +455,8 @@ Level: ``info``.
 
    * - Field
      - Meaning
-   * - ``agent``
-     - agent the line is about (in the envelope)
+   * - ``subject``
+     - agent the event is about
 
 agent_lifecycle
 ~~~~~~~~~~~~~~~
@@ -468,8 +471,8 @@ Level: ``info``.
 
    * - Field
      - Meaning
-   * - ``agent``
-     - agent the line is about (in the envelope)
+   * - ``subject``
+     - agent the event is about
    * - ``state``
      - ``active``, ``suspended``, ``waiting``, ``waking``, ``transit``, ``stopping`` or ``killed`` (simulation)
    * - ``signal``
@@ -488,8 +491,8 @@ Level: ``info``.
 
    * - Field
      - Meaning
-   * - ``agent``
-     - agent the line is about (in the envelope)
+   * - ``subject``
+     - agent the event is about
    * - ``to``
      - address of the destination machine
    * - ``type``
@@ -508,8 +511,8 @@ Level: ``info``.
 
    * - Field
      - Meaning
-   * - ``agent``
-     - agent the line is about (in the envelope)
+   * - ``subject``
+     - agent the event is about
    * - ``type``
      - type of the agent
 
@@ -526,8 +529,8 @@ Level: ``error``.
 
    * - Field
      - Meaning
-   * - ``agent``
-     - agent the line is about (in the envelope)
+   * - ``subject``
+     - agent the event is about
    * - ``error``
      - text of the exception
 
@@ -544,8 +547,8 @@ Level: ``warning``.
 
    * - Field
      - Meaning
-   * - ``agent``
-     - target agent (in the envelope)
+   * - ``subject``
+     - target agent
    * - ``target_pid``
      - pid registered for this agent (number); ``pid``, in the envelope, is the writing process
    * - ``state``
@@ -566,8 +569,8 @@ Level: ``warning``.
 
    * - Field
      - Meaning
-   * - ``agent``
-     - agent the line is about (in the envelope)
+   * - ``subject``
+     - agent the event is about
    * - ``mailbox``
      - mailbox involved
    * - ``value``
@@ -610,8 +613,8 @@ Level: ``warning``.
 
    * - Field
      - Meaning
-   * - ``agent``
-     - agent the line is about (in the envelope)
+   * - ``subject``
+     - agent the event is about
    * - ``missed``
      - number of missed deadlines (number)
 
@@ -628,8 +631,8 @@ Level: ``info``.
 
    * - Field
      - Meaning
-   * - ``agent``
-     - agent the line is about (in the envelope)
+   * - ``subject``
+     - agent the event is about
    * - ``label``
      - label given by the application
 
@@ -646,8 +649,8 @@ Level: ``info``.
 
    * - Field
      - Meaning
-   * - ``agent``
-     - agent the line is about (in the envelope)
+   * - ``subject``
+     - agent the event is about
    * - ``label``
      - label given by the application
 
@@ -701,8 +704,8 @@ Level: ``info``.
 
    * - Field
      - Meaning
-   * - ``agent``
-     - agent the line is about (in the envelope)
+   * - ``subject``
+     - agent the event is about
    * - ``label``
      - label given by the application
    * - ``mode``
@@ -721,8 +724,8 @@ Level: ``info``.
 
    * - Field
      - Meaning
-   * - ``agent``
-     - agent the line is about (in the envelope)
+   * - ``subject``
+     - agent the event is about
    * - ``label``
      - label given by the application
    * - ``steps``
@@ -743,8 +746,8 @@ Level: ``info``.
 
    * - Field
      - Meaning
-   * - ``agent``
-     - agent the line is about (in the envelope)
+   * - ``subject``
+     - agent the event is about
    * - ``label``
      - label given by the application
    * - ``replan``
@@ -765,8 +768,8 @@ Level: ``info``.
 
    * - Field
      - Meaning
-   * - ``agent``
-     - agent the line is about (in the envelope)
+   * - ``subject``
+     - agent the event is about
    * - ``label``
      - label given by the application
    * - ``executed``
@@ -785,8 +788,8 @@ Level: ``info``.
 
    * - Field
      - Meaning
-   * - ``agent``
-     - agent the line is about (in the envelope)
+   * - ``subject``
+     - agent the event is about
    * - ``label``
      - label given by the application
    * - ``outcome``
@@ -811,8 +814,8 @@ Level: ``info``.
 
    * - Field
      - Meaning
-   * - ``agent``
-     - agent the line is about (in the envelope)
+   * - ``subject``
+     - agent the event is about
    * - ``label``
      - label given by the application
    * - ``index``
@@ -833,8 +836,8 @@ Level: ``info``.
 
    * - Field
      - Meaning
-   * - ``agent``
-     - agent the line is about (in the envelope)
+   * - ``subject``
+     - agent the event is about
    * - ``label``
      - label given by the application
    * - ``index``
@@ -876,8 +879,8 @@ Level: ``info``.
 
    * - Field
      - Meaning
-   * - ``agent``
-     - agent the line is about (in the envelope)
+   * - ``subject``
+     - agent the event is about
    * - ``python``
      - interpreter
    * - ``script``
@@ -896,8 +899,8 @@ Level: ``info``.
 
    * - Field
      - Meaning
-   * - ``agent``
-     - agent the line is about (in the envelope)
+   * - ``subject``
+     - agent the event is about
    * - ``status``
      - exit status (number)
    * - ``expected``
@@ -916,8 +919,8 @@ Level: ``warning``.
 
    * - Field
      - Meaning
-   * - ``agent``
-     - agent the line is about (in the envelope)
+   * - ``subject``
+     - agent the event is about
    * - ``script``
      - script involved
 
@@ -934,8 +937,8 @@ Level: ``info``.
 
    * - Field
      - Meaning
-   * - ``agent``
-     - agent the line is about (in the envelope)
+   * - ``subject``
+     - agent the event is about
    * - ``id``
      - number of the question asked to the script (number)
    * - ``kind``
@@ -954,8 +957,8 @@ Level: ``info``.
 
    * - Field
      - Meaning
-   * - ``agent``
-     - agent the line is about (in the envelope)
+   * - ``subject``
+     - agent the event is about
    * - ``id``
      - number of the question asked to the script (number)
    * - ``actions``
@@ -974,8 +977,8 @@ Level: ``info``.
 
    * - Field
      - Meaning
-   * - ``agent``
-     - agent the line is about (in the envelope)
+   * - ``subject``
+     - agent the event is about
    * - ``actions``
      - number of actions asked (number)
 
@@ -992,8 +995,8 @@ Level: ``warning``.
 
    * - Field
      - Meaning
-   * - ``agent``
-     - agent the line is about (in the envelope)
+   * - ``subject``
+     - agent the event is about
    * - ``id``
      - number of the question asked to the script (number)
    * - ``kind``
@@ -1012,8 +1015,8 @@ Level: ``warning``.
 
    * - Field
      - Meaning
-   * - ``agent``
-     - agent the line is about (in the envelope)
+   * - ``subject``
+     - agent the event is about
    * - ``id``
      - number of the question (number), or the text ``v1`` for a script of the old protocol
 
@@ -1030,8 +1033,8 @@ Level: ``warning``.
 
    * - Field
      - Meaning
-   * - ``agent``
-     - agent the line is about (in the envelope)
+   * - ``subject``
+     - agent the event is about
    * - ``id``
      - number of the question asked to the script (number)
 
@@ -1048,8 +1051,8 @@ Level: ``warning``.
 
    * - Field
      - Meaning
-   * - ``agent``
-     - agent the line is about (in the envelope)
+   * - ``subject``
+     - agent the event is about
    * - ``line``
      - the whole line
 
@@ -1066,8 +1069,8 @@ Level: ``warning``.
 
    * - Field
      - Meaning
-   * - ``agent``
-     - agent the line is about (in the envelope)
+   * - ``subject``
+     - agent the event is about
    * - ``action``
      - the whole action, as JSON
 
@@ -1084,8 +1087,8 @@ Level: ``info``.
 
    * - Field
      - Meaning
-   * - ``agent``
-     - agent the line is about (in the envelope)
+   * - ``subject``
+     - agent the event is about
    * - ``path``
      - file of the recording
    * - ``entries``
@@ -1122,8 +1125,8 @@ Level: ``warning``.
 
    * - Field
      - Meaning
-   * - ``agent``
-     - agent the line is about (in the envelope)
+   * - ``subject``
+     - agent the event is about
    * - ``id``
      - number of the question asked to the script (number)
    * - ``kind``
@@ -1164,8 +1167,8 @@ Level: ``info``.
 
    * - Field
      - Meaning
-   * - ``agent``
-     - agent the line is about (in the envelope)
+   * - ``subject``
+     - agent the event is about
    * - ``tool``
      - name of the tool
    * - ``call_id``
@@ -1184,8 +1187,8 @@ Level: ``info``.
 
    * - Field
      - Meaning
-   * - ``agent``
-     - agent the line is about (in the envelope)
+   * - ``subject``
+     - agent the event is about
    * - ``tool``
      - name of the tool
    * - ``call_id``
@@ -1206,8 +1209,8 @@ Level: ``info``.
 
    * - Field
      - Meaning
-   * - ``agent``
-     - agent the line is about (in the envelope)
+   * - ``subject``
+     - agent the event is about
    * - ``action``
      - ``send`` or the name of the tool
    * - ``to``
@@ -1230,8 +1233,8 @@ Level: ``warning``.
 
    * - Field
      - Meaning
-   * - ``agent``
-     - agent the line is about (in the envelope)
+   * - ``subject``
+     - agent the event is about
    * - ``action``
      - ``send`` or the name of the tool
    * - ``to``

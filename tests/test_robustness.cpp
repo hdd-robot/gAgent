@@ -27,6 +27,7 @@
 #include <gagent/messaging/AclMQ.hpp>
 #include <gagent/platform/AMSClient.hpp>
 
+#include <random>
 #include <arpa/inet.h>
 #include <netinet/in.h>
 #include <sys/socket.h>
@@ -49,24 +50,28 @@
 #include <vector>
 
 /**
- * Un port TCP libre sur 127.0.0.1, donné par le système. Un numéro calculé
- * peut tomber sur le port d'une connexion d'un autre test lancé en même
- * temps (ctest -j).
+ * Un port TCP libre. Il est pris sous la plage où le système choisit les
+ * ports des connexions sortantes (32768 et plus, sous Linux) : un port de
+ * cette plage peut être pris, entre la vérification et l'ouverture, par la
+ * connexion d'un autre test lancé en même temps (ctest -j). Le numéro est
+ * tiré au hasard, pour que deux tests ne choisissent pas le même.
  */
 static int free_port()
 {
-    int fd = ::socket(AF_INET, SOCK_STREAM, 0);
-    if (fd < 0) return 0;
-    sockaddr_in addr{};
-    addr.sin_family      = AF_INET;
-    addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-    socklen_t len = sizeof(addr);
-    int port = 0;
-    if (::bind(fd, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) == 0 &&
-        ::getsockname(fd, reinterpret_cast<sockaddr*>(&addr), &len) == 0)
-        port = ntohs(addr.sin_port);
-    ::close(fd);
-    return port;
+    static std::mt19937 rng{std::random_device{}()};
+    for (int attempt = 0; attempt < 200; ++attempt) {
+        const int port = std::uniform_int_distribution<int>(10000, 31999)(rng);
+        int fd = ::socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0);
+        if (fd < 0) return 0;
+        sockaddr_in addr{};
+        addr.sin_family      = AF_INET;
+        addr.sin_addr.s_addr = htonl(INADDR_ANY);
+        addr.sin_port        = htons(static_cast<uint16_t>(port));
+        const bool ok = ::bind(fd, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) == 0;
+        ::close(fd);
+        if (ok) return port;
+    }
+    return 0;
 }
 
 using namespace gagent;

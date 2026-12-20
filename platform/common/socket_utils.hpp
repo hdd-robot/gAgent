@@ -106,10 +106,25 @@ inline bool bind_or_any(int fd, struct sockaddr_in& addr, const std::string& ip,
     return ::bind(fd, reinterpret_cast<struct sockaddr*>(&addr), sizeof(addr)) == 0;
 }
 
-/* Écrit une chaîne sur le fd. */
-inline void write_str(int fd, const std::string& s)
+/* Écrit <size> octets sur le fd : reprend après une écriture partielle ou
+ * une interruption (EINTR). Faux si tout n'a pas pu être écrit (connexion
+ * fermée par l'autre côté, délai d'envoi dépassé...). */
+inline bool write_all(int fd, const char* data, std::size_t size)
 {
-    ::write(fd, s.c_str(), s.size());
+    while (size > 0) {
+        const ssize_t n = ::write(fd, data, size);
+        if (n < 0 && errno == EINTR) continue;
+        if (n <= 0) return false;
+        data += n;
+        size -= static_cast<std::size_t>(n);
+    }
+    return true;
+}
+
+/* Écrit une chaîne sur le fd ; faux si elle n'a pas pu être écrite en entier. */
+inline bool write_str(int fd, const std::string& s)
+{
+    return write_all(fd, s.data(), s.size());
 }
 
 } // namespace platform

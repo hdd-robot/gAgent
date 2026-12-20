@@ -12,6 +12,7 @@
 #include <gagent/core/Behaviour.hpp>
 #include <gagent/core/Executor.hpp>
 #include <gagent/llm/TextModel.hpp>
+#include <gagent/utils/Logger.hpp>
 
 #include <atomic>
 #include <chrono>
@@ -21,6 +22,7 @@
 #include <functional>
 #include <iostream>
 #include <memory>
+#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <sys/wait.h>
@@ -345,6 +347,64 @@ static void test_threads(const fs::path& dir)
     check(out == got[0][0] && at == 1500, "simulation : réponse rejouée, livrée à 1 500 ms virtuelles");
 }
 
+// -- Secrets de PythonModelConfig::env ---------------------------------------------
+
+static void test_env_secrets(const fs::path& dir)
+{
+    std::cout << "\n4. Secrets de l'environnement du script\n";
+    auto count = [](const std::string& t, const std::string& needle) {
+        int n = 0;
+        for (auto p = t.find(needle); p != std::string::npos; p = t.find(needle, p + 1)) ++n;
+        return n;
+    };
+    const std::string key = "sk-modele-424242", token = "jeton-modele-7", mode = "mode-ordinaire-9";
+
+    std::ostringstream json_log;
+    const fs::path text_log = dir / "secrets.log";
+    Logger::getInstance().setJsonSink(&json_log);
+    Logger::getInstance().setLogFile(text_log.string());
+
+    // Avant la construction du modèle, rien n'est caché.
+    LOG_JSON("avant", {"k", key});
+    check(count(json_log.str(), key) == 1, "avant la construction du modèle : la valeur n'est pas encore cachée");
+    json_log.str("");
+
+    PythonModelConfig c = echo();
+    c.env["ANTHROPIC_API_KEY"] = key;
+    c.env["hf_Token"]          = token;
+    c.env["MODE"]              = mode;
+    PythonModel m(c);
+    const std::string answer = m.complete(ask("a", "clé " + key + " jeton " + token + " mode " + mode));
+    check(answer == "[echo] clé " + key + " jeton " + token + " mode " + mode,
+          "la réponse du modèle n'est pas changée");
+
+    LOG_JSON("reponse_du_modele", {"content", answer},
+             LogField::raw("args", "{\"api_key\":\"" + key + "\",\"mode\":\"" + mode + "\"}"));
+    LOG_INFO("réponse : " + answer);
+    LOG_WARNING("réponse suspecte : " + answer);
+    LOG_ERROR("réponse refusée : " + answer);
+    Logger::getInstance().setJsonSink(nullptr);
+
+    const std::string j = json_log.str();
+    std::string text;
+    {
+        std::ifstream f(text_log);
+        std::stringstream ss;
+        ss << f.rdbuf();
+        text = ss.str();
+    }
+    check(count(j, key) == 0 && count(j, token) == 0,
+          "journal JSON : les valeurs de ANTHROPIC_API_KEY et hf_Token n'apparaissent jamais");
+    check(count(j, "\"content\":\"[echo] clé *** jeton *** mode " + mode + "\"") == 1 &&
+          count(j, "\"args\":{\"api_key\":\"***\",\"mode\":\"" + mode + "\"}") == 1 &&
+          count(j, "\"event\":\"log\"") == 2 && count(j, "refusée : [echo] clé *** jeton ***") == 1,
+          "elles sont remplacées par *** : événement, JSON brut, avertissement et erreur");
+    check(count(text, key) == 0 && count(text, token) == 0 && count(text, "clé *** jeton *** mode " + mode) == 3,
+          "journal texte (info, avertissement, erreur) : remplacées par *** aussi");
+    check(count(j, mode) >= 4 && count(text, mode) == 3, "une variable au nom ordinaire (MODE) reste visible");
+    Logger::clearSecrets();
+}
+
 int main()
 {
     std::cout << "=== test_text_model ===\n";
@@ -353,6 +413,7 @@ int main()
     test_python(dir);
     test_cassette(dir);
     test_threads(dir);
+    test_env_secrets(dir);
     fs::remove_all(dir);
     std::cout << "\n=== " << g_ok << " OK, " << g_fail << " FAIL ===\n";
     return g_fail == 0 ? 0 : 1;

@@ -171,8 +171,8 @@ static std::string tcp_request(const std::string& ip, int port,
         ::close(fd);
         return "";
     }
-    std::string msg = cmd + "\n";
-    ::write(fd, msg.c_str(), msg.size());
+    // Commande pas partie : réponse vide, comme un esclave qui ne répond pas.
+    if (!gagent::platform::write_str(fd, cmd + "\n")) { ::close(fd); return ""; }
 
     std::string resp = readline_fd(fd);
     ::close(fd);

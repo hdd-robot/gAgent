@@ -33,7 +33,7 @@ inline bool answeredNotUnderstood(Agent* ag, const std::string& my_name, const A
     r.setContent(*why);
     sendReply(ag, msg, r);
     LOG_JSON_WARNING("acl_not_understood",
-        {"agent", my_name}, {"from", msg.getSender().name},
+        {"subject", my_name}, {"from", msg.getSender().name},
         {"conv", msg.getConversationId()}, {"reason", *why});
     return true;
 }

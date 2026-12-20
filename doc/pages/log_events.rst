@@ -7,7 +7,10 @@ enveloppe (``schema``, ``ts``, ``vt_us`` ou ``mono_us``, ``seq``, ``agent``,
 ``pid``, ``level``, ``event``), puis par les champs du contexte (``run`` si
 ``GAGENT_RUN`` est définie, puis ceux de ``setContext()``) ; les champs
 décrits ici suivent, dans l'ordre donné. Sauf mention contraire, une valeur est un texte. Le champ
-``agent`` d'un événement est écrit dans l'enveloppe.
+``agent`` de l'enveloppe est toujours l'agent du processus qui écrit la ligne ;
+l'agent dont parle un événement est dans son champ ``subject``. Les deux sont
+souvent le même ; ils diffèrent quand un processus écrit au sujet d'un autre
+agent (``signal_withheld``), et en simulation, où ``agent`` est absent.
 
 Un test (``test_log_events_doc``) vérifie que chaque événement émis par le
 code, et chacun de ses champs, figure sur cette page.
@@ -120,8 +123,8 @@ Niveau : ``warning``.
 
    * - Champ
      - Sens
-   * - ``agent``
-     - agent qui envoyait (dans l'enveloppe)
+   * - ``subject``
+     - agent qui envoyait
    * - ``to``
      - destinataire du message
    * - ``perf``
@@ -210,8 +213,8 @@ Niveau : ``warning``.
 
    * - Champ
      - Sens
-   * - ``agent``
-     - agent concerné (dans l'enveloppe)
+   * - ``subject``
+     - agent dont parle l'événement
    * - ``from``
      - expéditeur du message
    * - ``conv``
@@ -232,8 +235,8 @@ Niveau : ``warning``.
 
    * - Champ
      - Sens
-   * - ``agent``
-     - agent concerné (dans l'enveloppe)
+   * - ``subject``
+     - agent dont parle l'événement
    * - ``from``
      - expéditeur du message
    * - ``conv``
@@ -259,8 +262,8 @@ Niveau : ``warning``.
 
    * - Champ
      - Sens
-   * - ``agent``
-     - agent concerné (dans l'enveloppe)
+   * - ``subject``
+     - agent dont parle l'événement
    * - ``from``
      - expéditeur du message
    * - ``conv``
@@ -279,8 +282,8 @@ Niveau : ``info``.
 
    * - Champ
      - Sens
-   * - ``agent``
-     - agent concerné (dans l'enveloppe)
+   * - ``subject``
+     - agent dont parle l'événement
    * - ``conv``
      - identifiant de conversation (``:conversation-id``), vide s'il n'y en a pas
 
@@ -297,8 +300,8 @@ Niveau : ``warning``.
 
    * - Champ
      - Sens
-   * - ``agent``
-     - agent concerné (dans l'enveloppe)
+   * - ``subject``
+     - agent dont parle l'événement
    * - ``from``
      - expéditeur du message
    * - ``conv``
@@ -319,8 +322,8 @@ Niveau : ``warning``.
 
    * - Champ
      - Sens
-   * - ``agent``
-     - agent concerné (dans l'enveloppe)
+   * - ``subject``
+     - agent dont parle l'événement
    * - ``from``
      - expéditeur du message
    * - ``conv``
@@ -341,8 +344,8 @@ Niveau : ``info``.
 
    * - Champ
      - Sens
-   * - ``agent``
-     - agent concerné (dans l'enveloppe)
+   * - ``subject``
+     - agent dont parle l'événement
    * - ``conv``
      - identifiant de conversation (``:conversation-id``), vide s'il n'y en a pas
 
@@ -359,8 +362,8 @@ Niveau : ``info``.
 
    * - Champ
      - Sens
-   * - ``agent``
-     - agent concerné (dans l'enveloppe)
+   * - ``subject``
+     - agent dont parle l'événement
    * - ``function``
      - fonction traitée
    * - ``about``
@@ -385,8 +388,8 @@ Niveau : ``info``.
 
    * - Champ
      - Sens
-   * - ``agent``
-     - agent concerné (dans l'enveloppe)
+   * - ``subject``
+     - agent dont parle l'événement
    * - ``function``
      - fonction traitée
    * - ``about``
@@ -409,8 +412,8 @@ Niveau : ``warning``.
 
    * - Champ
      - Sens
-   * - ``agent``
-     - agent concerné (dans l'enveloppe)
+   * - ``subject``
+     - agent dont parle l'événement
    * - ``from``
      - expéditeur du message
    * - ``reason``
@@ -432,8 +435,8 @@ Niveau : ``info``.
 
    * - Champ
      - Sens
-   * - ``agent``
-     - agent concerné (dans l'enveloppe)
+   * - ``subject``
+     - agent dont parle l'événement
    * - ``status``
      - ``active``, ``degraded_no_ams`` (pas d'AMS) ou ``refused_duplicate_name`` (nom déjà pris : l'agent ne démarre pas)
    * - ``reason``
@@ -452,8 +455,8 @@ Niveau : ``info``.
 
    * - Champ
      - Sens
-   * - ``agent``
-     - agent concerné (dans l'enveloppe)
+   * - ``subject``
+     - agent dont parle l'événement
 
 agent_lifecycle
 ~~~~~~~~~~~~~~~
@@ -468,8 +471,8 @@ Niveau : ``info``.
 
    * - Champ
      - Sens
-   * - ``agent``
-     - agent concerné (dans l'enveloppe)
+   * - ``subject``
+     - agent dont parle l'événement
    * - ``state``
      - ``active``, ``suspended``, ``waiting``, ``waking``, ``transit``, ``stopping`` ou ``killed`` (simulation)
    * - ``signal``
@@ -488,8 +491,8 @@ Niveau : ``info``.
 
    * - Champ
      - Sens
-   * - ``agent``
-     - agent concerné (dans l'enveloppe)
+   * - ``subject``
+     - agent dont parle l'événement
    * - ``to``
      - adresse de la machine d'arrivée
    * - ``type``
@@ -508,8 +511,8 @@ Niveau : ``info``.
 
    * - Champ
      - Sens
-   * - ``agent``
-     - agent concerné (dans l'enveloppe)
+   * - ``subject``
+     - agent dont parle l'événement
    * - ``type``
      - type de l'agent
 
@@ -526,8 +529,8 @@ Niveau : ``error``.
 
    * - Champ
      - Sens
-   * - ``agent``
-     - agent concerné (dans l'enveloppe)
+   * - ``subject``
+     - agent dont parle l'événement
    * - ``error``
      - texte de l'exception
 
@@ -544,8 +547,8 @@ Niveau : ``warning``.
 
    * - Champ
      - Sens
-   * - ``agent``
-     - agent visé (dans l'enveloppe)
+   * - ``subject``
+     - agent visé
    * - ``target_pid``
      - pid inscrit pour cet agent (nombre) ; ``pid``, dans l'enveloppe, est celui du processus qui écrit
    * - ``state``
@@ -566,8 +569,8 @@ Niveau : ``warning``.
 
    * - Champ
      - Sens
-   * - ``agent``
-     - agent concerné (dans l'enveloppe)
+   * - ``subject``
+     - agent dont parle l'événement
    * - ``mailbox``
      - boîte aux lettres concernée
    * - ``value``
@@ -610,8 +613,8 @@ Niveau : ``warning``.
 
    * - Champ
      - Sens
-   * - ``agent``
-     - agent concerné (dans l'enveloppe)
+   * - ``subject``
+     - agent dont parle l'événement
    * - ``missed``
      - nombre d'échéances manquées (nombre)
 
@@ -628,8 +631,8 @@ Niveau : ``info``.
 
    * - Champ
      - Sens
-   * - ``agent``
-     - agent concerné (dans l'enveloppe)
+   * - ``subject``
+     - agent dont parle l'événement
    * - ``label``
      - étiquette donnée par l'application
 
@@ -646,8 +649,8 @@ Niveau : ``info``.
 
    * - Champ
      - Sens
-   * - ``agent``
-     - agent concerné (dans l'enveloppe)
+   * - ``subject``
+     - agent dont parle l'événement
    * - ``label``
      - étiquette donnée par l'application
 
@@ -701,8 +704,8 @@ Niveau : ``info``.
 
    * - Champ
      - Sens
-   * - ``agent``
-     - agent concerné (dans l'enveloppe)
+   * - ``subject``
+     - agent dont parle l'événement
    * - ``label``
      - étiquette donnée par l'application
    * - ``mode``
@@ -721,8 +724,8 @@ Niveau : ``info``.
 
    * - Champ
      - Sens
-   * - ``agent``
-     - agent concerné (dans l'enveloppe)
+   * - ``subject``
+     - agent dont parle l'événement
    * - ``label``
      - étiquette donnée par l'application
    * - ``steps``
@@ -743,8 +746,8 @@ Niveau : ``info``.
 
    * - Champ
      - Sens
-   * - ``agent``
-     - agent concerné (dans l'enveloppe)
+   * - ``subject``
+     - agent dont parle l'événement
    * - ``label``
      - étiquette donnée par l'application
    * - ``replan``
@@ -765,8 +768,8 @@ Niveau : ``info``.
 
    * - Champ
      - Sens
-   * - ``agent``
-     - agent concerné (dans l'enveloppe)
+   * - ``subject``
+     - agent dont parle l'événement
    * - ``label``
      - étiquette donnée par l'application
    * - ``executed``
@@ -785,8 +788,8 @@ Niveau : ``info``.
 
    * - Champ
      - Sens
-   * - ``agent``
-     - agent concerné (dans l'enveloppe)
+   * - ``subject``
+     - agent dont parle l'événement
    * - ``label``
      - étiquette donnée par l'application
    * - ``outcome``
@@ -811,8 +814,8 @@ Niveau : ``info``.
 
    * - Champ
      - Sens
-   * - ``agent``
-     - agent concerné (dans l'enveloppe)
+   * - ``subject``
+     - agent dont parle l'événement
    * - ``label``
      - étiquette donnée par l'application
    * - ``index``
@@ -833,8 +836,8 @@ Niveau : ``info``.
 
    * - Champ
      - Sens
-   * - ``agent``
-     - agent concerné (dans l'enveloppe)
+   * - ``subject``
+     - agent dont parle l'événement
    * - ``label``
      - étiquette donnée par l'application
    * - ``index``
@@ -876,8 +879,8 @@ Niveau : ``info``.
 
    * - Champ
      - Sens
-   * - ``agent``
-     - agent concerné (dans l'enveloppe)
+   * - ``subject``
+     - agent dont parle l'événement
    * - ``python``
      - interpréteur
    * - ``script``
@@ -896,8 +899,8 @@ Niveau : ``info``.
 
    * - Champ
      - Sens
-   * - ``agent``
-     - agent concerné (dans l'enveloppe)
+   * - ``subject``
+     - agent dont parle l'événement
    * - ``status``
      - code de sortie (nombre)
    * - ``expected``
@@ -916,8 +919,8 @@ Niveau : ``warning``.
 
    * - Champ
      - Sens
-   * - ``agent``
-     - agent concerné (dans l'enveloppe)
+   * - ``subject``
+     - agent dont parle l'événement
    * - ``script``
      - script concerné
 
@@ -934,8 +937,8 @@ Niveau : ``info``.
 
    * - Champ
      - Sens
-   * - ``agent``
-     - agent concerné (dans l'enveloppe)
+   * - ``subject``
+     - agent dont parle l'événement
    * - ``id``
      - numéro de la question posée au script (nombre)
    * - ``kind``
@@ -954,8 +957,8 @@ Niveau : ``info``.
 
    * - Champ
      - Sens
-   * - ``agent``
-     - agent concerné (dans l'enveloppe)
+   * - ``subject``
+     - agent dont parle l'événement
    * - ``id``
      - numéro de la question posée au script (nombre)
    * - ``actions``
@@ -974,8 +977,8 @@ Niveau : ``info``.
 
    * - Champ
      - Sens
-   * - ``agent``
-     - agent concerné (dans l'enveloppe)
+   * - ``subject``
+     - agent dont parle l'événement
    * - ``actions``
      - nombre d'actions demandées (nombre)
 
@@ -992,8 +995,8 @@ Niveau : ``warning``.
 
    * - Champ
      - Sens
-   * - ``agent``
-     - agent concerné (dans l'enveloppe)
+   * - ``subject``
+     - agent dont parle l'événement
    * - ``id``
      - numéro de la question posée au script (nombre)
    * - ``kind``
@@ -1012,8 +1015,8 @@ Niveau : ``warning``.
 
    * - Champ
      - Sens
-   * - ``agent``
-     - agent concerné (dans l'enveloppe)
+   * - ``subject``
+     - agent dont parle l'événement
    * - ``id``
      - numéro de la question (nombre), ou le texte ``v1`` pour un script de l'ancien protocole
 
@@ -1030,8 +1033,8 @@ Niveau : ``warning``.
 
    * - Champ
      - Sens
-   * - ``agent``
-     - agent concerné (dans l'enveloppe)
+   * - ``subject``
+     - agent dont parle l'événement
    * - ``id``
      - numéro de la question posée au script (nombre)
 
@@ -1048,8 +1051,8 @@ Niveau : ``warning``.
 
    * - Champ
      - Sens
-   * - ``agent``
-     - agent concerné (dans l'enveloppe)
+   * - ``subject``
+     - agent dont parle l'événement
    * - ``line``
      - la ligne entière
 
@@ -1066,8 +1069,8 @@ Niveau : ``warning``.
 
    * - Champ
      - Sens
-   * - ``agent``
-     - agent concerné (dans l'enveloppe)
+   * - ``subject``
+     - agent dont parle l'événement
    * - ``action``
      - l'action entière, en JSON
 
@@ -1084,8 +1087,8 @@ Niveau : ``info``.
 
    * - Champ
      - Sens
-   * - ``agent``
-     - agent concerné (dans l'enveloppe)
+   * - ``subject``
+     - agent dont parle l'événement
    * - ``path``
      - fichier de l'enregistrement
    * - ``entries``
@@ -1122,8 +1125,8 @@ Niveau : ``warning``.
 
    * - Champ
      - Sens
-   * - ``agent``
-     - agent concerné (dans l'enveloppe)
+   * - ``subject``
+     - agent dont parle l'événement
    * - ``id``
      - numéro de la question posée au script (nombre)
    * - ``kind``
@@ -1164,8 +1167,8 @@ Niveau : ``info``.
 
    * - Champ
      - Sens
-   * - ``agent``
-     - agent concerné (dans l'enveloppe)
+   * - ``subject``
+     - agent dont parle l'événement
    * - ``tool``
      - nom de l'outil
    * - ``call_id``
@@ -1184,8 +1187,8 @@ Niveau : ``info``.
 
    * - Champ
      - Sens
-   * - ``agent``
-     - agent concerné (dans l'enveloppe)
+   * - ``subject``
+     - agent dont parle l'événement
    * - ``tool``
      - nom de l'outil
    * - ``call_id``
@@ -1206,8 +1209,8 @@ Niveau : ``info``.
 
    * - Champ
      - Sens
-   * - ``agent``
-     - agent concerné (dans l'enveloppe)
+   * - ``subject``
+     - agent dont parle l'événement
    * - ``action``
      - ``send`` ou le nom de l'outil
    * - ``to``
@@ -1230,8 +1233,8 @@ Niveau : ``warning``.
 
    * - Champ
      - Sens
-   * - ``agent``
-     - agent concerné (dans l'enveloppe)
+   * - ``subject``
+     - agent dont parle l'événement
    * - ``action``
      - ``send`` ou le nom de l'outil
    * - ``to``

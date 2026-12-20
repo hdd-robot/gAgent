@@ -10,7 +10,11 @@
 
 #include <gagent/utils/Logger.hpp>
 
+#include <nlohmann/json.hpp>
+
+#include <algorithm>
 #include <cerrno>
+#include <charconv>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -26,6 +30,9 @@
 namespace gagent {
 
 namespace {
+
+// Objets JSON dont les noms gardent leur ordre d'écriture.
+using ojson = nlohmann::ordered_json;
 
 const char* levelName(LogLevel level)
 {
@@ -65,43 +72,58 @@ std::string localTimestamp()
     return oss.str();
 }
 
-/** Ajoute `s` à `out`, protégé pour une chaîne JSON. */
-void appendEscaped(std::string& out, const std::string& s)
+/**
+ * Ajoute `s` à `out` en chaîne JSON, guillemets compris. Un octet qui n'est
+ * pas de l'UTF-8 est remplacé par U+FFFD : la ligne reste lisible par tout
+ * lecteur JSON.
+ */
+void appendQuoted(std::string& out, const std::string& s)
 {
-    for (unsigned char c : s) {
-        switch (c) {
-            case '"':  out += "\\\""; break;
-            case '\\': out += "\\\\"; break;
-            case '\n': out += "\\n";  break;
-            case '\r': out += "\\r";  break;
-            case '\t': out += "\\t";  break;
-            default:
-                if (c < 0x20) {
-                    char buf[8];
-                    snprintf(buf, sizeof(buf), "\\u%04x", c);
-                    out += buf;
-                } else {
-                    out += static_cast<char>(c);
-                }
-        }
-    }
+    out += ojson(s).dump(-1, ' ', false, ojson::error_handler_t::replace);
 }
 
-std::string escaped(const std::string& s)
+/**
+ * `text` où chaque passage égal à l'un des `secrets` est remplacé par "***".
+ * Les passages sont d'abord tous repérés, puis remplacés : un secret contenu
+ * dans un autre, ou qui en chevauche un autre, ne laisse rien dépasser.
+ */
+std::string hidden(const std::string& text, const std::vector<std::string>& secrets)
 {
+    std::vector<bool> mark;
+    for (const auto& s : secrets) {
+        if (s.empty()) continue;
+        for (std::size_t at = text.find(s); at != std::string::npos; at = text.find(s, at + 1)) {
+            if (mark.empty()) mark.assign(text.size(), false);
+            std::fill(mark.begin() + static_cast<std::ptrdiff_t>(at),
+                      mark.begin() + static_cast<std::ptrdiff_t>(at + s.size()), true);
+        }
+    }
+    if (mark.empty()) return text;
     std::string out;
-    out.reserve(s.size() + 2);
-    appendEscaped(out, s);
+    out.reserve(text.size());
+    for (std::size_t i = 0; i < text.size(); ++i) {
+        if (!mark[i]) { out += text[i]; continue; }
+        if (i == 0 || !mark[i - 1]) out += "***";
+    }
     return out;
 }
 
-/** Remplace chaque occurrence de `what` dans `text` par "***". */
-void replaceAll(std::string& text, const std::string& what)
+/** Les textes d'une valeur JSON (valeurs et noms), secrets cachés ; nombres et booléens intacts. */
+ojson hiddenJson(const ojson& j, const std::vector<std::string>& secrets)
 {
-    if (what.empty()) return;
-    for (std::size_t at = text.find(what); at != std::string::npos;
-         at = text.find(what, at + 3))
-        text.replace(at, what.size(), "***");
+    if (j.is_string()) return hidden(j.get<std::string>(), secrets);
+    if (j.is_array()) {
+        ojson out = ojson::array();
+        for (const auto& e : j) out.push_back(hiddenJson(e, secrets));
+        return out;
+    }
+    if (j.is_object()) {
+        ojson out = ojson::object();
+        for (auto it = j.begin(); it != j.end(); ++it)
+            out[hidden(it.key(), secrets)] = hiddenJson(it.value(), secrets);
+        return out;
+    }
+    return j;
 }
 
 /** FNV-1a 64 bits, en hexadécimal : nom d'un contenu écrit à part. */
@@ -177,12 +199,11 @@ bool reservedKey(const char* key)
 std::string LogField::number(double v)
 {
     if (!std::isfinite(v)) return "null";
+    // std::to_chars : le plus court texte qui se relit en ce nombre, avec un
+    // point quelle que soit la locale du programme (printf écrirait "1,5").
     char buf[32];
-    for (int precision : {15, 17}) {
-        snprintf(buf, sizeof(buf), "%.*g", precision, v);
-        if (std::strtod(buf, nullptr) == v) break;
-    }
-    return buf;
+    const auto r = std::to_chars(buf, buf + sizeof(buf), v);
+    return std::string(buf, r.ptr);
 }
 
 /* ------------------------------------------------------------------ */
@@ -251,58 +272,97 @@ struct Logger::Json {
         closeFd();              // le nom existe déjà : la suite s'y ajoute
     }
 
-    std::string masked(std::string text, bool json_text) const {
-        for (const auto& s : secrets) {
-            replaceAll(text, s);
-            if (json_text) replaceAll(text, escaped(s));
-        }
-        return text;
+    std::string masked(const std::string& text) const {
+        return secrets.empty() ? text : hidden(text, secrets);
     }
 
-    /** Écrit `value` dans <dir>/blobs/<hash> ; vide si l'écriture échoue. */
+    /**
+     * Écrit `value` dans <dir>/blobs/<hash> ; vide si l'écriture échoue. Le
+     * contenu est écrit sous un nom provisoire, puis renommé : un fichier
+     * blobs/<hash> est toujours entier, même si le processus s'arrête au
+     * milieu de l'écriture.
+     */
     std::string writeBlob(const std::string& value) const {
         const std::string hash = contentHash(value);
         std::error_code ec;
         std::filesystem::create_directories(dir + "/blobs", ec);
         const std::string path = dir + "/blobs/" + hash;
-        int b = ::open(path.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0644);
-        if (b < 0) return errno == EEXIST ? hash : std::string();
+        struct stat st;
+        if (::stat(path.c_str(), &st) == 0) return hash;      // déjà écrit
+        const std::string tmp = dir + "/blobs/." + hash + "." + std::to_string(::getpid()) + ".tmp";
+        int b = ::open(tmp.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
+        if (b < 0) return {};
         const bool ok = writeAll(b, value.data(), value.size());
         ::close(b);
-        if (!ok) { ::unlink(path.c_str()); return {}; }
+        if (!ok || ::rename(tmp.c_str(), path.c_str()) != 0) { ::unlink(tmp.c_str()); return {}; }
         return hash;
     }
 
-    void appendField(std::string& line, const LogField& f, const char* prefix) const {
-        if (f.skipped()) return;
-        const bool        hide  = !secrets.empty();
-        const std::string value = hide ? masked(f.value(), f.isRaw()) : std::string();
-        const std::string& v    = hide ? value : f.value();
+    /** Les noms déjà écrits dans une ligne ; les `context` premiers sont ceux du contexte. */
+    struct Names {
+        std::vector<std::string> used;
+        std::size_t              context = 0;
+    };
 
-        if (!f.isRaw() && !sink && !dir.empty() && v.size() > Logger::BLOB_THRESHOLD) {
+    /**
+     * Le nom sous lequel écrire le champ `key` : précédé d'un tiret bas s'il
+     * est celui d'un champ de l'enveloppe ou du contexte, puis suivi d'un
+     * numéro ("_2", "_3"...) s'il est déjà dans la ligne. Une ligne n'a
+     * jamais deux fois le même nom.
+     */
+    static std::string claim(Names& names, const std::string& key) {
+        auto& used = names.used;
+        const auto context_end = used.begin() + static_cast<std::ptrdiff_t>(names.context);
+        const bool in_context  = used.size() > names.context
+                              && std::find(used.begin(), context_end, key) != context_end;
+        const std::string base = reservedKey(key.c_str()) || in_context ? "_" + key : key;
+        std::string name = base;
+        for (int n = 2; std::find(used.begin(), used.end(), name) != used.end(); ++n)
+            name = base + "_" + std::to_string(n);
+        used.push_back(name);
+        return name;
+    }
+
+    static void appendKey(std::string& line, Names& used, const std::string& key) {
+        line += ',';
+        appendQuoted(line, claim(used, key));
+        line += ':';
+    }
+
+    void appendField(std::string& line, Names& used, const LogField& f) const {
+        if (f.skipped()) return;
+
+        if (f.isJson()) {
+            // JSON donné tel quel : relu, pour ne cacher les secrets que dans
+            // ses textes et ne jamais écrire une ligne illisible.
+            appendKey(line, used, f.key());
+            if (f.value().empty()) { line += "null"; return; }
+            ojson j = ojson::parse(f.value(), nullptr, false);
+            if (j.is_discarded()) appendQuoted(line, masked(f.value()));   // pas du JSON : un texte
+            else line += (secrets.empty() ? j : hiddenJson(j, secrets))
+                             .dump(-1, ' ', false, ojson::error_handler_t::replace);
+            return;
+        }
+        if (f.isRaw()) {                    // nombre ou booléen : jamais masqué
+            appendKey(line, used, f.key());
+            line += f.value();
+            return;
+        }
+
+        const std::string value = secrets.empty() ? std::string() : masked(f.value());
+        const std::string& v    = secrets.empty() ? f.value() : value;
+        if (!sink && !dir.empty() && v.size() > Logger::BLOB_THRESHOLD) {
             const std::string hash = writeBlob(v);
             if (!hash.empty()) {
-                line += ",\""; line += prefix; line += f.key(); line += "_blob\":\"";
-                line += hash;
-                line += "\",\""; line += prefix; line += f.key(); line += "_size\":";
+                appendKey(line, used, std::string(f.key()) + "_blob");
+                appendQuoted(line, hash);
+                appendKey(line, used, std::string(f.key()) + "_size");
                 line += std::to_string(v.size());
                 return;
             }
         }
-        line += ",\""; line += prefix; line += f.key(); line += "\":";
-        if (f.isRaw()) {
-            line += v.empty() ? "null" : v;
-        } else {
-            line += '"';
-            appendEscaped(line, v);
-            line += '"';
-        }
-    }
-
-    bool contextKey(const char* key) const {
-        for (const auto& c : context)
-            if (std::strcmp(c.key(), key) == 0) return true;
-        return !run.empty() && std::strcmp(key, "run") == 0;
+        appendKey(line, used, f.key());
+        appendQuoted(line, v);
     }
 
     /** Vrai si setContext() a lui-même posé "run" : il l'emporte sur GAGENT_RUN. */
@@ -313,13 +373,16 @@ struct Logger::Json {
     }
 };
 
-std::atomic<bool> Logger::json_active_{[] {
-    // Lu au chargement : LOG_JSON sait s'il doit calculer ses champs avant
-    // même que le journal soit construit.
-    const char* d = std::getenv("GAGENT_LOG_DIR");
-    const char* f = std::getenv("GAGENT_LOG");
-    return (d && d[0] != '\0') || (f && f[0] != '\0');
-}()};
+// 0 tant que l'environnement n'a pas été lu : le premier LOG_JSON construit
+// le journal, qui lit GAGENT_LOG_DIR et GAGENT_LOG à ce moment-là - un
+// setenv() au début de main() est donc pris en compte.
+std::atomic<int> Logger::json_state_{0};
+
+bool Logger::resolveJsonState()
+{
+    getInstance();
+    return json_state_.load(std::memory_order_relaxed) == 2;
+}
 
 /* ------------------------------------------------------------------ */
 /* Construction, fork()                                                 */
@@ -355,7 +418,7 @@ Logger::Logger() : min_level_(LogLevel::INFO), json_(new Json)
     }
     if (const char* run = std::getenv("GAGENT_RUN")) json_->run = run;
     json_->pid = ::getpid();
-    json_active_ = json_->active();
+    json_state_ = json_->active() ? 2 : 1;
 
     g_fork_mutex = &mutex_;
     pthread_atfork(forkPrepare, forkRelease, forkRelease);
@@ -367,7 +430,7 @@ Logger::~Logger()
     g_fork_mutex = nullptr;
     std::lock_guard<std::mutex> lock(mutex_);
     json_->sink  = nullptr;
-    json_active_ = false;
+    json_state_ = 1;
 }
 
 void Logger::close()
@@ -377,7 +440,7 @@ void Logger::close()
     json_->closeFd();
     json_->file.clear();
     json_->dir.clear();
-    json_active_ = json_->active();
+    json_state_ = json_->active() ? 2 : 1;
 }
 
 void Logger::setJsonSink(std::ostream* sink)
@@ -385,7 +448,7 @@ void Logger::setJsonSink(std::ostream* sink)
     std::lock_guard<std::mutex> lock(mutex_);
     json_->sink = sink;
     if (sink) json_->seq = 0;
-    json_active_ = json_->active();
+    json_state_ = json_->active() ? 2 : 1;
 }
 
 bool Logger::setJsonFile(const std::string& path)
@@ -397,7 +460,7 @@ bool Logger::setJsonFile(const std::string& path)
     json_->dir.clear();
     json_->fd    = fd;
     json_->file  = path;
-    json_active_ = true;
+    json_state_ = 2;
     return true;
 }
 
@@ -410,7 +473,7 @@ bool Logger::setJsonDir(const std::string& dir)
     json_->closeFd();
     json_->file.clear();
     json_->dir   = dir;
-    json_active_ = true;
+    json_state_ = 2;
     return true;
 }
 
@@ -440,6 +503,21 @@ void Logger::hideSecret(const std::string& value)
     L.json_->secrets.push_back(value);
 }
 
+bool Logger::isSecretName(const std::string& name)
+{
+    std::string upper;
+    for (unsigned char c : name) upper += static_cast<char>(std::toupper(c));
+    for (const char* word : {"KEY", "TOKEN", "SECRET", "PASSWORD"})
+        if (upper.find(word) != std::string::npos) return true;
+    return false;
+}
+
+void Logger::hideSecretVariables(const std::map<std::string, std::string>& variables)
+{
+    for (const auto& [name, value] : variables)
+        if (isSecretName(name)) hideSecret(value);
+}
+
 void Logger::clearSecrets()
 {
     Logger& L = getInstance();
@@ -465,7 +543,7 @@ void Logger::log(LogLevel level, const std::string& message, const std::string& 
         oss << message << std::endl;
 
         std::string formatted = oss.str();
-        if (!json_->secrets.empty()) formatted = json_->masked(std::move(formatted), false);
+        formatted = json_->masked(formatted);
         std::cout << formatted;
 
         if (log_file_.is_open()) {
@@ -503,13 +581,9 @@ void Logger::logJson(LogLevel level, const std::string& event,
     const pid_t pid = ::getpid();
     J.adopt(pid);
 
-    // L'agent de la ligne : celui que l'événement nomme, sinon celui du processus.
-    const std::string* agent = J.agent.empty() ? nullptr : &J.agent;
-    for (const auto& f : fields)
-        if (std::strcmp(f.key(), "agent") == 0 && !f.isRaw()) {
-            agent = f.value().empty() ? agent : &f.value();
-            break;
-        }
+    // Les noms déjà dans la ligne : aucun n'est écrit deux fois.
+    Json::Names used;
+    used.used.reserve(fields.size() + J.context.size() + 1);
 
     std::string line;
     line.reserve(256);
@@ -522,32 +596,21 @@ void Logger::logJson(LogLevel level, const std::string& event,
     else      { line += ",\"mono_us\":"; line += std::to_string(mono_us); }
     line += ",\"seq\":";
     line += std::to_string(J.seq++);
-    if (agent) {
-        line += ",\"agent\":\"";
-        appendEscaped(line, J.secrets.empty() ? *agent : J.masked(*agent, false));
-        line += '"';
+    if (!J.agent.empty()) {             // celui qui écrit : l'agent du processus
+        line += ",\"agent\":";
+        appendQuoted(line, J.masked(J.agent));
     }
     if (!virt) { line += ",\"pid\":"; line += std::to_string(pid); }
     line += ",\"level\":\"";
     line += levelName(level);
-    line += "\",\"event\":\"";
-    appendEscaped(line, event);
-    line += '"';
+    line += "\",\"event\":";
+    appendQuoted(line, event);
 
     if (!J.run.empty() && !J.contextSetsRun())
-        J.appendField(line, LogField("run", J.run), "");
-    for (const auto& c : J.context)
-        J.appendField(line, c, reservedKey(c.key()) ? "_" : "");
-
-    bool agent_taken = false;
-    for (const auto& f : fields) {
-        if (!agent_taken && std::strcmp(f.key(), "agent") == 0 && !f.isRaw()) {
-            agent_taken = true;   // déjà dans l'enveloppe
-            continue;
-        }
-        const bool clash = reservedKey(f.key()) || J.contextKey(f.key());
-        J.appendField(line, f, clash ? "_" : "");
-    }
+        J.appendField(line, used, LogField("run", J.run));
+    for (const auto& c : J.context) J.appendField(line, used, c);
+    used.context = used.used.size();
+    for (const auto& f : fields)    J.appendField(line, used, f);
     line += "}\n";
 
     if (J.sink) {

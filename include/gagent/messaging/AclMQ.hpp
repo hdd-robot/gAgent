@@ -501,10 +501,10 @@ inline std::string acl_bind_direct(const std::string& name)
 }
 
 /**
- * Identifiant neuf pour un message de <sender>, unique d'un processus et
- * d'une machine à l'autre : "<sender>-<pid>-<aléa>-<numéro>".
+ * Identifiant neuf pour un message, court et unique d'un processus et d'une
+ * machine à l'autre : "m<pid>-<aléa>-<numéro>", en base 36 ("m1f3k-9x2ab7-4").
  */
-std::string acl_new_message_id(const std::string& sender);   // défini dans AclMQ.cpp
+std::string acl_new_message_id();   // défini dans AclMQ.cpp
 
 /**
  * Envoie un ACLMessage à l'agent <to>.
@@ -519,8 +519,7 @@ inline bool acl_send(const std::string& to, const ACLMessage& original)
     const ACLMessage* out = &original;
     if (original.getMessageId().empty()) {
         stamped = original;
-        stamped.setUserParameter(ACLMessage::MESSAGE_ID_PARAMETER,
-                                 acl_new_message_id(original.getSender().name));
+        stamped.setUserParameter(ACLMessage::MESSAGE_ID_PARAMETER, acl_new_message_id());
         out = &stamped;
     }
     const ACLMessage& msg = *out;

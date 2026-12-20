@@ -31,6 +31,9 @@
 #include <string>
 #include <vector>
 
+#include <csignal>
+#include <sstream>
+#include <sys/wait.h>
 #include <unistd.h>
 
 using namespace gagent;
@@ -583,6 +586,70 @@ static void test_dead_subscriber()
 
 // -- AMS -----------------------------------------------------------------------------
 
+// -- Signal d'état : le processus est tenu avant d'être vérifié ---------------
+
+static void test_signal_delivery()
+{
+    std::cout << "\n--- Signal d'état vers un processus vérifié ---\n";
+    const int sig = SIG_AGENT_SUSPEND;
+    int ready[2], seen[2];
+    if (pipe(ready) != 0 || pipe(seen) != 0) { check(false, "pipe"); return; }
+    pid_t child = fork();
+    if (child == 0) {
+        // Un processus qui attend le signal, et dit ce qu'il a reçu.
+        static int out;
+        out = seen[1];
+        struct sigaction sa {};
+        sa.sa_flags     = SA_SIGINFO;
+        sa.sa_sigaction = [](int, siginfo_t* info, void*) {
+            const char c = info->si_code == SI_QUEUE ? 'Q' : 'k';
+            ssize_t w = ::write(out, &c, 1);
+            (void)w;
+        };
+        sigaction(sig, &sa, nullptr);
+        char go = 'r';
+        ssize_t w = ::write(ready[1], &go, 1);
+        (void)w;
+        for (;;) pause();
+    }
+    ::close(ready[1]);
+    ::close(seen[1]);
+    char c = 0;
+    check(::read(ready[0], &c, 1) == 1, "le processus cible est prêt");
+
+    std::ifstream stat("/proc/" + std::to_string(child) + "/stat");
+    std::string line;
+    std::getline(stat, line);
+    // Champ 22 : la date de démarrage, après le nom entre parenthèses.
+    std::istringstream rest(line.substr(line.rfind(')') + 1));
+    std::string field;
+    unsigned long long start = 0;
+    for (int i = 3; i <= 22 && rest >> field; ++i)
+        if (i == 22) start = std::stoull(field);
+
+    platform::AgentInfo info;
+    info.name  = "cible";
+    info.pid   = child;
+    info.start = start + 1;                       // un autre processus a pris ce pid
+    fipa::SignalOutcome out = fipa::sendAgentSignal(info, sig);
+    check(out.withheld() && !out.sent && out.target == fipa::SignalTarget::PidReused,
+          "date de démarrage différente : rien ne part");
+
+    info.start = start;
+    out = fipa::sendAgentSignal(info, sig);
+    check(out.sent && out.target == fipa::SignalTarget::Confirmed, "processus confirmé : le signal part");
+    check(::read(seen[0], &c, 1) == 1 && c == 'Q',
+          "reçu une fois, sous la forme d'un sigqueue (seul signal reçu : le premier n'est pas parti)");
+
+    ::kill(child, SIGKILL);
+    int st = 0;
+    waitpid(child, &st, 0);
+    out = fipa::sendAgentSignal(info, sig);
+    check(!out.sent && out.withheld(), "processus disparu : rien ne part, l'agent est à retirer");
+    ::close(ready[0]);
+    ::close(seen[0]);
+}
+
 static void test_ams()
 {
     std::cout << "\n--- AMS : chercher, changer d'état, droits, inscrire ---\n";
@@ -872,6 +939,7 @@ int main()
         test_rows();
         test_df();
         test_dead_subscriber();
+        test_signal_delivery();
     test_ams();
         test_examples();
     } catch (const std::exception& e) {

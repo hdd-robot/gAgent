@@ -256,6 +256,11 @@ struct SignalOutcome {
  *
  * Un agent sans processus connu (pid <= 0) n'a rien à signaler ni à
  * retirer : `NotListening`, rien ne part.
+ *
+ * Le processus est tenu par un descripteur (pidfd_open) avant d'être
+ * vérifié, et le signal part par ce descripteur (pidfd_send_signal) : un
+ * pid repris entre la vérification et l'envoi ne reçoit rien. Sur un noyau
+ * sans pidfd, le signal part par le numéro du processus.
  */
 SignalOutcome sendAgentSignal(const platform::AgentInfo& agent, int sig);
 

@@ -110,7 +110,7 @@ void RealExecutor::submitAsync(Agent& a, std::function<void()> job,
 {
     const std::string label = opt.label;
     const std::string who   = agent_name(a);
-    LOG_JSON("async_start", {"agent", who}, {"label", label});
+    LOG_JSON("async_start", {"subject", who}, {"label", label});
 
     std::lock_guard<std::mutex> lk(pool_m_);
     if (workers_.empty()) {
@@ -124,7 +124,7 @@ void RealExecutor::submitAsync(Agent& a, std::function<void()> job,
     }
     jobs_.push_back([job = std::move(job), done = std::move(done), who, label]() {
         job();   // les exceptions sont capturées dans AsyncResult
-        LOG_JSON("async_end", {"agent", who}, {"label", label});
+        LOG_JSON("async_end", {"subject", who}, {"label", label});
         done();
     });
     pool_cv_.notify_one();
@@ -192,7 +192,7 @@ void SimExecutor::kill(Agent& a, time::TimePoint at)
     const std::size_t i = indexOf(a);
     schedule(at, [this, i] {
         if (retired_[i]) return;
-        LOG_JSON("agent_lifecycle", {"agent", agent_name(*agents_[i])}, {"state", "killed"});
+        LOG_JSON("agent_lifecycle", {"subject", agent_name(*agents_[i])}, {"state", "killed"});
         retired_[i] = true;
         agents_[i]->stopMailboxes();
     });
@@ -307,13 +307,13 @@ void SimExecutor::submitAsync(Agent& a, std::function<void()> job,
                               const AsyncOptions& opt)
 {
     const std::string who = agent_name(a);
-    LOG_JSON("async_start", {"agent", who}, {"label", opt.label});
+    LOG_JSON("async_start", {"subject", who}, {"label", opt.label});
     job();   // sur place : un seul thread, déterministe
     time::Duration d(0);
     if (opt.sim_duration) d = opt.sim_duration->sample(async_rng_);
     const std::string label = opt.label;
     schedule(clock_.now() + d, [done = std::move(done), who, label]() {
-        LOG_JSON("async_end", {"agent", who}, {"label", label});
+        LOG_JSON("async_end", {"subject", who}, {"label", label});
         done();
     });
 }

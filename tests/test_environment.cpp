@@ -53,29 +53,45 @@
 #include <string>
 #include <thread>
 #include <vector>
+#include <random>
 #include <arpa/inet.h>
 #include <netinet/in.h>
 
 /**
- * Un port TCP libre sur 127.0.0.1, donné par le système. Un numéro calculé
- * peut tomber sur le port d'une connexion d'un autre test lancé en même
- * temps (ctest -j).
+ * `count` ports TCP libres qui se suivent ; 0 s'il n'y en a pas.
+ *
+ * Un environnement en TCP écoute sur trois ports : port, port + 1 et
+ * port + 2. Les trois sont donc vérifiés. Ils sont pris sous la plage où le
+ * système choisit les ports des connexions sortantes (32768 et plus, sous
+ * Linux) : un port de cette plage peut être pris, entre la vérification et
+ * l'ouverture, par la connexion d'un autre test lancé en même temps
+ * (ctest -j). Le premier numéro est tiré au hasard, pour que deux tests ne
+ * choisissent pas les mêmes.
  */
-static int free_port()
+static int free_ports(int count)
 {
-    int fd = ::socket(AF_INET, SOCK_STREAM, 0);
-    if (fd < 0) return 0;
-    sockaddr_in addr{};
-    addr.sin_family      = AF_INET;
-    addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-    socklen_t len = sizeof(addr);
-    int port = 0;
-    if (::bind(fd, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) == 0 &&
-        ::getsockname(fd, reinterpret_cast<sockaddr*>(&addr), &len) == 0)
-        port = ntohs(addr.sin_port);
-    ::close(fd);
-    return port;
+    static std::mt19937 rng{std::random_device{}()};
+    auto is_free = [](int port) {
+        int fd = ::socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0);
+        if (fd < 0) return false;
+        sockaddr_in addr{};
+        addr.sin_family      = AF_INET;
+        addr.sin_addr.s_addr = htonl(INADDR_ANY);
+        addr.sin_port        = htons(static_cast<uint16_t>(port));
+        const bool ok = ::bind(fd, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) == 0;
+        ::close(fd);
+        return ok;
+    };
+    for (int attempt = 0; attempt < 200; ++attempt) {
+        const int first = std::uniform_int_distribution<int>(10000, 32000 - count)(rng);
+        bool ok = true;
+        for (int i = 0; i < count && ok; ++i) ok = is_free(first + i);
+        if (ok) return first;
+    }
+    return 0;
 }
+
+static int free_port() { return free_ports(1); }
 
 using namespace gagent;
 using gagent::platform::EnvAddress;
@@ -549,9 +565,15 @@ static void scenario_spaces(const std::string& inst, EnvClient& c)
 
     std::cout << "\n-- écritures et lectures en TCP\n";
     EnvAddress t = EnvAddress::forSpace(inst + "_tcp");
-    t.port = free_port();
     Environnement tenv;
-    bool up = tenv.open(t);
+    // Trois ports qui se suivent. Un autre programme peut encore en prendre
+    // un entre la vérification et l'ouverture : l'ouverture est alors
+    // refusée, et elle est refaite sur trois autres ports.
+    bool up = false;
+    for (int attempt = 0; attempt < 5 && !up; ++attempt) {
+        t.port = free_ports(3);
+        up = t.port > 0 && tenv.open(t);
+    }
     CHECK(up, "environnement avec écoute TCP");
     if (!up) return;
     EnvAddress rc = t;

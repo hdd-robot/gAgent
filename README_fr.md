@@ -474,8 +474,8 @@ cat logs/*.jsonl | jq .
 ```
 
 ```json
-{"schema":1,"ts":"2026-04-01T10:00:00.123Z","mono_us":81234567,"seq":12,"agent":"alice","pid":12340,"level":"info","event":"acl_send","from":"alice","to":"bob","perf":"request","conv":"req-alice-123","msg":"alice-12340-9f3c21aa-7","content":"add(3,4)"}
-{"schema":1,"ts":"2026-04-01T10:00:00.145Z","mono_us":81256102,"seq":5,"agent":"bob","pid":12345,"level":"info","event":"acl_recv","to":"bob","from":"alice","perf":"request","conv":"req-alice-123","msg":"alice-12340-9f3c21aa-7","content":"add(3,4)"}
+{"schema":1,"ts":"2026-04-01T10:00:00.123Z","mono_us":81234567,"seq":12,"agent":"alice","pid":12340,"level":"info","event":"acl_send","from":"alice","to":"bob","perf":"request","conv":"req-alice-123","msg":"m9is-186jwkq-7","content":"add(3,4)"}
+{"schema":1,"ts":"2026-04-01T10:00:00.145Z","mono_us":81256102,"seq":5,"agent":"bob","pid":12345,"level":"info","event":"acl_recv","to":"bob","from":"alice","perf":"request","conv":"req-alice-123","msg":"m9is-186jwkq-7","content":"add(3,4)"}
 ```
 
 Chaque ligne commence par la même enveloppe ; `msg` identifie un message ACL

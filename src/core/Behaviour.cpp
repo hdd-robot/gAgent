@@ -343,7 +343,7 @@ void TickerBehaviour::action() {
 			missed_ += static_cast<unsigned long>(behind);
 			*next_  += behind * period;
 			LOG_JSON_WARNING("tick_overrun",
-				{"agent",  this_agent ? this_agent->getAgentId().getAgentName() : ""},
+				{"subject",  this_agent ? this_agent->getAgentId().getAgentName() : ""},
 				{"missed", behind});
 		}
 	}

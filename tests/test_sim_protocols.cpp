@@ -734,7 +734,7 @@ static void test_irregular()
         while (std::getline(lines, line)) {
             if (line.find("\"event\":\"expired_on_arrival\"") == std::string::npos) continue;
             ++count;
-            for (const char* key : {"agent", "from", "conv", "perf", "reply_by"}) {
+            for (const char* key : {"subject", "from", "conv", "perf", "reply_by"}) {
                 const std::string k = std::string("\"") + key + "\":\"";
                 const auto at = line.find(k);
                 seen += at == std::string::npos ? "?" : line.substr(at + k.size(), line.find('"', at + k.size()) - at - k.size());

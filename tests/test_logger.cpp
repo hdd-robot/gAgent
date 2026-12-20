@@ -19,8 +19,12 @@
 #include <gagent/messaging/AclMQ.hpp>
 #include <gagent/utils/Logger.hpp>
 
+#include <nlohmann/json.hpp>
+
 #include <cerrno>
+#include <clocale>
 #include <csignal>
+#include <cstdio>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -76,6 +80,18 @@ static std::string captured(F body)
     return out.str();
 }
 
+/** Vrai si chaque ligne de `text` est un objet JSON, en UTF-8 valide. */
+static bool validJson(const std::string& text)
+{
+    auto lines = linesOf(text);
+    if (lines.empty()) return false;
+    for (const auto& l : lines) {
+        auto j = nlohmann::json::parse(l, nullptr, false);
+        if (!j.is_object()) return false;
+    }
+    return true;
+}
+
 static const char* ENVELOPE =
     R"(\{"schema":1,"ts":"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z","mono_us":\d+,"seq":\d+,)";
 
@@ -90,7 +106,7 @@ static void test_envelope()
                  {"ratio", 0.5}, {"neg", -3}, LogField::raw("args", "{\"x\":[1,2]}"),
                  {"texte", "a\"b\\c\nd"},
                  LogField::ifSet("absent", ""), LogField::ifSet("present", "oui"));
-        LOG_JSON_WARNING("deux", {"agent", "alice"}, {"pid", 7}, {"level", "x"});
+        LOG_JSON_WARNING("deux", {"subject", "alice"}, {"pid", 7}, {"level", "x"}, {"agent", "zoe"});
         LOG_JSON_ERROR("trois");
     });
     auto l = linesOf(t);
@@ -105,15 +121,15 @@ static void test_envelope()
           "seq compte les lignes du processus");
     check(has(l[0], "\"pid\":" + std::to_string(::getpid()) + ","), "pid du processus");
     check(std::regex_match(l[1], std::regex(std::string(ENVELOPE) +
-              R"("agent":"alice","pid":\d+,"level":"warning","event":"deux","_pid":7,"_level":"x"\})")),
-          "le champ agent passe dans l'enveloppe ; pid et level en conflit deviennent _pid, _level");
+              R"("pid":\d+,"level":"warning","event":"deux","subject":"alice","_pid":7,"_level":"x","_agent":"zoe"\})")),
+          "processus sans agent : pas de champ agent ; pid, level et agent de l'événement deviennent _pid, _level, _agent");
     check(has(l[2], "\"level\":\"error\",\"event\":\"trois\"}"), "LOG_JSON_ERROR : niveau error, sans champ");
 
     Logger::setAgent("bob");
     Logger::setContext({{"run", "r-1"}, {"trial", 3}});
     t = captured([] {
         LOG_JSON("quatre", {"k", "v"}, {"run", "autre"});
-        LOG_JSON("cinq", {"agent", "carol"});
+        LOG_JSON("cinq", {"subject", "carol"}, {"agent", "carol"});
     });
     Logger::setContext({});
     Logger::setAgent("");
@@ -122,8 +138,9 @@ static void test_envelope()
           has(l[0], "\"agent\":\"bob\",\"pid\":") &&
           has(l[0], "\"event\":\"quatre\",\"run\":\"r-1\",\"trial\":3,\"k\":\"v\",\"_run\":\"autre\"}"),
           "agent du processus, puis contexte, puis champs ; champ en conflit avec le contexte : _run");
-    check(l.size() == 2 && has(l[1], "\"agent\":\"carol\",") && !has(l[1], "bob"),
-          "l'agent nommé par l'événement l'emporte sur celui du processus");
+    check(l.size() == 2 && has(l[1], "\"agent\":\"bob\",\"pid\":") &&
+          has(l[1], "\"trial\":3,\"subject\":\"carol\",\"_agent\":\"carol\"}"),
+          "agent reste celui qui écrit ; l'agent dont parle l'événement est dans subject");
 
     t = captured([] { LOG_JSON("six", {"k", "v"}); });
     check(!has(t, "run") && !has(t, "\"agent\""), "contexte et agent retirés");
@@ -167,14 +184,14 @@ static void test_secrets(const fs::path& dir)
     Logger::hideSecret("jeton-9");
 
     std::string t = captured([&] {
-        LOG_JSON("appel", {"agent", "a-jeton-9"}, {"url", "https://x/?k=" + key + "&t=jeton-9"},
+        LOG_JSON("appel", {"subject", "a-jeton-9"}, {"url", "https://x/?k=" + key + "&t=jeton-9"},
                  LogField::raw("args", "{\"key\":\"sk-\\\"secret\\\"\\\\42\",\"n\":1}"),
                  {"autre", "rien à cacher"});
     });
     check(!has(t, "secret") && !has(t, "jeton-9"), "aucune valeur déclarée dans la ligne JSON");
-    check(has(t, "\"agent\":\"a-***\"") && has(t, "\"url\":\"https://x/?k=***&t=***\"") &&
+    check(has(t, "\"subject\":\"a-***\"") && has(t, "\"url\":\"https://x/?k=***&t=***\"") &&
           has(t, "\"args\":{\"key\":\"***\",\"n\":1}") && has(t, "\"autre\":\"rien à cacher\""),
-          "remplacées par *** : agent, texte, JSON brut ; le reste est intact");
+          "remplacées par *** : texte, JSON brut ; le reste est intact");
 
     const fs::path text = dir / "texte.log";
     Logger::getInstance().setLogFile(text.string());
@@ -186,6 +203,74 @@ static void test_secrets(const fs::path& dir)
     Logger::clearSecrets();
     t = captured([&] { LOG_JSON("apres", {"k", "jeton-9"}); });
     check(has(t, "jeton-9"), "clearSecrets() : plus rien n'est caché");
+
+    // Un secret qui ressemble à un nombre ou à un booléen : la ligne reste du JSON.
+    Logger::hideSecret("8080");
+    Logger::hideSecret("true");
+    t = captured([] {
+        LOG_JSON("num", {"port", 8080}, {"ok", true}, {"ratio", 8080.5}, {"url", "http://h:8080/true"},
+                 LogField::raw("args", "{\"port\":8080,\"s\":\"p8080\",\"t\":true,\"l\":[8080,\"8080\"]}"),
+                 LogField::raw("n", "8080"), LogField::raw("b", "true"));
+    });
+    check(validJson(t), "secret en forme de nombre ou de booléen : chaque ligne reste du JSON valide");
+    check(has(t, "\"port\":8080,\"ok\":true,\"ratio\":8080.5,\"url\":\"http://h:***/***\"") &&
+          has(t, "\"args\":{\"port\":8080,\"s\":\"p***\",\"t\":true,\"l\":[8080,\"***\"]},\"n\":8080,\"b\":true}"),
+          "nombres et booléens intacts ; seuls les textes sont masqués, y compris dans le JSON brut");
+    Logger::clearSecrets();
+
+    // Secrets qui se contiennent ou se chevauchent : rien ne dépasse.
+    Logger::hideSecret("abc");
+    Logger::hideSecret("abcdef");
+    Logger::hideSecret("defgh");
+    t = captured([] { LOG_JSON("chev", {"k", "x abcdefgh y abc z defgh"}); });
+    check(has(t, "\"k\":\"x *** y *** z ***\""),
+          "secrets contenus l'un dans l'autre ou qui se chevauchent : la zone entière est masquée");
+    Logger::clearSecrets();
+}
+
+// -- 3b. Lignes toujours valides -------------------------------------------------
+
+static void test_valid_lines()
+{
+    std::cout << "\n--- 3b. Noms de champs, octets hors UTF-8, locale ---\n";
+
+    std::string t = captured([] {
+        LOG_JSON("noms", {"pid", 1}, {"_pid", 2}, {"k", "a"}, {"k", "b"}, {"k", "c"},
+                 {"a\"b\\c", "v"}, {"seq", 9});
+    });
+    check(validJson(t), "noms en double ou avec guillemet : ligne JSON valide");
+    check(has(t, "\"_pid\":1,\"_pid_2\":2,\"k\":\"a\",\"k_2\":\"b\",\"k_3\":\"c\",\"a\\\"b\\\\c\":\"v\",\"_seq\":9}"),
+          "aucun nom deux fois dans une ligne (_pid, _pid_2 ; k, k_2, k_3) ; nom protégé");
+
+    t = captured([] {
+        LOG_JSON("octets", {"texte", std::string("caf\xE9 \xFF\xFE fin")},
+                 {"coupe", std::string("\xE2\x82")}, {"bon", "été €"});
+    });
+    check(validJson(t), "octets hors UTF-8 : ligne JSON valide");
+    check(has(t, "\"texte\":\"caf\xEF\xBF\xBD \xEF\xBF\xBD\xEF\xBF\xBD fin\"") &&
+          has(t, "\"bon\":\"été €\"") && !has(t, "\xE9 ") && !has(t, "\xFF"),
+          "chaque octet invalide devient U+FFFD ; le texte UTF-8 est gardé tel quel");
+
+    t = captured([] { LOG_JSON("brut", LogField::raw("pas_json", "{oups"), LogField::raw("vide", "")); });
+    check(validJson(t) && has(t, "\"pas_json\":\"{oups\",\"vide\":null}"),
+          "raw() qui n'est pas du JSON : écrit comme un texte, la ligne reste valide");
+
+    // Locale à virgule décimale : les nombres gardent leur point.
+    const char* comma = nullptr;
+    for (const char* name : {"fr_FR.UTF-8", "fr_FR.utf8", "de_DE.UTF-8", "fr_BE.UTF-8", "fr_CA.UTF-8",
+                             "es_ES.UTF-8", "it_IT.UTF-8"}) {
+        if (!std::setlocale(LC_ALL, name)) continue;
+        char probe[16];
+        snprintf(probe, sizeof(probe), "%g", 1.5);
+        if (std::string(probe) == "1,5") { comma = name; break; }
+    }
+    t = captured([] { LOG_JSON("locale", {"ratio", 1.5}, {"petit", 2.5e-7}, {"grand", 123456.75f}, {"n", 12}); });
+    std::setlocale(LC_ALL, "C");
+    check(validJson(t) && has(t, "\"ratio\":1.5,") && has(t, "\"grand\":123456.75,") && has(t, "\"n\":12}"),
+          std::string("nombres avec un point, quelle que soit la locale (") +
+              (comma ? comma : "aucune locale à virgule installée : essai en locale C") + ")");
+    nlohmann::json j = nlohmann::json::parse(t, nullptr, false);
+    check(!j.is_discarded() && j["petit"] == 2.5e-7, "et le nombre se relit à l'identique");
 }
 
 // -- 4. Journal texte -> JSON ---------------------------------------------------
@@ -235,7 +320,7 @@ static void test_directory(const fs::path& dir)
     if (tidy == 0) {
         Logger::setAgent("bob");
         LOG_JSON("fils", {"content", big}, {"petit", std::string(Logger::BLOB_THRESHOLD, 'p')});
-        LOG_JSON("fils", {"content", big});
+        LOG_JSON("fils", {"content", big}, {"content_size", 7});
         _exit(0);
     }
     pid_t killed = fork();
@@ -266,7 +351,9 @@ static void test_directory(const fs::path& dir)
         check(has(bl[1], "\"content_blob\":\"" + m[1].str() + "\""), "même contenu : même fichier");
         int n = 0;
         for (auto& e : fs::directory_iterator(logs / "blobs")) { (void)e; ++n; }
-        check(n == 1, "écrit une seule fois");
+        check(n == 1, "écrit une seule fois, sous un nom provisoire puis renommé : aucun fichier partiel ne reste");
+        check(has(bl[1], "\"content_size\":100000,\"content_size_2\":7}") && validJson(bob),
+              "un champ content_size de l'événement ne double pas celui du contenu : content_size_2");
     }
     check(bl.size() == 2 && has(bl[0], "\"petit\":\"pppp"), "64 Kio juste : dans la ligne");
 
@@ -302,7 +389,7 @@ static void test_message_id_text()
     m.setContent("(do it)");
     check(m.getMessageId().empty(), "message neuf : pas d'identifiant");
 
-    const std::string id = acl_new_message_id("alice");
+    const std::string id = acl_new_message_id();
     m.setUserParameter(ACLMessage::MESSAGE_ID_PARAMETER, id);
     const std::string text = m.toString();
     auto back = ACLMessage::parse(text);
@@ -318,10 +405,53 @@ static void test_message_id_text()
           "message sans identifiant (autre plateforme) : accepté");
 
     std::set<std::string> ids;
-    for (int i = 0; i < 1000; ++i) ids.insert(acl_new_message_id("a"));
-    check(ids.size() == 1000 && has(*ids.begin(), "a-" + std::to_string(::getpid()) + "-"),
-          "identifiants neufs tous différents, avec le pid");
-    check(has(acl_new_message_id(""), "anon-"), "expéditeur sans nom : anon-...");
+    std::size_t longest = 0;
+    bool shaped = true;
+    const std::regex shape("m[0-9a-z]+-[0-9a-z]+-[0-9a-z]+");
+    for (int i = 0; i < 1000; ++i) {
+        const std::string one = acl_new_message_id();
+        shaped  = shaped && std::regex_match(one, shape);
+        longest = std::max(longest, one.size());
+        ids.insert(one);
+    }
+    check(ids.size() == 1000 && shaped, "identifiants neufs tous différents, en base 36 : " + *ids.begin());
+    check(longest <= 24, "identifiant court (" + std::to_string(longest) + " octets au plus)");
+}
+
+/** Après fork(), le fils ne redonne aucun identifiant du parent. */
+static void test_message_id_fork()
+{
+    std::cout << "\n--- 6b. X-gagent-msg-id après fork() ---\n";
+    const std::string before = acl_new_message_id();
+    const std::string parent_prefix = before.substr(0, before.rfind('-'));
+    int fds[2];
+    if (pipe(fds) != 0) { check(false, "pipe"); return; }
+    pid_t child = fork();
+    if (child == 0) {
+        std::string all;
+        for (int i = 0; i < 50; ++i) all += acl_new_message_id() + "\n";
+        ssize_t w = ::write(fds[1], all.data(), all.size());
+        _exit(w == static_cast<ssize_t>(all.size()) ? 0 : 1);
+    }
+    ::close(fds[1]);
+    std::string got;
+    char buf[4096];
+    for (ssize_t n; (n = ::read(fds[0], buf, sizeof(buf))) > 0;) got.append(buf, static_cast<std::size_t>(n));
+    ::close(fds[0]);
+    int st = 0;
+    waitpid(child, &st, 0);
+    std::set<std::string> mine, theirs;
+    for (int i = 0; i < 50; ++i) mine.insert(acl_new_message_id());
+    for (const auto& l : linesOf(got)) theirs.insert(l);
+    bool disjoint = true, own_prefix = true;
+    for (const auto& id : theirs) {
+        disjoint   = disjoint && mine.count(id) == 0 && id != before;
+        own_prefix = own_prefix && id.substr(0, id.rfind('-')) != parent_prefix;
+    }
+    check(theirs.size() == 50 && disjoint, "le fils et le parent ne donnent jamais le même identifiant");
+    check(own_prefix && theirs.count(*theirs.begin()) && has(got, "-1\n"),
+          "le fils a son propre préfixe (pid, aléa) et repart de 1");
+    check(has(*mine.begin(), parent_prefix + "-"), "le parent garde le sien");
 }
 
 // -- 7. ZeroMQ : même identifiant à l'envoi et à la réception -------------------
@@ -397,7 +527,7 @@ static void test_queue_full()
     check(static_cast<int>(drops.size()) == failed, "une seule ligne acl_drop par envoi refusé");
     bool whole = !drops.empty();
     for (const auto& l : drops)
-        whole = whole && has(l, "\"reason\":\"send-queue-full\"") && has(l, "\"msg\":\"alice-") &&
+        whole = whole && has(l, "\"reason\":\"send-queue-full\"") && has(l, "\"msg\":\"m") &&
                 has(l, "\"conv\":\"plein\"") && has(l, "\"level\":\"warning\"");
     check(whole && !has(t, "not-sent"), "raison send-queue-full, avec msg et la conversation");
     check(drops.size() == 3 && has(drops[0], "\"dropped\":1}") && has(drops[2], "\"dropped\":3}"),
@@ -442,9 +572,51 @@ static void test_run_variable(const fs::path& dir, const char* self)
           "un run posé par setContext() le remplace");
 }
 
+// -- 10. setenv() au début de main() ----------------------------------------------
+
+/** Ce programme, relancé sans variable : il les pose lui-même, puis écrit. */
+static int setenv_child(const std::string& mode, const char* path)
+{
+    ::setenv(mode == "dir" ? "GAGENT_LOG_DIR" : "GAGENT_LOG", path, 1);
+    ::setenv("GAGENT_RUN", "pose-dans-main", 1);
+    LOG_JSON("premier", {"k", "v"});
+    LOG_JSON("second");
+    return 0;
+}
+
+static void test_setenv_in_main(const fs::path& dir, const char* self)
+{
+    std::cout << "\n--- 10. setenv() dans main(), avant le premier LOG_JSON ---\n";
+    for (const std::string mode : {"file", "dir"}) {
+        const fs::path out = dir / ("setenv-" + mode);
+        pid_t child = fork();
+        if (child == 0) {
+            ::unsetenv("GAGENT_LOG");
+            ::unsetenv("GAGENT_LOG_DIR");
+            ::unsetenv("GAGENT_RUN");
+            ::execl(self, self, "--setenv-child", mode.c_str(), out.c_str(), static_cast<char*>(nullptr));
+            _exit(127);
+        }
+        int st = 0;
+        waitpid(child, &st, 0);
+        std::string text;
+        if (mode == "file") text = slurp(out);
+        else if (fs::is_directory(out))
+            for (const auto& e : fs::directory_iterator(out))
+                if (e.path().extension() == ".jsonl") text += slurp(e.path());
+        auto l = linesOf(text);
+        check(WIFEXITED(st) && WEXITSTATUS(st) == 0 && l.size() == 2 &&
+              has(l[0], "\"event\":\"premier\",\"run\":\"pose-dans-main\",\"k\":\"v\"}") &&
+              has(l[1], "\"seq\":1,"),
+              std::string(mode == "dir" ? "GAGENT_LOG_DIR" : "GAGENT_LOG") +
+                  " posé par setenv() dans main() : le journal est écrit dès la première ligne");
+    }
+}
+
 int main(int argc, char** argv)
 {
     if (argc > 1 && std::string(argv[1]) == "--run-child") return run_child();
+    if (argc > 3 && std::string(argv[1]) == "--setenv-child") return setenv_child(argv[2], argv[3]);
     std::cout << "=== test_logger ===\n";
     const fs::path dir = fs::temp_directory_path() /
                          ("gagent-test-logger-" + std::to_string(::getpid()));
@@ -454,10 +626,13 @@ int main(int argc, char** argv)
     test_inactive();
     test_envelope();
     test_secrets(dir);
+    test_valid_lines();
     test_text_to_json();
     test_directory(dir);       // fork() : avant les fils de ZeroMQ
     test_run_variable(dir, argv[0]);
+    test_setenv_in_main(dir, argv[0]);
     test_message_id_text();
+    test_message_id_fork();
     test_zmq();
     test_queue_full();
 

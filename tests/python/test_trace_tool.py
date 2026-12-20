@@ -92,8 +92,10 @@ class Simulation(unittest.TestCase):
         self.assertEqual(by_conv("unanswered"), ["perdue", "sans-reponse"])
         self.assertEqual(sorted((ev["conv"], ev["reason"]) for ev in found["dropped"]),
                          [("fantome", "no_such_agent"), ("perdue", "sim_loss")])
-        self.assertEqual([(ev["agent"], ev["error"]) for ev in found["exceptions"]],
+        self.assertEqual([(ev["subject"], ev["error"]) for ev in found["exceptions"]],
                          [("frank", "panne de frank")])
+        self.assertNotIn("agent", found["exceptions"][0],
+                         "simulation : pas d'agent de processus ; l'agent concerné est dans subject")
         self.assertEqual(found["signal_withheld"], [])
 
         code, out, _ = tool("check", LOGS)
@@ -149,7 +151,7 @@ class SeveralProcesses(unittest.TestCase):
     """Plusieurs processus : lignes écrites à la main, au format du journal."""
 
     def write(self, name, events):
-        d = os.path.join(WORK, "multi")
+        d = os.path.join(WORK, "multi-" + self._testMethodName)   # un dossier par essai
         os.makedirs(d, exist_ok=True)
         with open(os.path.join(d, name), "w", encoding="utf-8") as f:
             for ev in events:
@@ -191,6 +193,75 @@ class SeveralProcesses(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertEqual([e["reason"] for e in found["signal_withheld"]], ["pid-reused"])
         self.assertEqual(found["unreceived"] + found["unanswered"] + found["dropped"], [])
+
+    def test_silent_participant(self):
+        """Une demande n'a de réponse que si elle vient de son destinataire."""
+        def send(seq, src, dst, perf, msg):
+            return {"schema": 1, "ts": "2026-12-20T10:00:0%d.000Z" % seq, "mono_us": seq, "seq": seq,
+                    "agent": "tous", "pid": 1, "level": "info", "event": "acl_send",
+                    "from": src, "to": dst, "perf": perf, "conv": "appel", "msg": msg}
+        def recv(seq, src, dst, perf, msg):
+            return dict(send(seq, src, dst, perf, msg), event="acl_recv")
+        d = self.write("tous-1.jsonl", [
+            send(0, "alice", "bob", "cfp", "m1"), recv(1, "alice", "bob", "cfp", "m1"),
+            send(2, "alice", "carol", "cfp", "m2"), recv(3, "alice", "carol", "cfp", "m2"),
+            send(4, "bob", "alice", "refuse", "m3"), recv(5, "bob", "alice", "refuse", "m3"),
+        ])
+        code, out, _ = tool("check", d, "--json")
+        found = json.loads(out)
+        self.assertEqual(code, 1)
+        self.assertEqual([(e["to"], e["msg"]) for e in found["unanswered"]], [("carol", "m2")],
+                         "bob a répondu, carol non : la réponse de bob ne vaut pas pour carol")
+
+    def test_same_millisecond(self):
+        """À la même milliseconde, mono_us départage deux processus."""
+        def ev(mono, seq, agent, pid):
+            return {"schema": 1, "ts": "2026-12-20T10:00:00.000Z", "mono_us": mono, "seq": seq,
+                    "agent": agent, "pid": pid, "level": "info", "event": "tick"}
+        d = self.write("alice-10.jsonl", [ev(500, 0, "alice", 10), ev(900, 1, "alice", 10)])
+        self.write("bob-20.jsonl", [ev(100, 7, "bob", 20), ev(700, 8, "bob", 20), ev(950, 9, "bob", 20)])
+        code, out, _ = tool("merge", d)
+        self.assertEqual(code, 0)
+        got = [(e["agent"], e["mono_us"]) for e in map(json.loads, out.splitlines())]
+        self.assertEqual(got, [("bob", 100), ("alice", 500), ("bob", 700), ("alice", 900), ("bob", 950)])
+
+    def test_msg_not_a_text(self):
+        """Un champ msg qui n'est pas un texte (autre programme) ne fait rien planter."""
+        base = {"schema": 1, "ts": "2026-12-20T10:00:00.000Z", "mono_us": 1, "agent": "x", "pid": 1,
+                "level": "info"}
+        d = self.write("x-1.jsonl", [
+            dict(base, seq=0, event="acl_send", conv="c1", perf="inform", msg={"id": 4},
+                 **{"from": "x", "to": "y"}),
+            dict(base, seq=1, event="acl_recv", conv="c1", perf="inform", msg=["a"],
+                 **{"from": "x", "to": "y"}),
+            dict(base, seq=2, event="acl_drop", conv="c1", msg=12, reason="essai"),
+            dict(base, seq=3, event="acl_send", conv="c1", perf="inform", msg="m9",
+                 **{"from": "x", "to": "y"}),
+        ])
+        for args in (("merge", d), ("conv", "c1", d), ("check", d), ("seq", d),
+                     ("seq", d, "--format", "mermaid")):
+            code, out, err = tool(*args)
+            self.assertNotIn("Traceback", err, args)
+            self.assertIn(code, (0, 1), args)
+        code, out, _ = tool("conv", "c1", d, "--json")
+        self.assertEqual(len(out.splitlines()), 4, "les quatre lignes de la conversation")
+
+    def test_mermaid_names(self):
+        """Un nom d'agent ne peut pas casser le diagramme Mermaid."""
+        base = {"schema": 1, "ts": "2026-12-20T10:00:00.000Z", "mono_us": 1, "agent": "x", "pid": 1,
+                "level": "info", "event": "acl_send", "perf": "inform"}
+        odd = 'a"b: c;d#e\nf'
+        d = self.write("x-1.jsonl", [
+            dict(base, seq=0, msg="m1", **{"from": odd, "to": "bob@hote-1.local"}),
+            dict(base, seq=1, event="acl_recv", msg="m1", **{"from": odd, "to": "bob@hote-1.local"}),
+        ])
+        code, out, _ = tool("seq", d, "--format", "mermaid")
+        self.assertEqual(code, 0)
+        rows = out.splitlines()
+        self.assertEqual(rows[1], "    participant p0 as a#34;b#58; c#59;d#35;e f")
+        self.assertEqual(rows[2], "    participant p1 as bob@hote-1.local")
+        self.assertEqual(rows[3], "    p0->>p1: inform")
+        self.assertEqual(len(rows), 4, "le nom ne crée aucune ligne de plus")
 
     def test_library(self):
         streams, bad = trace.load([os.path.join(LOGS)])

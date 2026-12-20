@@ -19,7 +19,12 @@
 
 #include <iostream>
 #include <string>
+#include <atomic>
+#include <chrono>
 #include <memory>
+#include <mutex>
+#include <thread>
+#include <vector>
 
 using namespace gagent;
 using namespace gagent::messaging;
@@ -309,6 +314,66 @@ static void test_contract_net()
 
 // -- main ----------------------------------------------------------------------
 
+// -- Ordre de livraison quand la boîte s'ouvre pendant des envois --------------
+
+static void test_backlog_order()
+{
+    std::cout << "\n--- Boîte ouverte pendant qu'un autre fil envoie ---\n";
+    auto bus = std::make_shared<MockBus>();
+    auto numbered = [](int n) {
+        ACLMessage m(ACLMessage::Performative::INFORM);
+        m.setContent(std::to_string(n));
+        return m;
+    };
+    // Deux messages attendent déjà ; le troisième part d'un autre fil
+    // pendant que la boîte reçoit le premier.
+    bus->deliver("bob", numbered(1));
+    bus->deliver("bob", numbered(2));
+
+    std::mutex  m;
+    std::string seen;
+    std::thread other;
+    bus->setPush("bob", [&](ACLMessage msg) {
+        {
+            std::lock_guard<std::mutex> lk(m);
+            seen += msg.getContent() + " ";
+        }
+        if (msg.getContent() == "1") {
+            other = std::thread([&] { bus->deliver("bob", numbered(3)); });
+            // Le temps que l'autre fil dépose son message, avant le 2.
+            std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        }
+        // Un message envoyé par la boîte elle-même pendant l'ouverture.
+        if (msg.getContent() == "2") bus->deliver("bob", numbered(20));
+    });
+    other.join();
+    {
+        std::lock_guard<std::mutex> lk(m);
+        check(seen == "1 2 20 3 " || seen == "1 2 3 20 ",
+              "les messages en attente passent avant celui qu'un autre fil envoie pendant l'ouverture (" + seen + ")");
+    }
+
+    bus->deliver("bob", numbered(4));
+    check(seen.size() > 2 && seen.substr(seen.size() - 2) == "4 " && bus->pending("bob") == 0,
+          "ensuite, livraison directe");
+
+    // Des fils qui envoient sans arrêt ne retardent pas l'ouverture.
+    std::atomic<bool> stop{false};
+    std::atomic<long> received{0};
+    std::vector<std::thread> pushers;
+    for (int i = 0; i < 2; ++i)
+        pushers.emplace_back([&] { while (!stop) bus->deliver("carol", numbered(0)); });
+    std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    const auto t0 = std::chrono::steady_clock::now();
+    bus->setPush("carol", [&](ACLMessage) { ++received; });
+    const auto took = std::chrono::duration_cast<std::chrono::milliseconds>(
+                          std::chrono::steady_clock::now() - t0).count();
+    stop = true;
+    for (auto& p : pushers) p.join();
+    check(took < 5000 && received > 0,
+          "ouverture pendant des envois continus : elle finit (" + std::to_string(took) + " ms)");
+}
+
 int main()
 {
     std::cout << "======================================================\n"
@@ -319,6 +384,7 @@ int main()
     test_request_agree();
     test_request_refuse();
     test_contract_net();
+    test_backlog_order();
 
     std::cout << "\n-----------------------------\n";
     std::cout << "Résultat : " << g_ok << " OK, " << g_fail << " FAIL\n\n";

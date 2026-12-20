@@ -237,7 +237,7 @@ public:
                     // invité, ou une seconde réponse, est ignorée.
                     const std::string who = opt->getSender().name;
                     if (!invited(who) || !answered_.insert(who).second) {
-                        LOG_JSON_WARNING("cnp_ignored", {"agent", my_name_}, {"from", who}, {"conv", conv_id_},
+                        LOG_JSON_WARNING("cnp_ignored", {"subject", my_name_}, {"from", who}, {"conv", conv_id_},
                                  {"perf", ACLMessage::performativeToString(p)});
                         continue;
                     }
@@ -353,7 +353,7 @@ public:
                         // Un résultat par gagnant : celui d'un autre agent, ou
                         // un second, est ignoré.
                         if (!running_.count(who)) {
-                            LOG_JSON_WARNING("cnp_ignored", {"agent", my_name_}, {"from", who}, {"conv", conv_id_},
+                            LOG_JSON_WARNING("cnp_ignored", {"subject", my_name_}, {"from", who}, {"conv", conv_id_},
                                      {"perf", ACLMessage::performativeToString(p)});
                             continue;
                         }
@@ -835,7 +835,7 @@ public:
                 sendReply(this_agent, *opt, no);   // à celui qui annule
             }
             if (task_expires_ && now() >= *task_expires_ && deferred_.expire(conv_id_)) {
-                LOG_JSON_WARNING("request_expired", {"agent", my_name_},
+                LOG_JSON_WARNING("request_expired", {"subject", my_name_},
                          {"from", accept_.getSender().name}, {"conv", conv_id_});
                 sendExpired(this_agent, my_name_, accept_);
                 handleExpired(accept_);

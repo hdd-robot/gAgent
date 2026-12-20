@@ -301,7 +301,10 @@ passer des variables d'environnement, régler le délai :
    addBehaviour(new PythonBehaviour(this, "planif", cfg));
 
 Le script reçoit l'environnement de l'agent, complété par ``cfg.env``
-(``cfg.clear_env = true`` : seulement ``cfg.env`` et ``PATH``).
+(``cfg.clear_env = true`` : seulement ``cfg.env`` et ``PATH``). La valeur
+d'une variable de ``cfg.env`` dont le nom contient ``KEY``, ``TOKEN``,
+``SECRET`` ou ``PASSWORD`` est remplacée par ``***`` dans les journaux
+(voir « Secrets », :doc:`logging`).
 ``PythonBehaviour`` avec un vrai script est refusé en simulation (non
 déterministe) ; il y est accepté en **rejeu** (section suivante).
 
@@ -667,6 +670,12 @@ un texte revient. C'est utile quand un seul agent parle au LLM.
    q.system = "Tu es concis.";
    q.prompt = "Résume ce plan : ...";
    std::string answer = model.complete(q);    // llm::LlmError en cas d'échec
+
+``cfg.env`` ajoute des variables à l'environnement du script (une clé
+d'API, par exemple). La valeur de celles dont le nom contient ``KEY``,
+``TOKEN``, ``SECRET`` ou ``PASSWORD`` est remplacée par ``***`` dans les
+journaux, dès la construction du ``PythonModel`` (voir « Secrets »,
+:doc:`logging`).
 
 La **cassette** enregistre chaque réponse sous son étiquette, puis la rejoue à
 l'identique, sans réseau et sans coût :

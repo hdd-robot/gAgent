@@ -47,7 +47,9 @@ Enabling it
        process has no agent (the program that starts the agents, a
        simulation). This is the recommended mode.
    * - ``GAGENT_LOG``
-     - One file, shared by every process, as in earlier versions.
+     - One file, shared by every process. With several processes, a very
+       long line may be written in several pieces and get mixed with the
+       line of another process: prefer ``GAGENT_LOG_DIR``.
    * - ``GAGENT_RUN``
      - Name of the run: it becomes the ``run`` field of every line (see
        "Context"). No effect when JSON is not active.
@@ -61,7 +63,8 @@ Each line is written in one call, with no buffer: if a process stops
 abruptly, everything it wrote until then is in its file.
 
 With none of these variables, ``LOG_JSON`` does nothing and does not even
-compute its fields.
+compute its fields. They are read at the first ``LOG_JSON`` of the process:
+a ``setenv()`` at the start of ``main()`` is taken into account.
 
 Line format
 -----------
@@ -71,7 +74,7 @@ starts with the same envelope, in the same order:
 
 .. code-block:: json
 
-   {"schema":1,"ts":"2026-03-24T10:00:00.123Z","mono_us":81234567,"seq":12,"agent":"alice","pid":4242,"level":"info","event":"acl_send","from":"alice","to":"bob","perf":"request","conv":"cnp-alice-75727","msg":"alice-4242-9f3c21aa-7","content":"compute-plan"}
+   {"schema":1,"ts":"2026-03-24T10:00:00.123Z","mono_us":81234567,"seq":12,"agent":"alice","pid":4242,"level":"info","event":"acl_send","from":"alice","to":"bob","perf":"request","conv":"cnp-alice-75727","msg":"m39u-186jwkq-7","content":"compute-plan"}
 
 .. list-table::
    :header-rows: 1
@@ -97,8 +100,10 @@ starts with the same envelope, in the same order:
      - Number of the line within its process (number), from 0: a gap means
        lines are missing.
    * - ``agent``
-     - Agent the line is about: the one the event names, else the agent of
-       the process. Absent when there is none.
+     - Agent that writes the line: the agent of the process. Absent when
+       the process has no agent (the program that starts the agents, a
+       simulation). The agent an event is about is in its ``subject``
+       field.
    * - ``pid``
      - Process that wrote the line (number). Absent in simulation.
    * - ``level``
@@ -108,7 +113,12 @@ starts with the same envelope, in the same order:
 
 Then come the context fields (see below), then those of the event. Numbers
 and booleans are written as such (``"size":1024``, ``"ok":true``), the rest
-as text.
+as text. Numbers always have a decimal point, whatever the locale of the
+program.
+
+A line is always valid JSON, in UTF-8: a byte that is not UTF-8 (a binary
+content, a text in another encoding) is replaced by the U+FFFD character,
+and no field name appears twice.
 
 In simulation (``SimExecutor``), the line holds nothing that depends on the
 machine or the run: no ``pid``, no ``mono_us``, and ``seq`` restarts at 0 at
@@ -120,15 +130,16 @@ Following a message: the ``msg`` field
 
 When it is sent, every ACL message gets a unique identifier, carried by the
 ``:X-gagent-msg-id`` parameter (see :ref:`acl-user-parameters`): it travels
-with the message, over ZeroMQ and in simulation alike. The ``acl_send``,
+with the message, over ZeroMQ and in simulation alike. It is short:
+``m<pid>-<random>-<number>``, in base 36. The ``acl_send``,
 ``acl_recv`` and ``acl_drop`` lines give it in the ``msg`` field, with
 ``conv`` (the conversation) and, when they exist, ``reply_with`` and
 ``in_reply_to``.
 
 .. code-block:: json
 
-   {"schema":1,"ts":"...","mono_us":81234567,"seq":12,"agent":"alice","pid":4242,"level":"info","event":"acl_send","from":"alice","to":"bob","perf":"request","conv":"req-alice-1","msg":"alice-4242-9f3c21aa-7","content":"add(3,4)"}
-   {"schema":1,"ts":"...","mono_us":81236011,"seq":5,"agent":"bob","pid":4250,"level":"info","event":"acl_recv","to":"bob","from":"alice","perf":"request","conv":"req-alice-1","msg":"alice-4242-9f3c21aa-7","content":"add(3,4)"}
+   {"schema":1,"ts":"...","mono_us":81234567,"seq":12,"agent":"alice","pid":4242,"level":"info","event":"acl_send","from":"alice","to":"bob","perf":"request","conv":"req-alice-1","msg":"m39u-186jwkq-7","content":"add(3,4)"}
+   {"schema":1,"ts":"...","mono_us":81236011,"seq":5,"agent":"bob","pid":4250,"level":"info","event":"acl_recv","to":"bob","from":"alice","perf":"request","conv":"req-alice-1","msg":"m39u-186jwkq-7","content":"add(3,4)"}
 
 A send whose ``msg`` appears in no ``acl_recv`` never arrived. A message
 that already carries an identifier keeps it; a message received without one
@@ -147,10 +158,21 @@ keeps two fields in its place:
 
 .. code-block:: json
 
-   {"...":"...","event":"acl_send","msg":"alice-4242-9f3c21aa-8","content_blob":"a871e3d728329333","content_size":70000}
+   {"...":"...","event":"acl_send","msg":"m39u-186jwkq-8","content_blob":"a871e3d728329333","content_size":70000}
 
 ``content_blob`` is the name of the file, ``content_size`` the size in
-bytes. With ``GAGENT_LOG`` or a stream, everything stays in the line.
+bytes. The file is written under a temporary name, then renamed: a file of
+``blobs/`` is always whole. With ``GAGENT_LOG`` or a stream, everything
+stays in the line.
+
+.. warning::
+
+   With ``GAGENT_LOG`` (a single file) and several processes, a very long
+   line, such as a content of several tens of kilobytes, may be written in
+   several pieces and get mixed with the line of another process. These
+   lines are then unreadable (``gagent-trace`` counts them). With
+   ``GAGENT_LOG_DIR``, each process has its own file: this does not happen.
+   It is the recommended mode.
 
 Text log in the JSON log
 ------------------------
@@ -173,7 +195,7 @@ The ``LOG_JSON`` macro is available by including ``Logger.hpp``:
 
    // In a Behaviour or an Agent
    LOG_JSON("my_event",
-       {"agent",  "alice"},
+       {"subject", "bob"},                // the agent the event is about
        {"detail", some_string},           // text
        {"count",  n},                     // number
        {"ok",     true},                  // boolean
@@ -182,9 +204,11 @@ The ``LOG_JSON`` macro is available by including ``Logger.hpp``:
 
 ``LOG_JSON_WARNING`` and ``LOG_JSON_ERROR`` write the same line at level
 ``warning`` or ``error``. The fields are computed only when JSON is active.
-A field named like an envelope or context field is written with a leading
-underscore (``_pid``); ``agent`` is the exception: it takes the place of
-the envelope's.
+The ``agent`` field of the envelope is always the agent of the process: to
+name another agent, use ``subject``. A field named like an envelope or
+context field is written with a leading underscore (``_pid``, ``_agent``);
+a name already in the line gets a number (``k_2``). ``LogField::raw()``
+expects JSON: a text that is not JSON is written as a text.
 
 Existing code compiles unchanged: ``{"count", std::to_string(n)}`` still
 writes a text. Direct call on the singleton:
@@ -229,17 +253,31 @@ the program says itself wins over its environment.
 Secrets
 ~~~~~~~
 
-Nothing is searched for automatically. A value that must never be written
-(API key, token, password) is declared:
+A value that must never be written (API key, token, password) is declared:
 
 .. code-block:: cpp
 
    gagent::Logger::hideSecret(api_key);
 
-From then on, wherever it appears in a value of the JSON log or in a line
-of the text log, it is replaced by ``***``. Declare it before starting the
+From then on, wherever it appears in a text of the JSON log (a value, or a
+text inside a ``LogField::raw()``) or in a line of the text log, it is
+replaced by ``***``. Numbers and booleans are never changed: declaring
+``8080`` does not touch ``"port":8080``. Declare it before starting the
 agents, which inherit the list. Only declared values are hidden: a key
 written in another form (encoded, cut) is not.
+
+One case is automatic, that of the variables given to a Python script:
+``PythonBehaviour`` (at its start) and ``llm::PythonModel`` (at its
+construction) declare the value of every variable of their configuration
+(``PythonConfig::env``, ``PythonModelConfig::env``) whose name contains
+``KEY``, ``TOKEN``, ``SECRET`` or ``PASSWORD`` (upper or lower case), for
+instance ``OPENAI_API_KEY``. The variables of the rest of the environment
+are not looked at. To do the same with your own variables:
+
+.. code-block:: cpp
+
+   gagent::Logger::hideSecretVariables(my_variables);   // std::map<std::string, std::string>
+   bool secret = gagent::Logger::isSecretName("DB_PASSWORD");   // true
 
 Reading the logs: ``gagent-trace``
 ----------------------------------
@@ -259,7 +297,8 @@ messages are in French.
      - Every line, from every process, in time order (``-o file`` to write
        them to a file). The order of each process is kept, and a receive
        never comes before the send of the same message, even when two
-       machines do not agree on the time.
+       machines do not agree on the time. Within the same millisecond,
+       ``mono_us`` settles the order of two processes of one machine.
    * - ``gagent-trace conv <id> logs/``
      - One conversation from end to end: its sends, receives and losses,
        one readable line each (``--json``: the lines as they are;
@@ -277,8 +316,9 @@ messages are in French.
   ``acl_recv`` nor ``acl_drop``);
 - requests left unanswered (``request``, ``query-if``, ``query-ref``,
   ``cfp``, ``propose``, ``subscribe``, ``request-when``,
-  ``request-whenever``: no message from another agent in the same
-  conversation, nor in reply to its ``reply_with``);
+  ``request-whenever``: no message from the receiver of the request in the
+  same conversation, nor in reply to its ``reply_with``; the answer of
+  another participant does not count);
 - dropped messages (``acl_drop``);
 - exceptions in a behaviour (``behaviour_exception``);
 - signals not sent (``signal_withheld``);
@@ -313,8 +353,8 @@ Analysis with jq
    # Count messages by performative
    jq -r '.perf' gagent.jsonl | sort | uniq -c | sort -rn
 
-   # Timeline of one agent
-   jq 'select(.agent=="alice")' gagent.jsonl
+   # What an agent wrote, and what is about it
+   jq 'select(.agent=="alice" or .subject=="alice")' gagent.jsonl
 
    # Warnings and errors, every process together
    cat logs/*.jsonl | jq 'select(.level!="info")'

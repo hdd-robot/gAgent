@@ -11,6 +11,7 @@
 #include <gagent/messaging/AclMQ.hpp>
 #include <gagent/messaging/ZmqTransport.hpp>
 #include <gagent/core/Executor.hpp>
+#include "../../platform/common/socket_utils.hpp"
 #include <pthread.h>
 #include <sys/wait.h>  // For waitpid()
 #include <unistd.h>    // For usleep()
@@ -178,7 +179,7 @@ void Agent::setUnclaimedLimit(std::size_t limit) {
 	{
 		std::lock_guard<std::mutex> lk(mailboxes_mtx_);
 		if (limit == 0) {
-			LOG_JSON_WARNING("mailbox_limit_invalid", {"agent", agentId.getAgentName()}, {"value", 0});
+			LOG_JSON_WARNING("mailbox_limit_invalid", {"subject", agentId.getAgentName()}, {"value", 0});
 			return;
 		}
 		unclaimed_limit_ = limit;
@@ -313,7 +314,7 @@ void Agent::_init(int dbg) {
 			std::cerr << "[Agent] nom " << name << " déjà pris (" << why
 			          << ") : agent non démarré\n";
 			LOG_JSON("agent_start",
-			    {"agent", name},
+			    {"subject", name},
 			    {"status", "refused_duplicate_name"},
 			    {"reason", why}
 			);
@@ -335,14 +336,14 @@ void Agent::_init(int dbg) {
 		if (reg == gagent::platform::AMSClient::RegisterResult::Ok) {
 			this->agentStatus = AGENT_ACTIVE;
 			LOG_JSON("agent_start",
-			    {"agent", name},
+			    {"subject", name},
 			    {"status", "active"}
 			);
 		} else {
 			// Mode dégradé : AMS non disponible, l'agent tourne sans enregistrement FIPA.
 			// Le routage inter-agents reste fonctionnel en mode local (IPC ZMQ).
 			LOG_JSON("agent_start",
-			    {"agent", name},
+			    {"subject", name},
 			    {"status", "degraded_no_ams"}
 			);
 		}
@@ -485,7 +486,7 @@ void Agent::behaviourFailed(const std::string& what) {
 	if (name.empty()) name = agentId.getAgentID();
 	std::cerr << "[Agent] " << name << " : exception dans un behaviour : " << what
 	          << " ; arrêt de l'agent" << std::endl;
-	LOG_JSON_ERROR("behaviour_exception", {"agent", name}, {"error", what});
+	LOG_JSON_ERROR("behaviour_exception", {"subject", name}, {"error", what});
 	delete_requested_ = true;
 	leavePlatformFailed(what);
 }
@@ -590,7 +591,7 @@ void Agent::listener_extern_signals_Thread() {
 
 void Agent::migrateNow() {
 			std::cout << "AGENT_TRANSIT" << std::endl;
-			LOG_JSON("agent_lifecycle", {"agent", agentId.getAgentName()}, {"state", "transit"});
+			LOG_JSON("agent_lifecycle", {"subject", agentId.getAgentName()}, {"state", "transit"});
 			{
 				// Sérialiser les attributs
 				std::string attrs_str;
@@ -634,11 +635,15 @@ void Agent::migrateNow() {
 						std::string msg = "ARRIVE " + type_name
 						                + " " + ag_name
 						                + " " + attrs_str + "\n";
-						::write(fd, msg.c_str(), msg.size());
-
+						// L'agent n'est parti que si la demande est écrite en
+						// entier et que l'autre machine répond OK.
 						char resp[16] = {};
-						::read(fd, resp, sizeof(resp) - 1);
-						migrated = (std::string(resp).substr(0, 2) == "OK");
+						ssize_t got = -1;
+						if (platform::write_str(fd, msg)) {
+							do got = ::read(fd, resp, sizeof(resp) - 1);
+							while (got < 0 && errno == EINTR);
+						}
+						migrated = got >= 2 && std::string(resp, 2) == "OK";
 					}
 					::close(fd);
 				}
@@ -654,7 +659,7 @@ void Agent::migrateNow() {
 				// Migration réussie : nettoyage et sortie
 				std::string name = ag_name;
 				LOG_JSON("agent_migrate",
-				    {"agent", name},
+				    {"subject", name},
 				    {"to",    migration_target_.ip},
 				    {"type",  type_name}
 				);
@@ -706,7 +711,7 @@ void Agent::finalizeAndExit() {
 	{
 		std::string name = agentId.getAgentName();
 		if (name.empty()) name = agentId.getAgentID();
-		LOG_JSON("agent_stop", {"agent", name});
+		LOG_JSON("agent_stop", {"subject", name});
 		if (!left_platform_) {   // sinon déjà fait, avec la raison de l'arrêt
 			gagent::platform::AMSClient ams;
 			ams.deregisterAgent(name);
@@ -843,7 +848,7 @@ int Agent::doAction(const int act) {
 		if (isLocal) {
 			post([this] {
 				std::cout << "AGENT_ACTIVE" << std::endl;
-				LOG_JSON("agent_lifecycle", {"agent", agentId.getAgentName()}, {"state", "active"});
+				LOG_JSON("agent_lifecycle", {"subject", agentId.getAgentName()}, {"state", "active"});
 				paused_ = false;
 				publishState("active");
 			});
@@ -855,7 +860,7 @@ int Agent::doAction(const int act) {
 		if (isLocal) {
 			post([this] {
 				std::cout << "AGENT_SUSPENDED" << std::endl;
-				LOG_JSON("agent_lifecycle", {"agent", agentId.getAgentName()}, {"state", "suspended"});
+				LOG_JSON("agent_lifecycle", {"subject", agentId.getAgentName()}, {"state", "suspended"});
 				paused_ = true;
 				publishState("suspended");
 			});
@@ -874,7 +879,7 @@ int Agent::doAction(const int act) {
 		if (isLocal) {
 			post([this] {
 				std::cout << "AGENT_WAITING" << std::endl;
-				LOG_JSON("agent_lifecycle", {"agent", agentId.getAgentName()}, {"state", "waiting"});
+				LOG_JSON("agent_lifecycle", {"subject", agentId.getAgentName()}, {"state", "waiting"});
 				paused_ = true;
 				publishState("waiting");
 			});
@@ -898,7 +903,7 @@ int Agent::doAction(const int act) {
 		if (isLocal) {
 			post([this] {
 				std::cout << "AGENT_WAKING" << std::endl;
-				LOG_JSON("agent_lifecycle", {"agent", agentId.getAgentName()}, {"state", "waking"});
+				LOG_JSON("agent_lifecycle", {"subject", agentId.getAgentName()}, {"state", "waking"});
 				paused_ = false;
 				publishState("active");
 			});
@@ -926,7 +931,7 @@ void Agent::signal_handler(const boost::system::error_code& error, int signal_nu
 		static int first = 0;
 		if (first == 0) {
 			first = signal_number;
-			LOG_JSON("agent_lifecycle", {"agent", agentId.getAgentName()},
+			LOG_JSON("agent_lifecycle", {"subject", agentId.getAgentName()},
 			         {"state", "stopping"}, {"signal", signal_number});
 			this_agent->doAction(Agent::AGENT_DELETED);
 		} else if (first == signal_number) {
